@@ -50,6 +50,7 @@ pub struct SharedCore {
     pub last_activity: Mutex<Instant>,
     pub clipboard_gen: AtomicU64,
     pub tray: Mutex<Option<TrayHandle>>,
+    tray_state: Mutex<TrayState>,
     pub qt: Mutex<Option<Qt>>,
     /// Pending browser association confirmation channels keyed by token.
     pub pending_assocs: Mutex<HashMap<String, mpsc::Sender<Option<String>>>>,
@@ -67,6 +68,7 @@ impl SharedCore {
             last_activity: Mutex::new(Instant::now()),
             clipboard_gen: AtomicU64::new(0),
             tray: Mutex::new(None),
+            tray_state: Mutex::new(TrayState::default()),
             qt: Mutex::new(None),
             pending_assocs: Mutex::new(HashMap::new()),
         })
@@ -117,6 +119,11 @@ impl SharedCore {
     }
 
     fn snapshot(&self) -> (bool, String, String, Value) {
+        // Desktop service probes may use the same D-Bus executor as the tray.
+        // Never hold vault/session locks while waiting for those services.
+        let hearth_available = hearth::available();
+        let rclone_available = cloud_sync::rclone_available();
+        let portal_authorized = autotype::has_portal_restore_token();
         let settings = self.settings.lock().clone();
         let sync_status = self.sync_status.lock().clone();
         let sync_message = self.sync_message.lock().clone();
@@ -152,9 +159,9 @@ impl SharedCore {
                 "cloudLink": cloud_link,
                 "syncStatus": sync_status,
                 "syncMessage": sync_message,
-                "hearthAvailable": hearth::available(),
-                "rcloneAvailable": cloud_sync::rclone_available(),
-                "portalAuthorized": autotype::has_portal_restore_token(),
+                "hearthAvailable": hearth_available,
+                "rcloneAvailable": rclone_available,
+                "portalAuthorized": portal_authorized,
                 "settings": settings,
             });
             (true, vname, sync_status, state)
@@ -172,9 +179,9 @@ impl SharedCore {
                 "cloudLink": Value::Null,
                 "syncStatus": "locked",
                 "syncMessage": sync_message,
-                "hearthAvailable": hearth::available(),
-                "rcloneAvailable": cloud_sync::rclone_available(),
-                "portalAuthorized": autotype::has_portal_restore_token(),
+                "hearthAvailable": hearth_available,
+                "rcloneAvailable": rclone_available,
+                "portalAuthorized": portal_authorized,
                 "settings": settings,
             });
             (false, String::new(), "locked".into(), state)
@@ -183,6 +190,22 @@ impl SharedCore {
 
     fn push_state(self: &Arc<Self>) {
         let (unlocked, vname, sync_st, state) = self.snapshot();
+        // SNI callbacks run on a D-Bus executor. Give them a cached snapshot so
+        // they never wait for a vault operation that itself needs D-Bus.
+        *self.tray_state.lock() = TrayState {
+            unlocked,
+            vault_name: vname.clone(),
+            syncing: self.syncing.load(Ordering::SeqCst),
+            cloud_connected: unlocked && !state["cloudLink"].is_null(),
+            favorites: state["entries"].as_array().into_iter().flatten()
+                .filter(|e| e["favorite"] == true && e["in_recycle_bin"] != true)
+                .take(10)
+                .map(|e| TrayFavorite {
+                    uuid: e["uuid"].as_str().unwrap_or_default().to_owned(),
+                    title: e["title"].as_str().unwrap_or_default().to_owned(),
+                    username: e["username"].as_str().unwrap_or_default().to_owned(),
+                }).collect(),
+        };
         let json_str = state.to_string();
         if let Some(qt) = self.qt.lock().clone() {
             let _ = qt.queue(move |mut s| {
@@ -420,42 +443,7 @@ struct AppTrayCallbacks {
 
 impl TrayCallbacks for AppTrayCallbacks {
     fn state(&self) -> TrayState {
-        let vg = self.core.vault.lock();
-        let syncing = self.core.syncing.load(Ordering::SeqCst);
-        if let Some(v) = vg.as_ref() {
-            let vpath = v
-                .path
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let cloud_connected = self.core.settings.lock().cloud_links.contains_key(&vpath);
-            let favorites = v
-                .list_entries()
-                .into_iter()
-                .filter(|e| e.favorite && !e.in_recycle_bin)
-                .take(10)
-                .map(|e| TrayFavorite {
-                    uuid: e.uuid,
-                    title: e.title,
-                    username: e.username,
-                })
-                .collect();
-            TrayState {
-                unlocked: true,
-                vault_name: v.name(),
-                syncing,
-                cloud_connected,
-                favorites,
-            }
-        } else {
-            TrayState {
-                unlocked: false,
-                vault_name: String::new(),
-                syncing: false,
-                cloud_connected: false,
-                favorites: Vec::new(),
-            }
-        }
+        self.core.tray_state.lock().clone()
     }
 
     fn show_window(&self) {
@@ -471,7 +459,8 @@ impl TrayCallbacks for AppTrayCallbacks {
     }
 
     fn lock_vault(&self) {
-        self.core.lock_now("tray");
+        let core = self.core.clone();
+        std::thread::spawn(move || core.lock_now("tray"));
     }
 
     fn sync_now(&self) {
@@ -479,17 +468,17 @@ impl TrayCallbacks for AppTrayCallbacks {
     }
 
     fn copy_favorite_password(&self, uuid: &str) {
-        let pw = self
-            .core
-            .vault
-            .lock()
-            .as_ref()
-            .and_then(|v| v.get_entry(uuid))
-            .map(|e| (e.title, e.password));
-        if let Some((title, pw)) = pw {
-            self.core.copy_with_autoclear(pw, true);
-            tray::notify("Latch", &format!("Copied password for {title}"));
-        }
+        let core = self.core.clone();
+        let uuid = uuid.to_owned();
+        std::thread::spawn(move || {
+            let pw = core.vault.lock().as_ref()
+                .and_then(|v| v.get_entry(&uuid))
+                .map(|e| (e.title, e.password));
+            if let Some((title, pw)) = pw {
+                core.copy_with_autoclear(pw, true);
+                tray::notify("Latch", &format!("Copied password for {title}"));
+            }
+        });
     }
 
     fn quit(&self) {
@@ -626,7 +615,7 @@ impl ffi::Latch {
                 loop {
                     std::thread::sleep(Duration::from_secs(5));
                     let (auto_lock, interval_secs) = {
-                        let st = core_bg.settings.lock();
+                        let st = core_bg.settings.lock().clone();
                         let vg = core_bg.vault.lock();
                         let interval = vg
                             .as_ref()
@@ -1322,6 +1311,91 @@ mod quick_unlock_tests {
             VaultCredentials::new(Some("test".into()), None).unwrap(),
         ));
         quick.generation
+    }
+
+    #[test]
+    fn tray_snapshot_does_not_wait_for_vault_operations() {
+        let core = SharedCore::new();
+        let vault = core.vault.lock();
+        let (tx, rx) = mpsc::channel();
+        let tray_core = core.clone();
+        let reader = std::thread::spawn(move || {
+            tx.send(AppTrayCallbacks { core: tray_core }.state()).unwrap();
+        });
+        let result = rx.recv_timeout(Duration::from_secs(1));
+        drop(vault);
+        reader.join().unwrap();
+        assert!(!result.expect("Tray must not block on the vault mutex").unlocked);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn open_and_relock_with_real_dbus_tray_completes() {
+        struct Watcher(Arc<Mutex<Option<String>>>);
+        #[zbus::interface(name = "org.kde.StatusNotifierWatcher")]
+        impl Watcher {
+            fn register_status_notifier_item(&self, service: &str) {
+                *self.0.lock() = Some(service.to_owned());
+            }
+            #[zbus(property)]
+            fn is_status_notifier_host_registered(&self) -> bool { true }
+            #[zbus(property)]
+            fn registered_status_notifier_items(&self) -> Vec<String> {
+                self.0.lock().iter().cloned().collect()
+            }
+        }
+
+        // Run with dbus-run-session: use a private watcher, never the user's tray.
+        let registered = Arc::new(Mutex::new(None));
+        let _watcher = zbus::blocking::connection::Builder::session().unwrap()
+            .name("org.kde.StatusNotifierWatcher").unwrap()
+            .serve_at("/StatusNotifierWatcher", Watcher(registered.clone())).unwrap()
+            .build().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("unlock-regression.kdbx");
+        drop(Vault::create(path.clone(), "Regression", Some("test-only".into()), None).unwrap());
+        let core = SharedCore::new();
+        *core.settings.lock() = AppSettings { quick_unlock: true, ..AppSettings::default() };
+        *core.tray.lock() = Some(tray::start(Arc::new(AppTrayCallbacks { core: core.clone() })));
+        let service = registered.lock().clone().expect("Tray must register with private watcher");
+        let conn = zbus::blocking::Connection::session().unwrap();
+        let proxy = zbus::blocking::Proxy::new(&conn, service.clone(), "/StatusNotifierItem", "org.kde.StatusNotifierItem").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let worker_core = core.clone();
+        std::thread::spawn(move || {
+            let vault = Vault::open(path, Some("test-only".into()), None).unwrap();
+            worker_core.install_vault(vault);
+            worker_core.push_state();
+            assert!(AppTrayCallbacks { core: worker_core.clone() }.state().unlocked);
+            // Exercise the real tray's Lock Vault callback as well. It must
+            // not synchronously wait for a refresh of its own ksni service.
+            let conn = zbus::blocking::connection::Builder::session().unwrap()
+                .method_timeout(Duration::from_secs(3)).build().unwrap();
+            let menu = zbus::blocking::Proxy::new(&conn, service, "/MenuBar", "com.canonical.dbusmenu").unwrap();
+            type Layout = (i32, HashMap<String, zbus::zvariant::OwnedValue>, Vec<zbus::zvariant::OwnedValue>);
+            let (_, layout): (u32, Layout) = menu.call("GetLayout", &(0i32, -1i32, Vec::<&str>::new())).unwrap();
+            let lock_id = layout.2.into_iter().find_map(|child| {
+                let (id, props, _): Layout = child.try_into().unwrap();
+                let label = props.get("label").and_then(|v| <&str>::try_from(v).ok());
+                (label == Some("Lock Vault")).then_some(id)
+            }).expect("Unlocked tray must offer Lock Vault");
+            menu.call::<_, _, ()>("Event", &(lock_id, "clicked", zbus::zvariant::Value::from(0i32), 0u32)).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while (AppTrayCallbacks { core: worker_core.clone() }).state().unlocked {
+                assert!(Instant::now() < deadline, "Tray lock must finish asynchronously");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let generation = worker_core.quick_unlock.lock().generation;
+            worker_core.finish_quick_unlock(generation).unwrap();
+            worker_core.push_state();
+            tx.send(()).unwrap();
+        });
+        for _ in 0..10 {
+            let _: Vec<(i32, i32, Vec<u8>)> = proxy.get_property("IconPixmap").unwrap();
+        }
+        rx.recv_timeout(Duration::from_secs(15)).expect("Unlock with an active tray must finish");
+        assert!(core.vault.lock().is_some());
+        assert!(AppTrayCallbacks { core: core.clone() }.state().unlocked);
     }
 
     #[cfg(target_os = "linux")]

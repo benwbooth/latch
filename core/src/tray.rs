@@ -10,7 +10,7 @@ pub struct TrayFavorite {
     pub username: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct TrayState {
     pub unlocked: bool,
     pub vault_name: String,
@@ -266,10 +266,20 @@ mod linux_tray {
         }
         let tray = LatchTray { cb };
         match tray.assume_sni_available(true).spawn() {
-            Ok(h) => TrayHandle {
-                refresh: Some(Box::new(move || {
-                    h.update(|_| {});
-                })),
+            Ok(h) => {
+                // A tray menu callback can trigger a vault state change. Updating
+                // ksni synchronously there would wait on its own service lock.
+                // Coalesce refreshes and let callbacks return before updating.
+                let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                std::thread::Builder::new().name("latch-tray-refresh".into())
+                    .spawn(move || {
+                        while rx.recv().is_ok() {
+                            if h.update(|_| {}).is_none() { break; }
+                        }
+                    }).expect("spawn tray refresh worker");
+                TrayHandle {
+                    refresh: Some(Box::new(move || { let _ = tx.try_send(()); })),
+                }
             },
             Err(e) => {
                 eprintln!("latch: tray icon unavailable ({e})");

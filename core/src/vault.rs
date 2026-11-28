@@ -1619,6 +1619,23 @@ mod tests {
     }
 
     #[test]
+    fn aes_kdf_vaults_save_with_the_standard_keepass_kdf_uuid() {
+        // KeePass 2.x and KeePassium reject KeePassXC's AES-KDF alias 7c02bb82….
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("aes.kdbx");
+        let mut vault = Vault::create(path.clone(), "AES", Some("master".into()), None).unwrap();
+        vault.db.config.kdf_config = KdfConfig::Aes { rounds: 1000 };
+        vault.save().unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let standard = [0xc9, 0xd9, 0xf3, 0x9a, 0x62, 0x8a, 0x44, 0x60, 0xbf, 0x74, 0x0d, 0x08, 0xc1, 0x8a, 0x4f, 0xea];
+        let alias = [0x7c, 0x02, 0xbb, 0x82, 0x79, 0xa7, 0x4a, 0xc0, 0x92, 0x7d, 0x11, 0x4a, 0x00, 0x64, 0x82, 0x38];
+        assert!(bytes.windows(16).any(|w| w == standard));
+        assert!(!bytes[..512].windows(16).any(|w| w == alias));
+        let reopened = Vault::open(path, Some("master".into()), None).unwrap();
+        assert_eq!(reopened.db.config.kdf_config, KdfConfig::Aes { rounds: 1000 });
+    }
+
+    #[test]
     fn session_credentials_reopen_password_and_keyfile_vault() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("session.kdbx");

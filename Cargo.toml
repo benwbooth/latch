@@ -47,3 +47,8 @@ debug = false
 debug-assertions = false
 overflow-checks = false
 incremental = true
+
+# keepass 0.8 writes KeePassXC's AES-KDF alias UUID (7c02bb82…), which KeePass 2.x
+# and KeePassium reject; the vendored copy writes the standard c9d9f39a UUID.
+[patch.crates-io]
+keepass = { path = "vendor/keepass" }

@@ -48,8 +48,9 @@ fn default_appearance() -> String {
 fn default_autotype_seq() -> String {
     "{USERNAME}{TAB}{PASSWORD}{ENTER}".into()
 }
+fn default_lock_hotkey() -> String { "Super+K".into() }
 fn default_autotype_hotkey() -> String {
-    "Ctrl+Alt+A".into()
+    "Super+P".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,6 +94,8 @@ pub struct AppSettings {
     pub default_autotype_sequence: String,
     #[serde(default = "default_autotype_hotkey")]
     pub global_autotype_hotkey: String,
+    #[serde(default = "default_lock_hotkey")]
+    pub global_lock_hotkey: String,
     #[serde(default)]
     pub recent_vaults: Vec<RecentVault>,
     /// Keyed by canonical local vault path -> CloudSyncLink.
@@ -121,6 +124,7 @@ impl Default for AppSettings {
             browser_confirm_access: true,
             default_autotype_sequence: default_autotype_seq(),
             global_autotype_hotkey: default_autotype_hotkey(),
+            global_lock_hotkey: default_lock_hotkey(),
             recent_vaults: Vec::new(),
             cloud_links: HashMap::new(),
             password_gen: Default::default(),

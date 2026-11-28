@@ -119,6 +119,18 @@ password unlock remains available.
 2. Load `extension/` as an unpacked extension in Chrome/Brave/Edge (`chrome://extensions` → Developer mode → Load unpacked) or Firefox (`about:debugging` → Load Temporary Add-on → `extension/manifest.json`).
 3. Click the Latch toolbar icon → **Pair with Latch** and approve in the Latch window.
 
+## Auto-Type Shortcuts
+
+The default global shortcuts are **Super+P** for Quick Auto-Type and **Super+K**
+for locking. Both can be changed in **Tools → Global Hotkeys & Auto-Type**;
+saving rebinds them immediately. Inside the Latch window, **Ctrl+Shift+A** opens
+the picker and **Ctrl+L** locks the vault.
+
+For Wayland typing, click **Authorize…** in that sheet and approve keyboard
+access. Latch registers its desktop identity before hardening its process,
+then keeps using that registered portal connection. Permission requests time out
+after one minute and can be retried.
+
 ## Compositor Keybinds (arbor / Hyprland)
 
 In addition to `xdg-desktop-portal` `GlobalShortcuts`, you can bind keys directly to Latch's single-instance CLI triggers:

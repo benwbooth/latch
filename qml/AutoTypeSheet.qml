@@ -10,6 +10,7 @@ Sheet {
     property string error: ""
     property string seqDraft: ""
     property string hotkeyDraft: ""
+    property string lockHotkeyDraft: ""
 
     title: "Global Hotkeys & Auto-Type"
     width: Math.min(parent ? parent.width - 40 : 560, Math.round(520 * Theme.pt))
@@ -17,7 +18,8 @@ Sheet {
     function openSheet() {
         error = ""
         seqDraft = win.settings.default_autotype_sequence || "{USERNAME}{TAB}{PASSWORD}{ENTER}"
-        hotkeyDraft = win.settings.global_autotype_hotkey || "Ctrl+Alt+A"
+        hotkeyDraft = win.settings.global_autotype_hotkey || "Super+P"
+        lockHotkeyDraft = win.settings.global_lock_hotkey || "Super+K"
         open()
     }
 
@@ -96,12 +98,12 @@ Sheet {
 
     Column {
         width: parent.width; spacing: 4
-        GLabel { text: "Global Hotkey (Portal GlobalShortcuts)"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
+        GLabel { text: "Global Auto-Type Shortcut"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
         GField {
             width: parent.width
             text: ats.hotkeyDraft
             onTextChanged: ats.hotkeyDraft = text
-            placeholderText: "Ctrl+Alt+A"
+            placeholderText: "Super+P"
         }
         GLabel {
             width: parent.width
@@ -109,6 +111,17 @@ Sheet {
             color: Theme.fgTertiary
             wrapMode: Text.Wrap; elide: Text.ElideNone
             text: "Compositor bind (arbor / Hyprland): bind your key to `latch --autotype` and `latch --lock`."
+        }
+    }
+
+    Column {
+        width: parent.width; spacing: 4
+        GLabel { text: "Global Lock Shortcut"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
+        GField {
+            width: parent.width
+            text: ats.lockHotkeyDraft
+            onTextChanged: ats.lockHotkeyDraft = text
+            placeholderText: "Super+K"
         }
     }
 
@@ -128,7 +141,8 @@ Sheet {
             primary: true
             onClicked: win.api("update_settings", {
                 default_autotype_sequence: ats.seqDraft,
-                global_autotype_hotkey: ats.hotkeyDraft
+                global_autotype_hotkey: ats.hotkeyDraft,
+                global_lock_hotkey: ats.lockHotkeyDraft
             }, () => { win.toast.show("Auto-Type settings saved."); ats.close() })
         }
     ]

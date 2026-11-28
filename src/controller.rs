@@ -564,12 +564,13 @@ impl ffi::Latch {
         *core.tray.lock() = Some(tray::start(tray_cb));
 
         // Start KeePassXC-compatible browser IPC server.
-        let (browser_enabled, kpxc_compat, hotkey_str) = {
+        let (browser_enabled, kpxc_compat, hotkey_str, lock_hotkey_str) = {
             let st = core.settings.lock();
             (
                 st.browser_integration,
                 st.keepassxc_compat_socket,
                 st.global_autotype_hotkey.clone(),
+                st.global_lock_hotkey.clone(),
             )
         };
         if browser_enabled && std::env::var_os("LATCH_SCREENSHOT").is_none() {
@@ -581,7 +582,7 @@ impl ffi::Latch {
         // Start Wayland GlobalShortcuts listener.
         if std::env::var_os("LATCH_SCREENSHOT").is_none() {
             let core_hk = core.clone();
-            hotkeys::start_global_shortcuts(hotkey_str, move |action| match action {
+            hotkeys::start_global_shortcuts(hotkey_str, lock_hotkey_str, move |action| match action {
                 HotkeyAction::QuickAutoType => {
                     if let Some(qt) = core_hk.qt.lock().clone() {
                         let _ = qt.queue(|l| l.quick_autotype_requested(qs("")));
@@ -1283,6 +1284,9 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 if let Some(v) = args["global_autotype_hotkey"].as_str() {
                     st.global_autotype_hotkey = v.to_string();
                 }
+                if let Some(v) = args["global_lock_hotkey"].as_str() {
+                    st.global_lock_hotkey = v.to_string();
+                }
                 if let Some(enabled) = args["quick_unlock"].as_bool() {
                     st.quick_unlock = enabled;
                 }
@@ -1292,6 +1296,10 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 core.configure_quick_unlock();
             }
             saved?;
+            if args["global_autotype_hotkey"].is_string() || args["global_lock_hotkey"].is_string() {
+                let settings = core.settings.lock().clone();
+                hotkeys::update_shortcuts(settings.global_autotype_hotkey, settings.global_lock_hotkey);
+            }
             core.push_state();
             Ok(json!({ "saved": true }))
         }

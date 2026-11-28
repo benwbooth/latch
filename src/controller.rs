@@ -72,16 +72,27 @@ impl SharedCore {
         })
     }
 
-    fn install_vault(&self, vault: Vault, remember: bool) {
+    fn install_vault(&self, vault: Vault) {
         let mut current = self.vault.lock();
         let mut quick = self.quick_unlock.lock();
         quick.generation = quick.generation.wrapping_add(1);
-        quick.credentials = if remember && latch_core::auth::supported() {
+        quick.credentials = if self.settings.lock().quick_unlock && latch_core::auth::supported() {
             vault.path.clone().zip(vault.creds.clone())
         } else {
             None
         };
         *current = Some(vault);
+    }
+
+    fn configure_quick_unlock(&self) {
+        let vault = self.vault.lock();
+        let mut quick = self.quick_unlock.lock();
+        quick.generation = quick.generation.wrapping_add(1);
+        if !self.settings.lock().quick_unlock || !latch_core::auth::supported() {
+            quick.credentials = None;
+        } else if let Some(vault) = vault.as_ref() {
+            quick.credentials = vault.path.clone().zip(vault.creds.clone());
+        }
     }
 
     fn finish_quick_unlock(&self, generation: u64) -> Result<()> {
@@ -128,6 +139,7 @@ impl SharedCore {
             let entries = v.list_entries();
             let associations = v.list_browser_associations();
             let state = json!({
+                "systemAuthSupported": latch_core::auth::supported(),
                 "unlocked": true,
                 "sampleMode": v.sample_mode,
                 "vaultName": vname,
@@ -555,7 +567,7 @@ impl ffi::Latch {
 
         // Optional `--sample` mode (for screenshots & trying Latch without a vault).
         if std::env::var_os("LATCH_SAMPLE").is_some() {
-            core.install_vault(Vault::sample(), false);
+            core.install_vault(Vault::sample());
         }
 
         // Start system tray icon.
@@ -714,7 +726,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 .map(PathBuf::from);
             let v = Vault::create(path.clone(), name, password, keyfile.clone())?;
             let vname = v.name();
-            core.install_vault(v, args["remember_for_session"].as_bool().unwrap_or(false));
+            core.install_vault(v);
             {
                 let mut st = core.settings.lock();
                 st.record_recent(
@@ -753,7 +765,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 let _ = st.save();
                 st.cloud_links.contains_key(&path_str)
             };
-            core.install_vault(v, args["remember_for_session"].as_bool().unwrap_or(false));
+            core.install_vault(v);
             *core.sync_status.lock() = "idle".into();
             core.push_state();
             if has_cloud {
@@ -768,11 +780,11 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 let vault = core.vault.lock();
                 let quick = core.quick_unlock.lock();
                 if vault.is_some() || !quick.credentials.as_ref().is_some_and(|(p, _)| p == &path) {
-                    bail!("Unlock this vault with its master password first and enable session quick unlock.");
+                    bail!("Enable quick unlock in Settings and unlock this vault with its master password first.");
                 }
                 quick.generation
             };
-            latch_core::auth::authenticate(args["method"].as_str().unwrap_or(""))?;
+            latch_core::auth::authenticate("polkit")?;
             let result = core.finish_quick_unlock(generation);
             if result.is_err() {
                 core.push_state();
@@ -796,7 +808,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
         }
 
         "open_sample" => {
-            core.install_vault(Vault::sample(), false);
+            core.install_vault(Vault::sample());
             *core.sync_status.lock() = "idle".into();
             core.push_state();
             Ok(json!({ "sample": true }))
@@ -1247,7 +1259,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
         // --------------------------------------------------- Settings
 
         "update_settings" => {
-            {
+            let saved = {
                 let mut st = core.settings.lock();
                 if let Some(v) = args["appearance"].as_str() {
                     st.appearance = v.to_string();
@@ -1282,8 +1294,15 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 if let Some(v) = args["global_autotype_hotkey"].as_str() {
                     st.global_autotype_hotkey = v.to_string();
                 }
-                st.save()?;
+                if let Some(enabled) = args["quick_unlock"].as_bool() {
+                    st.quick_unlock = enabled;
+                }
+                st.save()
+            };
+            if args["quick_unlock"].is_boolean() {
+                core.configure_quick_unlock();
             }
+            saved?;
             core.push_state();
             Ok(json!({ "saved": true }))
         }
@@ -1303,6 +1322,29 @@ mod quick_unlock_tests {
             VaultCredentials::new(Some("test".into()), None).unwrap(),
         ));
         quick.generation
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn settings_enable_current_vault_and_disable_pending_unlock() {
+        let core = SharedCore::new();
+        core.settings.lock().quick_unlock = false;
+        let mut vault = Vault::sample();
+        vault.path = Some(PathBuf::from("/nonexistent/latch-test.kdbx"));
+        vault.creds = Some(VaultCredentials::new(Some("test".into()), None).unwrap());
+        core.install_vault(vault);
+        assert!(core.quick_unlock.lock().credentials.is_none());
+        core.settings.lock().quick_unlock = true;
+        core.configure_quick_unlock();
+        assert!(core.quick_unlock.lock().credentials.is_some());
+        core.lock_now("manual");
+        core.configure_quick_unlock();
+        assert!(core.quick_unlock.lock().credentials.is_some());
+        let generation = core.quick_unlock.lock().generation;
+        core.settings.lock().quick_unlock = false;
+        core.configure_quick_unlock();
+        assert!(core.quick_unlock.lock().credentials.is_none());
+        assert!(core.finish_quick_unlock(generation).is_err());
     }
 
     #[test]
@@ -1327,7 +1369,7 @@ mod quick_unlock_tests {
         assert!(core.finish_quick_unlock(generation).is_err());
         assert!(core.quick_unlock.lock().credentials.is_none());
         let generation = seed_session(&core);
-        core.install_vault(Vault::sample(), false);
+        core.install_vault(Vault::sample());
         assert!(core.finish_quick_unlock(generation).is_err());
         assert!(core.quick_unlock.lock().credentials.is_none());
         assert!(core.vault.lock().as_ref().unwrap().sample_mode);

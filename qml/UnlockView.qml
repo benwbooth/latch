@@ -11,7 +11,8 @@ Item {
     property bool busy: false
     property string error: ""
     property bool showPass: false
-    property bool rememberForSession: false
+    property bool passwordMode: false
+    readonly property bool compactUnlock: quickUnlockReady && !passwordMode
     readonly property bool quickUnlockReady: !!win.stateObj.quickUnlockPath && win.stateObj.quickUnlockPath === vaultPath.trim()
 
     readonly property var recents: (win.settings.recent_vaults || [])
@@ -20,27 +21,39 @@ Item {
         vaultPath = r.path || ""
         keyfilePath = r.keyfile || ""
         error = ""
-        pwField.forceActiveFocus()
+        if (!compactUnlock) pwField.forceActiveFocus()
     }
 
-    function quickUnlock(method) {
+    onVaultPathChanged: { passwordMode = false; error = ""; pwField.text = "" }
+    onQuickUnlockReadyChanged: passwordMode = false
+
+    function quickUnlock() {
         if (busy || !quickUnlockReady) return
         busy = true
-        error = method === "fingerprint" ? "Touch your fingerprint reader…" : "Complete system authentication…"
-        win.api("quick_unlock", { path: vaultPath.trim(), method: method }, () => {
+        error = ""
+        win.api("quick_unlock", { path: vaultPath.trim() }, () => {
             uv.busy = false
             uv.error = ""
             pwField.text = ""
         }, err => {
             uv.busy = false
-            uv.error = err || "Authentication failed."
+            console.warn("Quick unlock failed:", err)
+            uv.error = err && err.indexOf("not registered") >= 0
+                ? "Quick unlock is not set up on this system yet. Enter your password to continue."
+                : "Could not authenticate. Try again or enter your password."
         })
     }
 
     function unlock() {
         if (busy) return
+        if (compactUnlock) { quickUnlock(); return }
         if (!vaultPath.trim()) {
             error = "Choose a .kdbx vault file first."
+            return
+        }
+        if (!pwField.text && !keyfilePath.trim()) {
+            error = "Enter your master password to unlock this vault for the first time in this session."
+            pwField.forceActiveFocus()
             return
         }
         busy = true
@@ -48,8 +61,7 @@ Item {
         win.api("open_vault", {
             path: vaultPath.trim(),
             password: pwField.text,
-            keyfile: keyfilePath.trim(),
-            remember_for_session: rememberForSession
+            keyfile: keyfilePath.trim()
         }, () => {
             uv.busy = false
             pwField.text = ""
@@ -121,8 +133,8 @@ Item {
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
-                        GLabel { text: "Latch"; font.pixelSize: Theme.large; font.bold: true }
-                        GLabel { text: "KeePass-compatible vault with native cloud sync"; color: Theme.fgSecondary; font.pixelSize: Theme.small }
+                        GLabel { text: uv.compactUnlock ? "Unlock " + ((uv.recents.find(r => r.path === uv.vaultPath) || {}).name || "Vault") : "Latch"; font.pixelSize: Theme.large; font.bold: true }
+                        GLabel { text: uv.compactUnlock ? uv.vaultPath : "KeePass-compatible vault with native cloud sync"; color: Theme.fgSecondary; font.pixelSize: Theme.small; width: Math.min(360, unlockCard.width - 140); elide: Text.ElideMiddle }
                     }
                 }
 
@@ -130,7 +142,7 @@ Item {
                 Column {
                     width: parent.width
                     spacing: 6
-                    visible: uv.recents.length > 0
+                    visible: !uv.compactUnlock && uv.recents.length > 0
                     GLabel { text: "Recent Vaults"; font.pixelSize: Theme.small; font.bold: true; color: Theme.fgSecondary }
                     Column {
                         width: parent.width
@@ -180,6 +192,7 @@ Item {
                 Column {
                     width: parent.width
                     spacing: 5
+                    visible: !uv.compactUnlock
                     GLabel { text: "Vault File (.kdbx)"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
                     Row {
                         width: parent.width
@@ -205,10 +218,19 @@ Item {
                     }
                 }
 
+                GLabel {
+                    width: parent.width
+                    visible: win.settings.quick_unlock === true && !uv.quickUnlockReady
+                    text: "Unlock once with your master password or keyfile to enable quick unlock for this session."
+                    wrapMode: Text.Wrap; elide: Text.ElideNone
+                    font.pixelSize: Theme.small; color: Theme.fgSecondary
+                }
+
                 // Master password
                 Column {
                     width: parent.width
                     spacing: 5
+                    visible: !uv.compactUnlock
                     GLabel { text: "Master Password"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
                     Row {
                         width: parent.width
@@ -236,6 +258,7 @@ Item {
                 Column {
                     width: parent.width
                     spacing: 5
+                    visible: !uv.compactUnlock
                     GLabel { text: "Key File (optional)"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
                     Row {
                         width: parent.width
@@ -271,65 +294,40 @@ Item {
                     font.pixelSize: Theme.small
                 }
 
-                Column {
-                    width: parent.width
-                    spacing: 6
-                    visible: win.stateObj.systemAuthSupported === true
-                    Row {
-                        spacing: 8
-                        GSwitch { checked: uv.rememberForSession; enabled: !uv.busy; onToggled: uv.rememberForSession = checked }
-                        GLabel { text: "Enable quick unlock for this session"; anchors.verticalCenter: parent.verticalCenter }
-                    }
-                    GLabel {
-                        width: parent.width
-                        text: "Keeps master credentials in memory until Latch exits or another vault is opened. After locking, use fingerprint or system authentication."
-                        wrapMode: Text.Wrap; elide: Text.ElideNone
-                        font.pixelSize: Theme.caption; color: Theme.fgSecondary
-                    }
-                }
-
-                Row {
-                    width: parent.width
-                    spacing: 8
-                    visible: uv.quickUnlockReady
-                    GButton {
-                        text: "Fingerprint"
-                        enabled: !uv.busy
-                        onClicked: uv.quickUnlock("fingerprint")
-                    }
-                    GButton {
-                        text: "System Authentication"
-                        enabled: !uv.busy
-                        onClicked: uv.quickUnlock("polkit")
-                    }
-                }
-
                 // Unlock action
                 Row {
                     width: parent.width
                     spacing: 8
                     PushButton {
-                        text: uv.busy ? "Unlocking…" : "Unlock Vault"
+                        text: uv.busy ? "Unlocking…" : "Unlock"
                         primary: true
-                        enabled: !uv.busy && uv.vaultPath.trim() !== ""
+                        focus: uv.compactUnlock
+                        enabled: !uv.busy && uv.vaultPath.trim() !== "" && (uv.compactUnlock || pwField.text.length > 0 || uv.keyfilePath.trim() !== "")
                         width: parent.width
                         onClicked: uv.unlock()
                     }
                 }
 
                 GButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
                     visible: uv.quickUnlockReady
                     enabled: !uv.busy
-                    text: "Forget Quick Unlock"
-                    onClicked: win.api("forget_quick_unlock", {}, () => { uv.rememberForSession = false })
+                    text: uv.passwordMode ? "Use Quick Unlock" : "Enter Password"
+                    flat: true
+                    onClicked: {
+                        uv.passwordMode = !uv.passwordMode
+                        uv.error = ""
+                        if (uv.passwordMode) pwField.forceActiveFocus()
+                    }
                 }
 
-                Rectangle { width: parent.width; height: 1; color: Theme.separator }
+                Rectangle { visible: !uv.compactUnlock; width: parent.width; height: 1; color: Theme.separator }
 
                 // Secondary actions: Create New, Open from Cloud (Hearth/rclone), Sample
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
+                    visible: !uv.compactUnlock
                     GButton {
                         flat: false
                         iconName: "document-new"

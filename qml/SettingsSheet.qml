@@ -10,6 +10,7 @@ Sheet {
     property int clipClearSecs: 20
     property bool lockOnScreen: true
     property bool lockOnSleep: true
+    property bool quickUnlock: false
     property bool closeToTray: true
     property bool minimizeToTray: true
 
@@ -23,6 +24,7 @@ Sheet {
         clipClearSecs = s.clipboard_clear_secs !== undefined ? s.clipboard_clear_secs : 20
         lockOnScreen = s.lock_on_screen_lock !== false
         lockOnSleep = s.lock_on_sleep !== false
+        quickUnlock = s.quick_unlock === true
         closeToTray = s.close_to_tray !== false
         minimizeToTray = s.minimize_to_tray !== false
         open()
@@ -61,6 +63,23 @@ Sheet {
         }
     }
 
+    Column {
+        width: parent.width
+        spacing: 6
+        visible: win.stateObj.systemAuthSupported === true
+        Row {
+            spacing: 8
+            GSwitch { checked: ss.quickUnlock; onToggled: ss.quickUnlock = checked }
+            GLabel { text: "Enable quick unlock"; anchors.verticalCenter: parent.verticalCenter }
+        }
+        GLabel {
+            width: parent.width
+            text: "Use system authentication, including fingerprint, to unlock again. Keeps vault credentials in memory until Latch exits or another vault is opened."
+            wrapMode: Text.Wrap; elide: Text.ElideNone
+            font.pixelSize: Theme.caption; color: Theme.fgSecondary
+        }
+    }
+
     Row { spacing: 8; GSwitch { checked: ss.lockOnScreen; onToggled: ss.lockOnScreen = checked } GLabel { text: "Lock vault when screen locks"; anchors.verticalCenter: parent.verticalCenter } }
     Row { spacing: 8; GSwitch { checked: ss.lockOnSleep; onToggled: ss.lockOnSleep = checked } GLabel { text: "Lock vault when system suspends"; anchors.verticalCenter: parent.verticalCenter } }
     Row { spacing: 8; GSwitch { checked: ss.closeToTray; onToggled: ss.closeToTray = checked } GLabel { text: "Close window to system tray icon"; anchors.verticalCenter: parent.verticalCenter } }
@@ -87,6 +106,7 @@ Sheet {
             text: "Save"
             primary: true
             onClicked: win.api("update_settings", {
+                quick_unlock: ss.quickUnlock,
                 appearance: ss.appearance,
                 auto_lock_secs: ss.autoLockMins * 60,
                 clipboard_clear_secs: ss.clipClearSecs,

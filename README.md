@@ -77,29 +77,41 @@ QMAKE=/path/to/qt6/bin/qmake cargo build --release --workspace
 
 ## Linux Quick Unlock (polkit / fprintd)
 
-On the unlock screen, select **Enable quick unlock for this session** and unlock
-with your master password and optional keyfile. After locking, select
-**Fingerprint** (touch an enrolled reader within 30 seconds) or **System
-Authentication** (the desktop polkit agent). The master password remains available
-as a fallback. **Forget Quick Unlock** immediately clears the session credentials.
-Opening another vault, opening the sample, or exiting Latch also clears them.
+Enable **Quick unlock** in **Settings**. Once a vault has been unlocked with its
+master password and optional keyfile, locking it shows a single **Unlock** button.
+That button opens the desktop's system authentication dialog, including fingerprint
+when configured for polkit. **Enter Password** is the smaller fallback button.
+Disabling quick unlock in Settings immediately clears the cached credentials.
+Enabling it while a vault is open makes quick unlock available on the next lock.
 
 This is opt-in session convenience: zeroizing master credentials, including
 keyfile bytes, remain in Latch's memory while locked. No credentials are written
-to disk, and the first unlock after restarting Latch always requires the vault's
-password/keyfile. KDBX encryption is unchanged.
+to disk. After restarting Latch, the first unlock requires the vault password/keyfile.
+Opening a different vault replaces the cached credentials. KDBX encryption is unchanged.
 
-Fingerprint verification requires a running `fprintd`, a supported reader, and
-fingerprints enrolled for your Linux account. Latch uses fprintd's
-[verification API](https://fprint.freedesktop.org/fprintd-dev/Device.html), which
-applies its own polkit access policy. System authentication requires polkit, a
-session authentication agent, and the supplied
-`data/polkit/io.github.benwbooth.latch.policy` installed in the system's
-`share/polkit-1/actions` search path. The Nix package includes this file; source
-builds require installing it separately. The action requires fresh `auth_self`
-authentication for an active session, with no retained authorization. Fingerprint
-support in the polkit dialog depends on the system's PAM/agent configuration;
-the dedicated Fingerprint button uses fprintd directly.
+System authentication requires polkit, a session authentication agent, and the
+supplied action policy. The Nix package includes it in `share/polkit-1/actions`.
+For a source build, install it into the system action directory:
+
+```sh
+sudo install -Dm644 data/polkit/io.github.benwbooth.latch.policy /etc/polkit-1/actions/io.github.benwbooth.latch.policy
+```
+
+If the action directory was created while polkit was running, reload polkit
+(`sudo systemctl reload polkit.service` on systemd) so it sees the new action.
+
+On NixOS, register it declaratively in your system configuration (or install the
+Latch package through `environment.systemPackages`):
+
+```nix
+environment.etc."polkit-1/actions/io.github.benwbooth.latch.policy".source =
+  /home/ben/src/latch/data/polkit/io.github.benwbooth.latch.policy;
+```
+
+The action requires `auth_self` for the active user without retained authorization.
+Fingerprint support is handled by the system's polkit PAM configuration and agent.
+An “action is not registered” error means the policy has not been installed;
+password unlock remains available.
 
 ## Browser Extension (`extension/`)
 

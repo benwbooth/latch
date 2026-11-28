@@ -43,7 +43,7 @@ ksni = { version = "0.3", default-features = false, features = ["blocking", "asy
 ashpd = { version = "0.14", default-features = false, features = ["tokio", "remote_desktop", "screencast", "global_shortcuts"], optional = true }
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"], optional = true }
 futures-lite = { version = "2", optional = true }
-oo7 = { version = "0.4", default-features = false, features = ["tokio", "native_crypto"], optional = true }
+oo7 = { version = "0.4", default-features = false, features = ["async-std", "native_crypto"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 enigo = { version = "0.3", optional = true }

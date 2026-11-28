@@ -76,11 +76,16 @@ impl SharedCore {
         })
     }
 
+    fn should_cache_quick_unlock(st: &AppSettings) -> bool {
+        (st.quick_unlock && latch_core::auth::supported())
+            || (st.save_password_in_keyring && latch_core::keyring_store::supported())
+    }
+
     fn install_vault(&self, vault: Vault) {
         let mut current = self.vault.lock();
         let mut quick = self.quick_unlock.lock();
         quick.generation = quick.generation.wrapping_add(1);
-        quick.credentials = if self.settings.lock().quick_unlock && latch_core::auth::supported() {
+        quick.credentials = if Self::should_cache_quick_unlock(&self.settings.lock()) {
             vault.path.clone().zip(vault.creds.clone())
         } else {
             None
@@ -92,7 +97,7 @@ impl SharedCore {
         let vault = self.vault.lock();
         let mut quick = self.quick_unlock.lock();
         quick.generation = quick.generation.wrapping_add(1);
-        if !self.settings.lock().quick_unlock || !latch_core::auth::supported() {
+        if !Self::should_cache_quick_unlock(&self.settings.lock()) {
             quick.credentials = None;
         } else if let Some(vault) = vault.as_ref() {
             quick.credentials = vault.path.clone().zip(vault.creds.clone());
@@ -686,27 +691,36 @@ impl ffi::Latch {
             if let Some((path, keyfile)) = auto_target {
                 let core_kr = core.clone();
                 std::thread::Builder::new()
-                    .name("latch-keyring-unlock".into())
+                    .name("latch-keyring-prime".into())
                     .spawn(move || {
                         if !path.is_file() {
                             return;
                         }
-                        let Ok(Some(pw)) = latch_core::keyring_store::load_password(&path) else {
+                        let pw = match latch_core::keyring_store::load_password(&path) {
+                            Ok(Some(pw)) => pw,
+                            Ok(None) => return,
+                            Err(e) => {
+                                eprintln!("latch: login keychain unavailable on startup: {e:#}");
+                                return;
+                            }
+                        };
+                        let Ok(creds) =
+                            VaultCredentials::new(Some(pw.as_str().to_string()), keyfile)
+                        else {
                             return;
                         };
-                        if core_kr.vault.lock().is_some() {
-                            return;
-                        }
-                        if let Ok(v) = Vault::open(path.clone(), Some(pw.as_str().to_string()), keyfile) {
-                            let path_str = path.to_string_lossy().into_owned();
-                            let has_cloud = core_kr.settings.lock().cloud_links.contains_key(&path_str);
-                            core_kr.install_vault(v);
-                            *core_kr.sync_status.lock() = "idle".into();
-                            core_kr.push_state();
-                            if has_cloud {
-                                core_kr.trigger_cloud_sync_bg();
+                        {
+                            let vault = core_kr.vault.lock();
+                            if vault.is_some() {
+                                return;
+                            }
+                            let mut quick = core_kr.quick_unlock.lock();
+                            if quick.credentials.is_none() {
+                                quick.generation = quick.generation.wrapping_add(1);
+                                quick.credentials = Some((path, creds));
                             }
                         }
+                        core_kr.push_state();
                     })
                     .ok();
             }
@@ -845,38 +859,9 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                         eprintln!("latch: failed to save vault password in login keychain: {e:#}");
                     }
                 }
+            } else if args["save_in_keyring"].as_bool() == Some(false) {
+                let _ = latch_core::keyring_store::delete_password(&path);
             }
-            core.install_vault(v);
-            *core.sync_status.lock() = "idle".into();
-            core.push_state();
-            if has_cloud {
-                core.trigger_cloud_sync_bg();
-            }
-            Ok(json!({ "name": vname }))
-        }
-
-        "unlock_from_keyring" => {
-            let path = PathBuf::from(
-                args["path"]
-                    .as_str()
-                    .filter(|s| !s.trim().is_empty())
-                    .ok_or_else(|| anyhow!("Select a .kdbx vault file."))?,
-            );
-            let keyfile = args["keyfile"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .map(PathBuf::from);
-            let pw = latch_core::keyring_store::load_password(&path)?
-                .ok_or_else(|| anyhow!("No password for this vault is saved in the login keychain yet. Unlock once with your master password to save it."))?;
-            let v = Vault::open(path.clone(), Some(pw.as_str().to_string()), keyfile.clone())?;
-            let vname = v.name();
-            let path_str = path.to_string_lossy().into_owned();
-            let has_cloud = {
-                let mut st = core.settings.lock();
-                st.record_recent(&path, keyfile.as_deref().and_then(|p| p.to_str()), &vname);
-                let _ = st.save();
-                st.cloud_links.contains_key(&path_str)
-            };
             core.install_vault(v);
             *core.sync_status.lock() = "idle".into();
             core.push_state();
@@ -895,29 +880,67 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 .map(|r| r.path.clone())
                 .collect();
             latch_core::keyring_store::delete_all_passwords(&known)?;
+            core.configure_quick_unlock();
             core.push_state();
             Ok(json!({ "forgotten": true }))
         }
 
         "quick_unlock" => {
             let path = PathBuf::from(args["path"].as_str().unwrap_or(""));
-            let generation = {
+            let (generation, require_system_auth) = {
+                let st = core.settings.lock().clone();
+                let require_auth = st.quick_unlock && latch_core::auth::supported();
                 let vault = core.vault.lock();
+                if vault.is_some() {
+                    bail!("Vault is already unlocked.");
+                }
                 let quick = core.quick_unlock.lock();
-                if vault.is_some() || !quick.credentials.as_ref().is_some_and(|(p, _)| p == &path) {
+                if quick.credentials.as_ref().is_some_and(|(p, _)| p == &path) {
+                    (quick.generation, require_auth)
+                } else if st.save_password_in_keyring && latch_core::keyring_store::supported() {
+                    drop(quick);
+                    drop(vault);
+                    let keyfile = st
+                        .recent_vaults
+                        .iter()
+                        .find(|r| r.path == path.to_string_lossy())
+                        .and_then(|r| r.keyfile.as_deref())
+                        .filter(|s| !s.trim().is_empty())
+                        .map(PathBuf::from);
+                    let Some(pw) = latch_core::keyring_store::load_password(&path)? else {
+                        bail!("Enable quick unlock in Settings and unlock this vault with its master password first.");
+                    };
+                    let creds = VaultCredentials::new(Some(pw.as_str().to_string()), keyfile)?;
+                    let vault = core.vault.lock();
+                    if vault.is_some() {
+                        bail!("Vault is already unlocked.");
+                    }
+                    let mut quick = core.quick_unlock.lock();
+                    quick.generation = quick.generation.wrapping_add(1);
+                    quick.credentials = Some((path.clone(), creds));
+                    (quick.generation, require_auth)
+                } else {
                     bail!("Enable quick unlock in Settings and unlock this vault with its master password first.");
                 }
-                quick.generation
             };
-            latch_core::auth::authenticate("polkit")?;
+            if require_system_auth {
+                latch_core::auth::authenticate("polkit")?;
+            }
             let result = core.finish_quick_unlock(generation);
             if result.is_err() {
                 core.push_state();
                 result?;
             }
+            let has_cloud = {
+                let path_str = path.to_string_lossy().into_owned();
+                core.settings.lock().cloud_links.contains_key(&path_str)
+            };
             core.touch();
             *core.sync_status.lock() = "idle".into();
             core.push_state();
+            if has_cloud {
+                core.trigger_cloud_sync_bg();
+            }
 
             Ok(json!({ "unlocked": true }))
         }
@@ -1463,7 +1486,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 }
                 st.save()
             };
-            if args["quick_unlock"].is_boolean() {
+            if args["quick_unlock"].is_boolean() || args["save_password_in_keyring"].is_boolean() {
                 core.configure_quick_unlock();
             }
             if let Some(enabled) = args["save_password_in_keyring"].as_bool() {
@@ -1608,7 +1631,11 @@ mod quick_unlock_tests {
     #[test]
     fn settings_enable_current_vault_and_disable_pending_unlock() {
         let core = SharedCore::new();
-        core.settings.lock().quick_unlock = false;
+        {
+            let mut st = core.settings.lock();
+            st.quick_unlock = false;
+            st.save_password_in_keyring = false;
+        }
         let mut vault = Vault::sample();
         vault.path = Some(PathBuf::from("/nonexistent/latch-test.kdbx"));
         vault.creds = Some(VaultCredentials::new(Some("test".into()), None).unwrap());
@@ -1625,6 +1652,26 @@ mod quick_unlock_tests {
         core.configure_quick_unlock();
         assert!(core.quick_unlock.lock().credentials.is_none());
         assert!(core.finish_quick_unlock(generation).is_err());
+    }
+
+    #[test]
+    fn keyring_setting_keeps_quick_unlock_primed() {
+        let core = SharedCore::new();
+        {
+            let mut st = core.settings.lock();
+            st.quick_unlock = false;
+            st.save_password_in_keyring = true;
+        }
+        let mut vault = Vault::sample();
+        vault.path = Some(PathBuf::from("/nonexistent/latch-keyring-test.kdbx"));
+        vault.creds = Some(VaultCredentials::new(Some("test".into()), None).unwrap());
+        core.install_vault(vault);
+        if latch_core::keyring_store::supported() {
+            assert!(core.quick_unlock.lock().credentials.is_some());
+        }
+        core.settings.lock().save_password_in_keyring = false;
+        core.configure_quick_unlock();
+        assert!(core.quick_unlock.lock().credentials.is_none());
     }
 
     #[test]

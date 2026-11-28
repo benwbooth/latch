@@ -39,9 +39,13 @@ Item {
         }, err => {
             uv.busy = false
             console.warn("Quick unlock failed:", err)
-            uv.error = err && err.indexOf("not registered") >= 0
-                ? "Quick unlock is not set up on this system yet. Enter your password to continue."
-                : "Could not authenticate. Try again or enter your password."
+            if (err && err.indexOf("not registered") >= 0) {
+                uv.error = "Quick unlock is not set up on this system yet. Enter your password to continue."
+            } else if (err && (err.indexOf("password") >= 0 || err.indexOf("Invalid") >= 0 || err.indexOf("open") >= 0)) {
+                uv.error = err
+            } else {
+                uv.error = "Could not authenticate. Try again or enter your password."
+            }
         })
     }
 
@@ -222,8 +226,10 @@ Item {
 
                 GLabel {
                     width: parent.width
-                    visible: win.settings.quick_unlock === true && !uv.quickUnlockReady
-                    text: "Unlock once with your master password or keyfile to enable quick unlock for this session."
+                    visible: (win.settings.quick_unlock === true || win.settings.save_password_in_keyring === true) && !uv.quickUnlockReady && !uv.compactUnlock
+                    text: win.settings.save_password_in_keyring === true
+                        ? "Unlock once with your master password to save it in your login keychain for quick unlock."
+                        : "Unlock once with your master password or keyfile to enable quick unlock for this session."
                     wrapMode: Text.Wrap; elide: Text.ElideNone
                     font.pixelSize: Theme.small; color: Theme.fgSecondary
                 }
@@ -321,30 +327,9 @@ Item {
                         focus: uv.compactUnlock
                         enabled: !uv.busy && uv.vaultPath.trim() !== "" && (uv.compactUnlock || pwField.text.length > 0 || uv.keyfilePath.trim() !== "")
                         width: parent.width
+                        Keys.onReturnPressed: if (uv.compactUnlock) uv.unlock()
+                        Keys.onEnterPressed: if (uv.compactUnlock) uv.unlock()
                         onClicked: uv.unlock()
-                    }
-                }
-
-                GButton {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: !uv.compactUnlock && win.settings.save_password_in_keyring === true && win.stateObj.keyringSupported === true && uv.vaultPath.trim() !== ""
-                    enabled: !uv.busy
-                    iconName: "dialog-password|object-unlocked"
-                    text: "Unlock from Login Keychain"
-                    flat: true
-                    onClicked: {
-                        uv.busy = true
-                        uv.error = ""
-                        win.api("unlock_from_keyring", {
-                            path: uv.vaultPath.trim(),
-                            keyfile: uv.keyfilePath.trim()
-                        }, () => {
-                            uv.busy = false
-                            pwField.text = ""
-                        }, err => {
-                            uv.busy = false
-                            uv.error = err || "Could not unlock from login keychain."
-                        })
                     }
                 }
 

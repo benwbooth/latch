@@ -70,15 +70,12 @@ pub fn delete_all_passwords(known_paths: &[String]) -> Result<()> {
 #[cfg(target_os = "linux")]
 mod platform {
     use super::SERVICE;
-    use anyhow::Result;
+    use anyhow::{anyhow, Result};
     use std::collections::HashMap;
     use zeroize::Zeroizing;
 
     fn run_async<F: std::future::Future<Output = Result<T>>, T>(fut: F) -> Result<T> {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        rt.block_on(fut)
+        futures_lite::future::block_on(fut)
     }
 
     fn attrs<'a>(vault_key: &'a str) -> HashMap<&'static str, &'a str> {
@@ -87,6 +84,22 @@ mod platform {
             ("kind", "vault-password"),
             ("vault", vault_key),
         ])
+    }
+
+    async fn default_collection<'a>(
+        service: &'a oo7::dbus::Service<'a>,
+    ) -> Result<oo7::dbus::Collection<'a>> {
+        let collection = service
+            .default_collection()
+            .await
+            .map_err(|e| anyhow!("Secret Service default collection unavailable: {e}"))?;
+        if collection.is_locked().await.unwrap_or(false) {
+            collection
+                .unlock(None)
+                .await
+                .map_err(|e| anyhow!("Could not unlock login keychain: {e}"))?;
+        }
+        Ok(collection)
     }
 
     pub fn store(vault_key: &str, vault_name: &str, password: &str) -> Result<()> {
@@ -98,8 +111,11 @@ mod platform {
         let key = vault_key.to_string();
         let pw = password.to_string();
         run_async(async move {
-            let kr = oo7::Keyring::new().await?;
-            kr.create_item(&label, &attrs(&key), pw, true).await?;
+            let service = oo7::dbus::Service::new().await?;
+            let collection = default_collection(&service).await?;
+            collection
+                .create_item(&label, &attrs(&key), pw, true, None)
+                .await?;
             Ok(())
         })
     }
@@ -107,11 +123,15 @@ mod platform {
     pub fn load(vault_key: &str) -> Result<Option<Zeroizing<String>>> {
         let key = vault_key.to_string();
         run_async(async move {
-            let kr = oo7::Keyring::new().await?;
-            let items = kr.search_items(&attrs(&key)).await?;
+            let service = oo7::dbus::Service::new().await?;
+            let collection = default_collection(&service).await?;
+            let items = collection.search_items(&attrs(&key)).await?;
             let Some(item) = items.into_iter().next() else {
                 return Ok(None);
             };
+            if item.is_locked().await.unwrap_or(false) {
+                item.unlock(None).await?;
+            }
             let secret = item.secret().await?;
             let text = String::from_utf8(secret.as_bytes().to_vec())?;
             if text.is_empty() {
@@ -125,17 +145,25 @@ mod platform {
     pub fn delete(vault_key: &str) -> Result<()> {
         let key = vault_key.to_string();
         run_async(async move {
-            let kr = oo7::Keyring::new().await?;
-            kr.delete(&attrs(&key)).await?;
+            let service = oo7::dbus::Service::new().await?;
+            let collection = default_collection(&service).await?;
+            let items = collection.search_items(&attrs(&key)).await?;
+            for item in items {
+                let _ = item.delete(None).await;
+            }
             Ok(())
         })
     }
 
     pub fn delete_all(_known_paths: &[String]) -> Result<()> {
         run_async(async move {
-            let kr = oo7::Keyring::new().await?;
+            let service = oo7::dbus::Service::new().await?;
+            let collection = default_collection(&service).await?;
             let all = HashMap::from([("application", SERVICE), ("kind", "vault-password")]);
-            kr.delete(&all).await?;
+            let items = collection.search_items(&all).await?;
+            for item in items {
+                let _ = item.delete(None).await;
+            }
             Ok(())
         })
     }
@@ -193,5 +221,30 @@ mod platform {
     }
     pub fn delete_all(_known_paths: &[String]) -> Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "probes live OS keyring round-trip"]
+    fn live_keyring_roundtrip() {
+        let p = std::path::Path::new("/tmp/latch-keyring-probe-test.kdbx");
+        eprintln!("step 1: load before store");
+        let before = load_password(p).expect("load before");
+        eprintln!("before: {:?}", before.as_deref());
+        eprintln!("step 2: store");
+        store_password(p, "Latch Probe", "probe-secret-123").expect("store");
+        eprintln!("step 3: load after store");
+        let after = load_password(p).expect("load after");
+        assert_eq!(after.as_deref().map(String::as_str), Some("probe-secret-123"));
+        eprintln!("step 4: delete");
+        delete_password(p).expect("delete");
+        eprintln!("step 5: load after delete");
+        let gone = load_password(p).expect("load after delete");
+        assert!(gone.is_none());
+        eprintln!("ALL OK");
     }
 }

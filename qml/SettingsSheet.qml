@@ -94,7 +94,7 @@ Sheet {
         }
         GLabel {
             width: parent.width
-            text: "Stores your vault password in your OS login keychain so Latch unlocks automatically when launched. Turning this off deletes saved passwords from the keychain."
+            text: "Stores your vault password in your OS login keychain so quick unlock is ready as soon as Latch launches. Turning this off deletes saved passwords from the keychain."
             wrapMode: Text.Wrap; elide: Text.ElideNone
             font.pixelSize: Theme.caption; color: Theme.fgSecondary
         }

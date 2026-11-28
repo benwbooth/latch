@@ -203,5 +203,8 @@ void latch_clear_clipboard_if_matches(const QString& expected)
 
 void latch_quit()
 {
-    QGuiApplication::quit();
+    // Use exit(0) rather than quit(): QGuiApplication::quit() posts QEvent::Quit,
+    // which sends QCloseEvent to top-level windows and gets cancelled by Main.qml's
+    // close-to-tray onClosing handler (`close.accepted = false`).
+    QCoreApplication::exit(0);
 }

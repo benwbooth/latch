@@ -526,12 +526,65 @@
 
   // ---- Inline Credential Dropdown ----
 
-  async function openCredentialDropdown(anchorEl, kind) {
+  let unlockInFlight = false;
+
+  async function fillSingleEntry(entry, kind, anchorEl) {
+    if (kind === 'totp') {
+      let code = entry.totp;
+      if (!code && entry.uuid) {
+        const t = await sendBg({ type: 'get-totp', uuid: entry.uuid });
+        if (t?.ok && t.data?.totp) code = t.data.totp;
+      }
+      if (code) {
+        fillTotp(code, anchorEl);
+        showToast('Filled 2FA code.');
+      } else {
+        showToast('No 2FA code for this entry.');
+      }
+    } else {
+      fillCredentials(entry.login, entry.password, 'both', pageCtx.settings.autoSubmit);
+      showToast(`Filled ${entry.name || entry.login || 'login'}.`);
+    }
+  }
+
+  async function surfaceLatchAndAutofill(anchorEl, kind) {
+    closePopups();
+    unlockInFlight = true;
+    showToast('Unlock Latch to autofill…');
+    try {
+      const resp = await sendBg({ type: 'unlock-and-get-logins', url: location.href });
+      if (!resp?.ok || !resp.data?.unlocked) return;
+      pageCtx.locked = false;
+      pageCtx.connected = true;
+      pageCtx.entries = resp.data.entries || [];
+      detectFields();
+      renderFieldIcons();
+      if (pageCtx.entries.length === 1) {
+        autoFilledOnce = true;
+        await fillSingleEntry(pageCtx.entries[0], kind, anchorEl);
+      } else if (pageCtx.entries.length > 1) {
+        await openCredentialDropdown(anchorEl, kind, true);
+      } else {
+        showToast(`Unlocked — no saved logins for ${HOST_NAME}.`);
+      }
+    } finally {
+      unlockInFlight = false;
+    }
+  }
+
+  async function openCredentialDropdown(anchorEl, kind, skipRefresh = false) {
     ensureOverlay();
     closePopups();
     // Refresh fresh logins before showing
-    const ctxResp = await sendBg({ type: 'get-page-context', url: location.href });
-    if (ctxResp?.ok && ctxResp.data) pageCtx = { ...pageCtx, ...ctxResp.data };
+    if (!skipRefresh) {
+      const ctxResp = await sendBg({ type: 'get-page-context', url: location.href });
+      if (ctxResp?.ok && ctxResp.data) pageCtx = { ...pageCtx, ...ctxResp.data };
+    }
+
+    if (pageCtx.locked) {
+      await surfaceLatchAndAutofill(anchorEl, kind);
+      return;
+    }
 
     const r = anchorEl.getBoundingClientRect();
     const box = document.createElement('div');
@@ -549,12 +602,6 @@
       m.className = 'muted';
       m.style.padding = '6px 8px';
       m.textContent = 'Latch is not connected. Open Latch desktop app and pair this browser.';
-      box.appendChild(m);
-    } else if (pageCtx.locked) {
-      const m = document.createElement('div');
-      m.className = 'muted';
-      m.style.padding = '6px 8px';
-      m.textContent = 'Vault is locked — unlock Latch to autofill.';
       box.appendChild(m);
     } else if (!pageCtx.entries.length) {
       const m = document.createElement('div');
@@ -1033,7 +1080,19 @@
   // ---- Init & MutationObserver for SPAs ----
 
   let scanTimer = null;
+  let passiveUnlockTimer = null;
+
+  function schedulePassiveUnlockPoll() {
+    clearTimeout(passiveUnlockTimer);
+    if (!pageCtx.locked || document.hidden || unlockInFlight) return;
+    passiveUnlockTimer = setTimeout(async () => {
+      if (!pageCtx.locked || document.hidden || unlockInFlight) return;
+      await scanPage(true);
+    }, 1500);
+  }
+
   async function scanPage(refreshCtx = false) {
+    const wasLocked = pageCtx.locked;
     if (refreshCtx) {
       const resp = await sendBg({ type: 'get-page-context', url: location.href });
       if (resp?.ok && resp.data) pageCtx = { ...pageCtx, ...resp.data };
@@ -1045,7 +1104,7 @@
     }
     if (
       !autoFilledOnce &&
-      pageCtx.settings.autoFillSingle &&
+      (pageCtx.settings.autoFillSingle || (wasLocked && !pageCtx.locked)) &&
       !pageCtx.ignored &&
       pageCtx.entries.length === 1 &&
       (detected.password || detected.user)
@@ -1054,7 +1113,16 @@
       const e = pageCtx.entries[0];
       fillCredentials(e.login, e.password, 'both', pageCtx.settings.autoSubmit);
     }
+    schedulePassiveUnlockPoll();
   }
+
+  window.addEventListener('focus', () => {
+    if (pageCtx.locked && !unlockInFlight) scanPage(true);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && pageCtx.locked && !unlockInFlight) scanPage(true);
+    else if (document.hidden) clearTimeout(passiveUnlockTimer);
+  });
 
   const mo = new MutationObserver(() => {
     clearTimeout(scanTimer);

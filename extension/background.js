@@ -385,6 +385,47 @@ async function requestAutotype(search) {
   return { ok: true };
 }
 
+async function requestUnlock() {
+  await ensureSession();
+  const nonce = nacl.randomBytes(24);
+  const resp = await sendRaw({
+    action: 'request-unlock',
+    nonce: toBase64(nonce),
+    clientID: clientId,
+  });
+  if (resp.errorCode) throw new Error(resp.error || 'Could not surface Latch');
+  if (!resp.message || !resp.nonce) return { unlocked: Boolean(resp.unlocked) };
+  const respNonce = fromBase64(resp.nonce);
+  const opened = nacl.box.open(
+    fromBase64(resp.message),
+    respNonce,
+    hostPublicKey,
+    clientKeyPair.secretKey
+  );
+  if (!opened) return { unlocked: false };
+  return JSON.parse(new TextDecoder().decode(opened));
+}
+
+let unlockWaitGen = 0;
+
+async function waitForUnlock(timeoutMs = 120_000) {
+  const gen = ++unlockWaitGen;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (gen !== unlockWaitGen) return { unlocked: false, cancelled: true };
+    try {
+      await sendEncrypted('get-databasehash', {});
+      return { unlocked: true };
+    } catch (e) {
+      if (e.errorCode !== 1) {
+        resetConnection();
+      }
+    }
+    await new Promise((r) => setTimeout(r, 350));
+  }
+  return { unlocked: false, timedOut: true };
+}
+
 async function getGroups() {
   try {
     const resp = await sendEncrypted('get-database-groups', {});
@@ -468,7 +509,16 @@ async function runTabCommand(command, tab, frameId) {
     case 'fill_password':
     case 'fill_totp': {
       try {
-        const res = await getLogins(tab.url, tab.id);
+        let res;
+        try {
+          res = await getLogins(tab.url, tab.id);
+        } catch (e) {
+          if (e.errorCode !== 1) throw e;
+          await requestUnlock();
+          const waited = await waitForUnlock(120_000);
+          if (!waited.unlocked) return;
+          res = await getLogins(tab.url, tab.id);
+        }
         const entries = res.entries || [];
         if (!entries.length) {
           await send({ type: 'toast', message: 'No matching Latch logins for this site.' });
@@ -691,6 +741,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { password: await generatePassword() };
       case 'request-autotype':
         return await requestAutotype(msg.search || hostFromUrl(sender.tab?.url || ''));
+      case 'request-unlock':
+        return await requestUnlock();
+      case 'unlock-and-get-logins': {
+        const url = msg.url || sender.tab?.url || '';
+        const first = await requestUnlock();
+        if (!first?.unlocked) {
+          const waited = await waitForUnlock(120_000);
+          if (!waited.unlocked) {
+            return { unlocked: false, cancelled: Boolean(waited.cancelled), entries: [] };
+          }
+        }
+        const res = await getLogins(url, tabId);
+        return {
+          unlocked: true,
+          entries: res.entries || [],
+          ignored: Boolean(res.ignored),
+          needAssociate: Boolean(res.needAssociate),
+        };
+      }
       case 'set-login': {
         const res = await sendEncrypted('set-login', {
           url: msg.url,

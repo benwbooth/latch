@@ -28,6 +28,11 @@ Item {
     onVaultPathChanged: { passwordMode = false; error = ""; pwField.text = "" }
     onQuickUnlockReadyChanged: passwordMode = false
 
+    function focusPrimary() {
+        if (compactUnlock) unlockBtn.forceActiveFocus()
+        else pwField.forceActiveFocus()
+    }
+
     function quickUnlock() {
         if (busy || !quickUnlockReady) return
         busy = true
@@ -322,6 +327,7 @@ Item {
                     width: parent.width
                     spacing: 8
                     PushButton {
+                        id: unlockBtn
                         text: uv.busy ? "Unlocking…" : "Unlock"
                         primary: true
                         focus: uv.compactUnlock

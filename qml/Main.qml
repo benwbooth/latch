@@ -158,6 +158,7 @@ ApplicationWindow {
         if (visibility === Window.Minimized) showNormal()
         raise()
         requestActivate()
+        if (!unlocked) Qt.callLater(unlockView.focusPrimary)
     }
 
     function preselectVaultPath(p) {

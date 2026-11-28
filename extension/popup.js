@@ -3,6 +3,7 @@
 const statusEl = document.getElementById('status-bar');
 const reconnectBox = document.getElementById('reconnect-box');
 const reconnectMsg = document.getElementById('reconnect-msg');
+const unlockBox = document.getElementById('unlock-box');
 const pairBox = document.getElementById('pair-box');
 const ignoredBox = document.getElementById('ignored-box');
 const ignoredMsg = document.getElementById('ignored-msg');
@@ -141,9 +142,21 @@ function renderEntries() {
   }
 }
 
+let unlockPollTimer = null;
+let surfacedOnce = false;
+
+function stopUnlockPoll() {
+  if (unlockPollTimer) {
+    clearTimeout(unlockPollTimer);
+    unlockPollTimer = null;
+  }
+}
+
 async function refresh() {
+  stopUnlockPoll();
   entriesEl.innerHTML = '';
   reconnectBox.classList.add('hidden');
+  unlockBox.classList.add('hidden');
   pairBox.classList.add('hidden');
   ignoredBox.classList.add('hidden');
   filterInput.classList.add('hidden');
@@ -161,9 +174,16 @@ async function refresh() {
     return;
   }
   if (st.data.locked) {
-    setStatus('Vault is locked — unlock Latch to autofill.', 'warn');
+    setStatus('Waiting for Latch to unlock…', 'warn');
+    unlockBox.classList.remove('hidden');
+    if (!surfacedOnce) {
+      surfacedOnce = true;
+      sendBg({ type: 'request-unlock' });
+    }
+    unlockPollTimer = setTimeout(refresh, 400);
     return;
   }
+  surfacedOnce = false;
   if (!st.data.associated) {
     setStatus('Connected to Latch (not paired yet).');
     pairBox.classList.remove('hidden');
@@ -214,6 +234,13 @@ document.getElementById('btn-reconnect').addEventListener('click', async () => {
   await sendBg({ type: 'reconnect' });
   refresh();
 });
+
+document.getElementById('btn-unlock').addEventListener('click', async () => {
+  setStatus('Surfacing Latch…', 'warn');
+  await sendBg({ type: 'request-unlock' });
+});
+
+window.addEventListener('unload', stopUnlockPoll);
 
 document.getElementById('btn-pair').addEventListener('click', async () => {
   setStatus('Approve pairing in the Latch window…');

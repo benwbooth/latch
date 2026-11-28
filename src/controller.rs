@@ -43,6 +43,7 @@ struct QuickUnlock {
 pub struct SharedCore {
     quick_unlock: Mutex<QuickUnlock>,
     autotype_target: Mutex<Option<u64>>,
+    browser_unlock_target: Mutex<Option<(u64, Instant)>>,
     pub vault: Mutex<Option<Vault>>,
     pub settings: Mutex<AppSettings>,
     pub sync_status: Mutex<String>,
@@ -62,6 +63,7 @@ impl SharedCore {
         Arc::new(Self {
             quick_unlock: Mutex::new(QuickUnlock::default()),
             autotype_target: Mutex::new(None),
+            browser_unlock_target: Mutex::new(None),
             vault: Mutex::new(None),
             settings: Mutex::new(AppSettings::load()),
             sync_status: Mutex::new("idle".into()),
@@ -233,6 +235,37 @@ impl SharedCore {
         let s = payload.to_string();
         if let Some(qt) = self.qt.lock().clone() {
             let _ = qt.queue(move |l| l.event(qs(&s)));
+        }
+    }
+
+    fn surface_window(&self) {
+        if let Some(qt) = self.qt.lock().clone() {
+            let _ = qt.queue(|l| l.activate_requested(qs("{}")));
+        }
+        std::thread::spawn(|| {
+            let _ = crate::window_focus::focus_main_window();
+        });
+    }
+
+    fn request_browser_unlock(&self) {
+        if let Ok(Some(id)) = crate::window_focus::capture_target() {
+            *self.browser_unlock_target.lock() = Some((id, Instant::now()));
+        }
+        self.surface_window();
+    }
+
+    fn maybe_return_to_browser(&self) {
+        let target = self
+            .browser_unlock_target
+            .lock()
+            .take()
+            .filter(|(_, at)| at.elapsed() < Duration::from_secs(120))
+            .map(|(id, _)| id);
+        if let Some(id) = target {
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(80));
+                let _ = crate::window_focus::restore_target(Some(id));
+            });
         }
     }
 
@@ -426,6 +459,9 @@ impl BrowserHost for AppBrowserHost {
 
         if let Some(qt) = self.core.qt.lock().clone() {
             let _ = qt.queue(move |l| l.association_requested(qs(&payload)));
+            std::thread::spawn(|| {
+                let _ = crate::window_focus::focus_main_window();
+            });
         } else {
             self.core.pending_assocs.lock().remove(&token);
             return None;
@@ -442,6 +478,10 @@ impl BrowserHost for AppBrowserHost {
             let _ = qt.queue(move |l| l.quick_autotype_requested(qs(&s)));
         }
     }
+
+    fn request_unlock(&self) {
+        self.core.request_browser_unlock();
+    }
 }
 
 // --------------------------------------------------- TrayCallbacks implementation
@@ -456,9 +496,8 @@ impl TrayCallbacks for AppTrayCallbacks {
     }
 
     fn show_window(&self) {
-        if let Some(qt) = self.core.qt.lock().clone() {
-            let _ = qt.queue(|l| l.activate_requested(qs("{}")));
-        }
+        *self.core.browser_unlock_target.lock() = None;
+        self.core.surface_window();
     }
 
     fn open_quick_autotype(&self) {
@@ -865,6 +904,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
             core.install_vault(v);
             *core.sync_status.lock() = "idle".into();
             core.push_state();
+            core.maybe_return_to_browser();
             if has_cloud {
                 core.trigger_cloud_sync_bg();
             }
@@ -938,6 +978,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
             core.touch();
             *core.sync_status.lock() = "idle".into();
             core.push_state();
+            core.maybe_return_to_browser();
             if has_cloud {
                 core.trigger_cloud_sync_bg();
             }

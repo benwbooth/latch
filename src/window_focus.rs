@@ -89,6 +89,36 @@ pub fn focus_picker() -> Result<()> {
     Ok(())
 }
 
+pub fn focus_main_window() -> Result<()> {
+    if !supported() {
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        for _ in 0..30 {
+            let reply = request(serde_json::json!("Windows"))?;
+            if let Some(id) = reply["Windows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|w| {
+                    w["pid"].as_u64() == Some(std::process::id().into())
+                        && !w["title"]
+                            .as_str()
+                            .is_some_and(|title| matches_window_title(title, PICKER_TITLE))
+                })
+                .and_then(|w| w["id"].as_u64())
+            {
+                return focus(id);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        bail!("The Latch window could not be focused.");
+    }
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
 pub fn restore_target(target: Option<u64>) -> Result<()> {
     if !supported() {
         return Ok(());

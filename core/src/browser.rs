@@ -144,6 +144,8 @@ pub trait BrowserHost: Send + Sync + 'static {
     fn confirm_association(&self, id_key: &str) -> Option<String>;
     /// Triggered when the extension asks for `request-autotype`.
     fn request_autotype(&self, search: &str);
+    /// Triggered when the extension asks to surface Latch so the user can unlock.
+    fn request_unlock(&self) {}
 }
 
 /// Protocol state machine shared across all connected browser proxies.
@@ -241,6 +243,21 @@ impl<H: BrowserHost> BrowserProtocol<H> {
             return self.encrypt_reply(action, &client_id, &nonce_out, &inner, request_id);
         }
 
+        if action == "request-unlock" {
+            let unlocked = self.host.with_vault(|_| ()).is_some();
+            if !unlocked {
+                self.host.request_unlock();
+            }
+            let inner = json!({
+                "action": "request-unlock",
+                "version": PROTOCOL_VERSION,
+                "unlocked": unlocked,
+                "success": "true",
+                "nonce": nonce_out_b64,
+            });
+            return self.encrypt_reply(action, &client_id, &nonce_out, &inner, request_id);
+        }
+
         // Decrypt payload for encrypted actions.
         let payload = if let Some(msg_b64) = req["message"].as_str() {
             let sessions = self.sessions.lock();
@@ -257,9 +274,17 @@ impl<H: BrowserHost> BrowserProtocol<H> {
             return error_reply(action, ERR_EMPTY_MESSAGE_RECEIVED, request_id);
         };
 
+        let trigger_unlock = req["triggerUnlock"].as_str() == Some("true")
+            || req["triggerUnlock"].as_bool() == Some(true)
+            || payload["triggerUnlock"].as_str() == Some("true")
+            || payload["triggerUnlock"].as_bool() == Some(true);
+
         match action {
             "get-databasehash" => {
                 let Some(hash) = self.host.with_vault(|v| v.database_hash()) else {
+                    if trigger_unlock {
+                        self.host.request_unlock();
+                    }
                     return error_reply(action, ERR_DATABASE_NOT_OPENED, request_id);
                 };
                 let inner = json!({
@@ -313,7 +338,12 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                     }
                 });
                 match res {
-                    None => error_reply(action, ERR_DATABASE_NOT_OPENED, request_id),
+                    None => {
+                        if trigger_unlock {
+                            self.host.request_unlock();
+                        }
+                        error_reply(action, ERR_DATABASE_NOT_OPENED, request_id)
+                    }
                     Some(None) => error_reply(action, ERR_ASSOCIATION_FAILED, request_id),
                     Some(Some(hash)) => {
                         let inner = json!({
@@ -371,7 +401,12 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                     Ok((v.database_hash(), entries))
                 });
                 match res {
-                    None => error_reply(action, ERR_DATABASE_NOT_OPENED, request_id),
+                    None => {
+                        if trigger_unlock {
+                            self.host.request_unlock();
+                        }
+                        error_reply(action, ERR_DATABASE_NOT_OPENED, request_id)
+                    }
                     Some(Err(code)) => error_reply(action, code, request_id),
                     Some(Ok((hash, entries))) => {
                         let inner = json!({
@@ -1071,6 +1106,7 @@ mod tests {
 
     struct TestHost {
         vault: Mutex<Option<Vault>>,
+        unlock_requests: std::sync::atomic::AtomicUsize,
     }
 
     impl BrowserHost for TestHost {
@@ -1090,14 +1126,19 @@ mod tests {
             Some("test-browser".into())
         }
         fn request_autotype(&self, _search: &str) {}
+        fn request_unlock(&self) {
+            self.unlock_requests
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
     }
 
     #[test]
     fn full_keepassxc_nacl_handshake_and_get_logins() {
         let host = Arc::new(TestHost {
             vault: Mutex::new(Some(Vault::sample())),
+            unlock_requests: Default::default(),
         });
-        let proto = BrowserProtocol::new(host);
+        let proto = BrowserProtocol::new(host.clone());
 
         let mut rng = rand::rngs::OsRng;
         let client_sk = SecretKey::generate(&mut rng);
@@ -1170,6 +1211,29 @@ mod tests {
         assert_eq!(logins["entries"].as_array().unwrap().len(), 1);
         assert_eq!(logins["entries"][0]["login"], "benwbooth");
         assert!(logins["entries"][0]["totp"].as_str().unwrap().len() == 6);
+
+        // 5. lock + request-unlock surfaces host and reports locked -> unlocked transition
+        host.lock_vault();
+        let nonce5 = [5u8; 24];
+        let resp5 = proto.handle_message(&json!({
+            "action": "request-unlock",
+            "nonce": B64.encode(nonce5),
+            "clientID": client_id,
+        }));
+        let r5_nonce = decode_nonce(resp5["nonce"].as_str().unwrap()).unwrap();
+        let pt5 = bx
+            .decrypt(
+                (&r5_nonce).into(),
+                B64.decode(resp5["message"].as_str().unwrap()).unwrap().as_slice(),
+            )
+            .unwrap();
+        let parsed5: Value = serde_json::from_slice(&pt5).unwrap();
+        assert_eq!(parsed5["success"], "true");
+        assert_eq!(parsed5["unlocked"], false);
+        assert_eq!(
+            host.unlock_requests.load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
     }
 }
 

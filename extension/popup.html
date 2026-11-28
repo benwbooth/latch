@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Latch</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <img src="icons/latch.svg" width="22" height="22" alt="">
+      <span class="title">Latch</span>
+    </div>
+    <div class="header-actions">
+      <button id="btn-gen" class="icon-btn" title="Generate Password">⚡</button>
+      <button id="btn-lock" class="icon-btn" title="Lock Vault">🔒</button>
+    </div>
+  </header>
+
+  <section id="status-bar" class="status-bar">Connecting to Latch…</section>
+
+  <main id="content">
+    <div id="pair-box" class="card hidden">
+      <p class="muted">Connect this browser to your unlocked Latch vault.</p>
+      <button id="btn-pair" class="primary-btn">Pair with Latch</button>
+    </div>
+
+    <div id="entries" class="entries"></div>
+
+    <div id="gen-box" class="card hidden">
+      <div class="row">
+        <code id="gen-output" class="mono"></code>
+        <button id="btn-copy-gen" class="pill-btn">Copy</button>
+      </div>
+    </div>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

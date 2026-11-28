@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Latch
+GenericName=Password Manager
+Comment=KeePass-compatible password manager with native cloud sync
+Exec=latch %f
+Icon=latch
+Terminal=false
+Categories=Utility;Security;
+MimeType=application/x-keepass2;
+StartupNotify=true
+StartupWMClass=latch
+Keywords=password;keepass;kdbx;vault;totp;2fa;security;
+Actions=AutoType;Lock;
+
+[Desktop Action AutoType]
+Name=Quick Auto-Type
+Exec=latch --autotype
+
+[Desktop Action Lock]
+Name=Lock All Vaults
+Exec=latch --lock

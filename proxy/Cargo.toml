@@ -1,0 +1,15 @@
+[package]
+name = "latch-proxy"
+version = "0.1.0"
+edition = "2021"
+description = "Native Messaging host proxy connecting browser extensions to Latch (KeePassXC-Browser compatible)"
+license = "MIT"
+repository = "https://github.com/benwbooth/latch"
+
+[[bin]]
+name = "latch-proxy"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"

@@ -1,0 +1,1199 @@
+//! Main Rust controller backing the `Latch` QML object.
+//!
+//! Coordinates the unlocked KDBX vault, Hearth/rclone cloud sync, KeePassXC-
+//! compatible NaCl browser server, RemoteDesktop Auto-Type, GlobalShortcuts,
+//! system tray icon, auto-lock timers, and secure clipboard auto-clear.
+
+use crate::bridge::ffi;
+use crate::desktop;
+use anyhow::{anyhow, bail, Result};
+use cxx_qt::{CxxQtThread, CxxQtType, Threading};
+use cxx_qt_lib::QString;
+use latch_core::autotype::{self, AutoTypeContext};
+use latch_core::browser::{self, BrowserHost, BrowserProtocol};
+use latch_core::cloud_sync;
+use latch_core::config::{AppSettings, CloudSyncLink};
+use latch_core::generator::{PassphraseOptions, PasswordOptions};
+use latch_core::hearth;
+use latch_core::hotkeys::{self, HotkeyAction};
+use latch_core::tray::{self, TrayCallbacks, TrayFavorite, TrayHandle, TrayState};
+use latch_core::vault::{EntryInput, Vault};
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+fn qs(s: &str) -> QString {
+    QString::from(s)
+}
+
+type Qt = CxxQtThread<ffi::Latch>;
+
+pub struct SharedCore {
+    pub vault: Mutex<Option<Vault>>,
+    pub settings: Mutex<AppSettings>,
+    pub sync_status: Mutex<String>,
+    pub sync_message: Mutex<String>,
+    pub syncing: AtomicBool,
+    pub last_activity: Mutex<Instant>,
+    pub clipboard_gen: AtomicU64,
+    pub tray: Mutex<Option<TrayHandle>>,
+    pub qt: Mutex<Option<Qt>>,
+    /// Pending browser association confirmation channels keyed by token.
+    pub pending_assocs: Mutex<HashMap<String, mpsc::Sender<Option<String>>>>,
+}
+
+impl SharedCore {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            vault: Mutex::new(None),
+            settings: Mutex::new(AppSettings::load()),
+            sync_status: Mutex::new("idle".into()),
+            sync_message: Mutex::new(String::new()),
+            syncing: AtomicBool::new(false),
+            last_activity: Mutex::new(Instant::now()),
+            clipboard_gen: AtomicU64::new(0),
+            tray: Mutex::new(None),
+            qt: Mutex::new(None),
+            pending_assocs: Mutex::new(HashMap::new()),
+        })
+    }
+
+    fn touch(&self) {
+        *self.last_activity.lock() = Instant::now();
+    }
+
+    fn snapshot(&self) -> (bool, String, String, Value) {
+        let settings = self.settings.lock().clone();
+        let sync_status = self.sync_status.lock().clone();
+        let sync_message = self.sync_message.lock().clone();
+        let v_guard = self.vault.lock();
+
+        if let Some(v) = v_guard.as_ref() {
+            let vname = v.name();
+            let vpath = v
+                .path
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let cloud_link = settings.cloud_links.get(&vpath).cloned();
+            let groups = v.groups_tree();
+            let entries = v.list_entries();
+            let associations = v.list_browser_associations();
+            let state = json!({
+                "unlocked": true,
+                "sampleMode": v.sample_mode,
+                "vaultName": vname,
+                "vaultPath": vpath,
+                "databaseHash": v.database_hash(),
+                "dirty": v.dirty,
+                "groups": groups,
+                "entries": entries,
+                "associations": associations,
+                "cloudLink": cloud_link,
+                "syncStatus": sync_status,
+                "syncMessage": sync_message,
+                "hearthAvailable": hearth::available(),
+                "rcloneAvailable": cloud_sync::rclone_available(),
+                "portalAuthorized": autotype::has_portal_restore_token(),
+                "settings": settings,
+            });
+            (true, vname, sync_status, state)
+        } else {
+            let state = json!({
+                "unlocked": false,
+                "sampleMode": false,
+                "vaultName": "",
+                "vaultPath": "",
+                "groups": Value::Null,
+                "entries": [],
+                "associations": [],
+                "cloudLink": Value::Null,
+                "syncStatus": "locked",
+                "syncMessage": sync_message,
+                "hearthAvailable": hearth::available(),
+                "rcloneAvailable": cloud_sync::rclone_available(),
+                "portalAuthorized": autotype::has_portal_restore_token(),
+                "settings": settings,
+            });
+            (false, String::new(), "locked".into(), state)
+        }
+    }
+
+    fn push_state(self: &Arc<Self>) {
+        let (unlocked, vname, sync_st, state) = self.snapshot();
+        let json_str = state.to_string();
+        if let Some(qt) = self.qt.lock().clone() {
+            let _ = qt.queue(move |mut s| {
+                s.as_mut().set_unlocked(unlocked);
+                s.as_mut().set_vault_name(qs(&vname));
+                s.as_mut().set_sync_status(qs(&sync_st));
+                s.as_mut().set_state_json(qs(&json_str));
+            });
+        }
+        if let Some(t) = self.tray.lock().as_ref() {
+            t.update();
+        }
+    }
+
+    fn emit_event(self: &Arc<Self>, payload: Value) {
+        let s = payload.to_string();
+        if let Some(qt) = self.qt.lock().clone() {
+            let _ = qt.queue(move |l| l.event(qs(&s)));
+        }
+    }
+
+    fn lock_now(self: &Arc<Self>, reason: &str) {
+        let was_open = self.vault.lock().take().is_some();
+        if was_open {
+            *self.sync_status.lock() = "locked".into();
+            self.push_state();
+            self.emit_event(json!({ "type": "locked", "reason": reason }));
+        }
+    }
+
+    fn copy_with_autoclear(self: &Arc<Self>, text: String, is_secret: bool) {
+        let clear_secs = self.settings.lock().clipboard_clear_secs;
+        let gen = self.clipboard_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let expected = Zeroizing::new(text.clone());
+
+        if let Some(qt) = self.qt.lock().clone() {
+            let t_copy = text;
+            let _ = qt.queue(move |_| {
+                ffi::latch_copy_text(&qs(&t_copy), is_secret);
+            });
+        }
+
+        if is_secret && clear_secs > 0 {
+            let core = self.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(clear_secs));
+                if core.clipboard_gen.load(Ordering::SeqCst) == gen {
+                    if let Some(qt) = core.qt.lock().clone() {
+                        let exp = expected.as_str().to_string();
+                        let _ = qt.queue(move |_| {
+                            ffi::latch_clear_clipboard_if_matches(&qs(&exp));
+                        });
+                    }
+                    core.emit_event(json!({ "type": "clipboard_cleared" }));
+                }
+            });
+        }
+    }
+
+    fn trigger_cloud_sync_bg(self: &Arc<Self>) {
+        let core = self.clone();
+        std::thread::spawn(move || {
+            let _ = core.run_cloud_sync();
+        });
+    }
+
+    fn run_cloud_sync(self: &Arc<Self>) -> Result<Value> {
+        if self.syncing.swap(true, Ordering::SeqCst) {
+            return Ok(json!({ "status": "syncing", "message": "Sync already in progress." }));
+        }
+        let guard_reset = scopeguard_reset(&self.syncing);
+        *self.sync_status.lock() = "syncing".into();
+        self.push_state();
+
+        let (vpath, link) = {
+            let vg = self.vault.lock();
+            let Some(v) = vg.as_ref() else {
+                drop(guard_reset);
+                bail!("Vault is locked.");
+            };
+            let p = v
+                .path
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let l = self.settings.lock().cloud_links.get(&p).cloned();
+            (p, l)
+        };
+
+        let Some(mut link) = link else {
+            *self.sync_status.lock() = "idle".into();
+            drop(guard_reset);
+            self.push_state();
+            bail!("No cloud drive is linked to this vault.");
+        };
+
+        let res = {
+            let mut vg = self.vault.lock();
+            let Some(v) = vg.as_mut() else {
+                drop(guard_reset);
+                bail!("Vault is locked.");
+            };
+            cloud_sync::sync_vault(v, &link)
+        };
+
+        drop(guard_reset);
+
+        match res {
+            Ok(sr) => {
+                link.last_synced = Some(sr.synced_at.clone());
+                link.last_remote_hash = sr.remote_hash.clone();
+                {
+                    let mut st = self.settings.lock();
+                    st.cloud_links.insert(vpath, link);
+                    let _ = st.save();
+                }
+                *self.sync_status.lock() = sr.status.clone();
+                *self.sync_message.lock() = sr.message.clone();
+                self.push_state();
+                self.emit_event(json!({ "type": "toast", "message": sr.message }));
+                Ok(serde_json::to_value(sr)?)
+            }
+            Err(e) => {
+                let msg = format!("{e:#}");
+                *self.sync_status.lock() = "error".into();
+                *self.sync_message.lock() = msg.clone();
+                self.push_state();
+                Err(anyhow!(msg))
+            }
+        }
+    }
+}
+
+struct AtomicReset<'a>(&'a AtomicBool);
+impl Drop for AtomicReset<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+fn scopeguard_reset(flag: &AtomicBool) -> AtomicReset<'_> {
+    AtomicReset(flag)
+}
+
+// --------------------------------------------------- BrowserHost implementation
+
+struct AppBrowserHost {
+    core: Arc<SharedCore>,
+}
+
+impl BrowserHost for AppBrowserHost {
+    fn with_vault<R>(&self, f: impl FnOnce(&mut Vault) -> R) -> Option<R> {
+        let mut guard = self.core.vault.lock();
+        guard.as_mut().map(f)
+    }
+
+    fn save_vault(&self) -> Result<()> {
+        let should_sync = {
+            let mut guard = self.core.vault.lock();
+            let Some(v) = guard.as_mut() else {
+                bail!("Vault is locked");
+            };
+            v.save()?;
+            let vpath = v
+                .path
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.core
+                .settings
+                .lock()
+                .cloud_links
+                .get(&vpath)
+                .is_some_and(|l| l.sync_on_save)
+        };
+        self.core.push_state();
+        if should_sync {
+            self.core.trigger_cloud_sync_bg();
+        }
+        Ok(())
+    }
+
+    fn lock_vault(&self) {
+        self.core.lock_now("browser");
+    }
+
+    fn password_options(&self) -> PasswordOptions {
+        self.core.settings.lock().password_gen.clone()
+    }
+
+    fn confirm_association(&self, id_key: &str) -> Option<String> {
+        let mut b = [0u8; 8];
+        let _ = getrandom::getrandom(&mut b);
+        let token: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        let fingerprint: String = id_key.chars().take(16).collect();
+        let (tx, rx) = mpsc::channel();
+        self.core.pending_assocs.lock().insert(token.clone(), tx);
+
+        let payload = json!({
+            "token": token,
+            "fingerprint": fingerprint,
+            "idKey": id_key,
+        })
+        .to_string();
+
+        if let Some(qt) = self.core.qt.lock().clone() {
+            let _ = qt.queue(move |l| l.association_requested(qs(&payload)));
+        } else {
+            self.core.pending_assocs.lock().remove(&token);
+            return None;
+        }
+
+        let res = rx.recv_timeout(Duration::from_secs(90)).ok().flatten();
+        self.core.pending_assocs.lock().remove(&token);
+        res
+    }
+
+    fn request_autotype(&self, search: &str) {
+        let s = search.to_string();
+        if let Some(qt) = self.core.qt.lock().clone() {
+            let _ = qt.queue(move |l| l.quick_autotype_requested(qs(&s)));
+        }
+    }
+}
+
+// --------------------------------------------------- TrayCallbacks implementation
+
+struct AppTrayCallbacks {
+    core: Arc<SharedCore>,
+}
+
+impl TrayCallbacks for AppTrayCallbacks {
+    fn state(&self) -> TrayState {
+        let vg = self.core.vault.lock();
+        let syncing = self.core.syncing.load(Ordering::SeqCst);
+        if let Some(v) = vg.as_ref() {
+            let vpath = v
+                .path
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let cloud_connected = self.core.settings.lock().cloud_links.contains_key(&vpath);
+            let favorites = v
+                .list_entries()
+                .into_iter()
+                .filter(|e| e.favorite && !e.in_recycle_bin)
+                .take(10)
+                .map(|e| TrayFavorite {
+                    uuid: e.uuid,
+                    title: e.title,
+                    username: e.username,
+                })
+                .collect();
+            TrayState {
+                unlocked: true,
+                vault_name: v.name(),
+                syncing,
+                cloud_connected,
+                favorites,
+            }
+        } else {
+            TrayState {
+                unlocked: false,
+                vault_name: String::new(),
+                syncing: false,
+                cloud_connected: false,
+                favorites: Vec::new(),
+            }
+        }
+    }
+
+    fn show_window(&self) {
+        if let Some(qt) = self.core.qt.lock().clone() {
+            let _ = qt.queue(|l| l.activate_requested(qs("{}")));
+        }
+    }
+
+    fn open_quick_autotype(&self) {
+        if let Some(qt) = self.core.qt.lock().clone() {
+            let _ = qt.queue(|l| l.quick_autotype_requested(qs("")));
+        }
+    }
+
+    fn lock_vault(&self) {
+        self.core.lock_now("tray");
+    }
+
+    fn sync_now(&self) {
+        self.core.trigger_cloud_sync_bg();
+    }
+
+    fn copy_favorite_password(&self, uuid: &str) {
+        let pw = self
+            .core
+            .vault
+            .lock()
+            .as_ref()
+            .and_then(|v| v.get_entry(uuid))
+            .map(|e| (e.title, e.password));
+        if let Some((title, pw)) = pw {
+            self.core.copy_with_autoclear(pw, true);
+            tray::notify("Latch", &format!("Copied password for {title}"));
+        }
+    }
+
+    fn quit(&self) {
+        if let Some(qt) = self.core.qt.lock().clone() {
+            let _ = qt.queue(|_| ffi::latch_quit());
+        } else {
+            std::process::exit(0);
+        }
+    }
+}
+
+// --------------------------------------------------- LatchRust QObject
+
+pub struct LatchRust {
+    pub(crate) state_json: QString,
+    pub(crate) unlocked: bool,
+    pub(crate) vault_name: QString,
+    pub(crate) sync_status: QString,
+    core: Arc<SharedCore>,
+    started: bool,
+}
+
+impl Default for LatchRust {
+    fn default() -> Self {
+        let core = SharedCore::new();
+        Self {
+            state_json: qs("{}"),
+            unlocked: false,
+            vault_name: qs(""),
+            sync_status: qs("locked"),
+            core,
+            started: false,
+        }
+    }
+}
+
+pub fn activate(latch: Pin<&mut ffi::Latch>, req: String) {
+    if let Ok(v) = serde_json::from_str::<Value>(&req) {
+        if v["lock"].as_bool() == Some(true) {
+            latch.rust().core.lock_now("cli");
+            return;
+        }
+        if v["autotype"].as_bool() == Some(true) {
+            let search = v["search"].as_str().unwrap_or("");
+            latch.quick_autotype_requested(qs(search));
+            return;
+        }
+    }
+    latch.activate_requested(qs(&req));
+}
+
+impl ffi::Latch {
+    fn answer(&self, key: &QString, f: impl FnOnce() -> Result<Value> + Send + 'static) {
+        let key = key.to_string();
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let resp = match f() {
+                Ok(v) => json!({ "ok": true, "result": v }),
+                Err(e) => json!({ "ok": false, "error": format!("{e:#}") }),
+            };
+            let s = resp.to_string();
+            let _ = qt.queue(move |l| l.async_reply(qs(&key), qs(&s)));
+        });
+    }
+
+    pub fn start(mut self: Pin<&mut Self>) {
+        if self.rust().started {
+            return;
+        }
+        self.as_mut().rust_mut().started = true;
+        let qt = self.qt_thread();
+        let core = self.rust().core.clone();
+        *core.qt.lock() = Some(qt.clone());
+        crate::single::attach(qt.clone());
+
+        // Optional `--sample` mode (for screenshots & trying Latch without a vault).
+        if std::env::var_os("LATCH_SAMPLE").is_some() {
+            *core.vault.lock() = Some(Vault::sample());
+        }
+
+        // Start system tray icon.
+        let tray_cb = Arc::new(AppTrayCallbacks { core: core.clone() });
+        *core.tray.lock() = Some(tray::start(tray_cb));
+
+        // Start KeePassXC-compatible browser IPC server.
+        let (browser_enabled, kpxc_compat, hotkey_str) = {
+            let st = core.settings.lock();
+            (
+                st.browser_integration,
+                st.keepassxc_compat_socket,
+                st.global_autotype_hotkey.clone(),
+            )
+        };
+        if browser_enabled && std::env::var_os("LATCH_SCREENSHOT").is_none() {
+            let host = Arc::new(AppBrowserHost { core: core.clone() });
+            let proto = Arc::new(BrowserProtocol::new(host));
+            browser::start_ipc_server(proto, kpxc_compat);
+        }
+
+        // Start Wayland GlobalShortcuts listener.
+        if std::env::var_os("LATCH_SCREENSHOT").is_none() {
+            let core_hk = core.clone();
+            hotkeys::start_global_shortcuts(hotkey_str, move |action| match action {
+                HotkeyAction::QuickAutoType => {
+                    if let Some(qt) = core_hk.qt.lock().clone() {
+                        let _ = qt.queue(|l| l.quick_autotype_requested(qs("")));
+                    }
+                }
+                HotkeyAction::LockVault => {
+                    core_hk.lock_now("hotkey");
+                }
+            });
+        }
+
+        // Watch sleep / screen lock signals to auto-lock the vault.
+        if std::env::var_os("LATCH_SCREENSHOT").is_none() {
+            let core_lock = core.clone();
+            hearth::watch_system_lock(move |reason| {
+                let st = core_lock.settings.lock().clone();
+                if (reason == "sleep" && st.lock_on_sleep)
+                    || (reason == "screen_lock" && st.lock_on_screen_lock)
+                {
+                    core_lock.lock_now(reason);
+                }
+            });
+        }
+
+        // Background ticker: inactivity auto-lock + periodic cloud sync.
+        let core_bg = core.clone();
+        std::thread::Builder::new()
+            .name("latch-bg".into())
+            .spawn(move || {
+                let mut last_sync_tick = Instant::now();
+                loop {
+                    std::thread::sleep(Duration::from_secs(5));
+                    let (auto_lock, interval_secs) = {
+                        let st = core_bg.settings.lock();
+                        let vg = core_bg.vault.lock();
+                        let interval = vg
+                            .as_ref()
+                            .and_then(|v| v.path.as_ref())
+                            .and_then(|p| st.cloud_links.get(&p.to_string_lossy().into_owned()))
+                            .map(|l| l.interval_secs)
+                            .unwrap_or(0);
+                        (st.auto_lock_secs, interval)
+                    };
+                    if auto_lock > 0 && core_bg.vault.lock().is_some() {
+                        if core_bg.last_activity.lock().elapsed() >= Duration::from_secs(auto_lock)
+                        {
+                            core_bg.lock_now("inactivity");
+                        }
+                    }
+                    if interval_secs > 0
+                        && core_bg.vault.lock().is_some()
+                        && last_sync_tick.elapsed() >= Duration::from_secs(interval_secs)
+                    {
+                        last_sync_tick = Instant::now();
+                        core_bg.trigger_cloud_sync_bg();
+                    }
+                }
+            })
+            .ok();
+
+        core.push_state();
+    }
+
+    pub fn call(&self, key: &QString, cmd: &QString, args_json: &QString) {
+        let cmd = cmd.to_string();
+        let args: Value = serde_json::from_str(&args_json.to_string()).unwrap_or(json!({}));
+        let core = self.rust().core.clone();
+        core.touch();
+
+        self.answer(key, move || dispatch_command(&core, &cmd, &args))
+    }
+
+    pub fn copy_secret(&self, text: &QString, is_secret: bool) {
+        self.rust().core.touch();
+        self.rust()
+            .core
+            .copy_with_autoclear(text.to_string(), is_secret);
+    }
+
+    pub fn touch_activity(&self) {
+        self.rust().core.touch();
+    }
+
+    pub fn open_url(&self, url: &QString) {
+        let u = url.to_string();
+        std::thread::spawn(move || desktop::open_url(&u));
+    }
+
+    pub fn choose_file(&self, key: &QString, title: &QString, save_mode: bool, filter_kdbx: bool) {
+        let t = title.to_string();
+        self.answer(key, move || match desktop::choose_file(&t, save_mode, filter_kdbx) {
+            Ok(Some(path)) => Ok(json!({ "path": path })),
+            Ok(None) => Ok(json!({ "cancelled": true })),
+            Err(e) => Err(e),
+        });
+    }
+
+    pub fn env(&self, name: &QString) -> QString {
+        qs(&std::env::var(name.to_string()).unwrap_or_default())
+    }
+
+    pub fn set_icon_theme(&self, dark: bool) {
+        ffi::latch_set_icon_theme(dark);
+    }
+
+    pub fn grab_windows(&self, path: &QString) {
+        ffi::latch_grab_windows(path);
+    }
+
+    pub fn quit_app(&self) {
+        ffi::latch_quit();
+    }
+}
+
+// --------------------------------------------------- command dispatcher
+
+fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<Value> {
+    match cmd {
+        "create_vault" => {
+            let path = PathBuf::from(
+                args["path"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| anyhow!("Choose a file location for your new vault."))?,
+            );
+            let name = args["name"].as_str().unwrap_or("Personal Vault");
+            let password = args["password"].as_str().map(str::to_string);
+            let keyfile = args["keyfile"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from);
+            let v = Vault::create(path.clone(), name, password, keyfile.clone())?;
+            let vname = v.name();
+            *core.vault.lock() = Some(v);
+            {
+                let mut st = core.settings.lock();
+                st.record_recent(
+                    &path,
+                    keyfile.as_deref().and_then(|p| p.to_str()),
+                    &vname,
+                );
+                let _ = st.save();
+            }
+            core.push_state();
+            Ok(json!({ "name": vname, "path": path.to_string_lossy() }))
+        }
+
+        "open_vault" => {
+            let path = PathBuf::from(
+                args["path"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| anyhow!("Select a .kdbx vault file."))?,
+            );
+            let password = args["password"].as_str().map(str::to_string);
+            let keyfile = args["keyfile"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from);
+            let v = Vault::open(path.clone(), password, keyfile.clone())?;
+            let vname = v.name();
+            let path_str = path.to_string_lossy().into_owned();
+            let has_cloud = {
+                let mut st = core.settings.lock();
+                st.record_recent(
+                    &path,
+                    keyfile.as_deref().and_then(|p| p.to_str()),
+                    &vname,
+                );
+                let _ = st.save();
+                st.cloud_links.contains_key(&path_str)
+            };
+            *core.vault.lock() = Some(v);
+            *core.sync_status.lock() = "idle".into();
+            core.push_state();
+            if has_cloud {
+                core.trigger_cloud_sync_bg();
+            }
+            Ok(json!({ "name": vname }))
+        }
+
+        "open_sample" => {
+            *core.vault.lock() = Some(Vault::sample());
+            *core.sync_status.lock() = "idle".into();
+            core.push_state();
+            Ok(json!({ "sample": true }))
+        }
+
+        "lock_vault" => {
+            core.lock_now("manual");
+            Ok(json!({ "locked": true }))
+        }
+
+        "create_entry" => {
+            let input: EntryInput = serde_json::from_value(args.clone())?;
+            let (dto, should_sync) = {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                let dto = v.create_entry(input)?;
+                v.save()?;
+                let p = v
+                    .path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let sync = core
+                    .settings
+                    .lock()
+                    .cloud_links
+                    .get(&p)
+                    .is_some_and(|l| l.sync_on_save);
+                (dto, sync)
+            };
+            core.push_state();
+            if should_sync {
+                core.trigger_cloud_sync_bg();
+            }
+            Ok(serde_json::to_value(dto)?)
+        }
+
+        "update_entry" => {
+            let input: EntryInput = serde_json::from_value(args.clone())?;
+            let (dto, should_sync) = {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                let dto = v.update_entry(input)?;
+                v.save()?;
+                let p = v
+                    .path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let sync = core
+                    .settings
+                    .lock()
+                    .cloud_links
+                    .get(&p)
+                    .is_some_and(|l| l.sync_on_save);
+                (dto, sync)
+            };
+            core.push_state();
+            if should_sync {
+                core.trigger_cloud_sync_bg();
+            }
+            Ok(serde_json::to_value(dto)?)
+        }
+
+        "delete_entry" => {
+            let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
+            let permanent = args["permanent"].as_bool().unwrap_or(false);
+            let should_sync = {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                v.delete_entry(uuid, permanent)?;
+                v.save()?;
+                let p = v
+                    .path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                core.settings
+                    .lock()
+                    .cloud_links
+                    .get(&p)
+                    .is_some_and(|l| l.sync_on_save)
+            };
+            core.push_state();
+            if should_sync {
+                core.trigger_cloud_sync_bg();
+            }
+            Ok(json!({ "deleted": true }))
+        }
+
+        "restore_entry" => {
+            let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
+            {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                v.restore_entry(uuid)?;
+                v.save()?;
+            }
+            core.push_state();
+            Ok(json!({ "restored": true }))
+        }
+
+        "restore_history" => {
+            let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
+            let index = args["index"].as_u64().unwrap_or(0) as usize;
+            let dto = {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                let dto = v.restore_history(uuid, index)?;
+                v.save()?;
+                dto
+            };
+            core.push_state();
+            Ok(serde_json::to_value(dto)?)
+        }
+
+        "create_group" => {
+            let name = args["name"].as_str().unwrap_or("");
+            let parent = args["parent_uuid"].as_str();
+            let g = {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                let g = v.create_group(parent, name)?;
+                v.save()?;
+                g
+            };
+            core.push_state();
+            Ok(serde_json::to_value(g)?)
+        }
+
+        "rename_group" => {
+            let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
+            let name = args["name"].as_str().unwrap_or("");
+            {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                v.rename_group(uuid, name)?;
+                v.save()?;
+            }
+            core.push_state();
+            Ok(json!({ "renamed": true }))
+        }
+
+        "delete_group" => {
+            let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
+            {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                v.delete_group(uuid)?;
+                v.save()?;
+            }
+            core.push_state();
+            Ok(json!({ "deleted": true }))
+        }
+
+        "get_totp" => {
+            let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
+            let vg = core.vault.lock();
+            let v = vg.as_ref().ok_or_else(|| anyhow!("Vault is locked."))?;
+            let code = v.get_totp_for_entry(uuid);
+            Ok(serde_json::to_value(code)?)
+        }
+
+        "generate_password" => {
+            let opts: PasswordOptions = serde_json::from_value(args.clone()).unwrap_or_default();
+            let pw = latch_core::generator::generate_password(&opts);
+            let strength = latch_core::generator::evaluate_strength(&pw);
+            Ok(json!({ "password": pw.as_str(), "strength": strength }))
+        }
+
+        "generate_passphrase" => {
+            let opts: PassphraseOptions = serde_json::from_value(args.clone()).unwrap_or_default();
+            let pp = latch_core::generator::generate_passphrase(&opts);
+            let strength = latch_core::generator::evaluate_strength(&pp);
+            Ok(json!({ "password": pp.as_str(), "strength": strength }))
+        }
+
+        "generate_pronounceable" => {
+            let opts: latch_core::generator::PronounceableOptions =
+                serde_json::from_value(args.clone()).unwrap_or_default();
+            let pw = latch_core::generator::generate_pronounceable(&opts);
+            let strength = latch_core::generator::evaluate_strength(&pw);
+            Ok(json!({ "password": pw.as_str(), "strength": strength }))
+        }
+
+        "generate_pin" => {
+            let length = args["length"].as_u64().unwrap_or(6) as usize;
+            let pw = latch_core::generator::generate_pin(length);
+            let strength = latch_core::generator::evaluate_strength(&pw);
+            Ok(json!({ "password": pw.as_str(), "strength": strength }))
+        }
+
+        "generate_hex" => {
+            let length = args["length"].as_u64().unwrap_or(64) as usize;
+            let uppercase = args["uppercase"].as_bool().unwrap_or(false);
+            let pw = latch_core::generator::generate_hex(length, uppercase);
+            let strength = latch_core::generator::evaluate_strength(&pw);
+            Ok(json!({ "password": pw.as_str(), "strength": strength }))
+        }
+
+        "generate_pattern" => {
+            let pattern = args["pattern"].as_str().unwrap_or("W-W-dddd-s");
+            let pw = latch_core::generator::generate_pattern(pattern);
+            let strength = latch_core::generator::evaluate_strength(&pw);
+            Ok(json!({ "password": pw.as_str(), "strength": strength }))
+        }
+
+        // --------------------------------------------------- Hearth & rclone cloud sync
+
+        "rclone_remotes" => {
+            let remotes = cloud_sync::list_remotes()?;
+            Ok(json!({
+                "available": cloud_sync::rclone_available(),
+                "hearthAvailable": hearth::available(),
+                "remotes": remotes
+            }))
+        }
+
+        "rclone_list" => {
+            let remote = args["remote"].as_str().ok_or_else(|| anyhow!("missing remote"))?;
+            let subpath = args["path"].as_str().unwrap_or("");
+            let items = cloud_sync::list_remote_path(remote, subpath)?;
+            Ok(json!({ "items": items }))
+        }
+
+        "hearth_open_cloud_drives" => {
+            let add = args["add"].as_bool().unwrap_or(false);
+            let ok = if add {
+                hearth::open_add_cloud_drive()
+            } else {
+                hearth::open_cloud_drives()
+            };
+            Ok(json!({ "opened": ok }))
+        }
+
+        "cloud_link" => {
+            let remote = args["remote"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| anyhow!("Select an rclone cloud remote."))?;
+            let remote_path = args["remote_path"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| anyhow!("Enter a remote file path (e.g. Vaults/Passwords.kdbx)."))?;
+            let interval_secs = args["interval_secs"].as_u64().unwrap_or(300);
+            let sync_on_save = args["sync_on_save"].as_bool().unwrap_or(true);
+
+            let vpath = {
+                let vg = core.vault.lock();
+                let v = vg.as_ref().ok_or_else(|| anyhow!("Open a local vault first."))?;
+                if v.sample_mode {
+                    bail!("Cannot link the sample vault to cloud storage.");
+                }
+                v.path
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("Vault has no local path."))?
+                    .to_string_lossy()
+                    .into_owned()
+            };
+
+            let link = CloudSyncLink {
+                remote: remote.to_string(),
+                remote_path: remote_path.trim_start_matches('/').to_string(),
+                interval_secs,
+                sync_on_save,
+                last_synced: None,
+                last_remote_hash: None,
+            };
+            {
+                let mut st = core.settings.lock();
+                st.cloud_links.insert(vpath, link);
+                st.save()?;
+            }
+            core.push_state();
+            core.run_cloud_sync()
+        }
+
+        "cloud_unlink" => {
+            let vpath = {
+                let vg = core.vault.lock();
+                vg.as_ref()
+                    .and_then(|v| v.path.as_ref())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            };
+            if !vpath.is_empty() {
+                let mut st = core.settings.lock();
+                st.cloud_links.remove(&vpath);
+                st.save()?;
+            }
+            *core.sync_status.lock() = "idle".into();
+            *core.sync_message.lock() = String::new();
+            core.push_state();
+            Ok(json!({ "unlinked": true }))
+        }
+
+        "cloud_sync_now" => core.run_cloud_sync(),
+
+        "cloud_pull_vault" => {
+            let remote = args["remote"].as_str().ok_or_else(|| anyhow!("missing remote"))?;
+            let remote_path = args["remote_path"]
+                .as_str()
+                .ok_or_else(|| anyhow!("missing remote_path"))?;
+            let fname = PathBuf::from(remote_path)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "CloudVault.kdbx".into());
+            let local_dest = latch_core::paths::data_dir().join("vaults").join(&fname);
+            cloud_sync::download_remote_vault(remote, remote_path, &local_dest)?;
+            let local_str = local_dest.to_string_lossy().into_owned();
+            {
+                let mut st = core.settings.lock();
+                st.cloud_links.insert(
+                    local_str.clone(),
+                    CloudSyncLink {
+                        remote: remote.to_string(),
+                        remote_path: remote_path.trim_start_matches('/').to_string(),
+                        interval_secs: 300,
+                        sync_on_save: true,
+                        last_synced: Some(chrono::Utc::now().to_rfc3339()),
+                        last_remote_hash: None,
+                    },
+                );
+                let _ = st.save();
+            }
+            core.push_state();
+            Ok(json!({ "localPath": local_str }))
+        }
+
+        // --------------------------------------------------- Browser integration
+
+        "browser_status" => {
+            let browsers = browser::list_browser_status();
+            Ok(json!({
+                "proxyPath": browser::proxy_binary_path().to_string_lossy(),
+                "socketPath": latch_core::paths::browser_socket_path().to_string_lossy(),
+                "browsers": browsers
+            }))
+        }
+
+        "browser_install" => {
+            let id = args["browser"].as_str().ok_or_else(|| anyhow!("missing browser"))?;
+            let latch = args["latch"].as_bool().unwrap_or(true);
+            let compat = args["keepassxc_compat"].as_bool().unwrap_or(false);
+            browser::install_browser_manifest(id, latch, compat)?;
+            Ok(json!({ "browsers": browser::list_browser_status() }))
+        }
+
+        "browser_revoke" => {
+            let id = args["id"].as_str().ok_or_else(|| anyhow!("missing id"))?;
+            {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                v.remove_browser_association(id)?;
+                v.save()?;
+            }
+            core.push_state();
+            Ok(json!({ "revoked": true }))
+        }
+
+        "browser_confirm_reply" => {
+            let token = args["token"].as_str().unwrap_or("");
+            let approved = args["approved"].as_bool().unwrap_or(false);
+            let label = args["label"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Browser")
+                .to_string();
+            if let Some(tx) = core.pending_assocs.lock().remove(token) {
+                let _ = tx.send(if approved { Some(label) } else { None });
+            }
+            Ok(json!({ "ok": true }))
+        }
+
+        // --------------------------------------------------- Auto-Type & RemoteDesktop
+
+        "autotype_entry" => {
+            let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
+            let mode = args["mode"].as_str().unwrap_or("default"); // default | user | pass | totp
+            let delay_ms = args["delay_ms"].as_u64().unwrap_or(350);
+
+            let (seq, ctx) = {
+                let vg = core.vault.lock();
+                let v = vg.as_ref().ok_or_else(|| anyhow!("Vault is locked."))?;
+                let e = v
+                    .get_entry(uuid)
+                    .ok_or_else(|| anyhow!("Entry not found."))?;
+                let default_seq = core.settings.lock().default_autotype_sequence.clone();
+                let seq = match mode {
+                    "user" => "{USERNAME}".to_string(),
+                    "pass" => "{PASSWORD}".to_string(),
+                    "totp" => "{TOTP}".to_string(),
+                    _ => {
+                        if !e.autotype_sequence.is_empty() {
+                            e.autotype_sequence.clone()
+                        } else {
+                            default_seq
+                        }
+                    }
+                };
+                let custom = e
+                    .custom_fields
+                    .into_iter()
+                    .map(|cf| (cf.key, cf.value))
+                    .collect();
+                let ctx = AutoTypeContext {
+                    title: e.title,
+                    username: e.username,
+                    password: Zeroizing::new(e.password),
+                    url: e.url,
+                    notes: e.notes,
+                    totp: e.totp.map(|t| t.code),
+                    custom_fields: custom,
+                };
+                (seq, ctx)
+            };
+
+            autotype::perform_autotype(&seq, &ctx, delay_ms)?;
+            core.push_state();
+            Ok(json!({ "typed": true }))
+        }
+
+        "autotype_authorize" => {
+            autotype::authorize_portal()?;
+            core.push_state();
+            Ok(json!({ "authorized": true }))
+        }
+
+        "autotype_clear_token" => {
+            autotype::clear_portal_restore_token();
+            core.push_state();
+            Ok(json!({ "cleared": true }))
+        }
+
+        // --------------------------------------------------- Settings
+
+        "update_settings" => {
+            {
+                let mut st = core.settings.lock();
+                if let Some(v) = args["appearance"].as_str() {
+                    st.appearance = v.to_string();
+                }
+                if let Some(v) = args["auto_lock_secs"].as_u64() {
+                    st.auto_lock_secs = v;
+                }
+                if let Some(v) = args["lock_on_screen_lock"].as_bool() {
+                    st.lock_on_screen_lock = v;
+                }
+                if let Some(v) = args["lock_on_sleep"].as_bool() {
+                    st.lock_on_sleep = v;
+                }
+                if let Some(v) = args["clipboard_clear_secs"].as_u64() {
+                    st.clipboard_clear_secs = v;
+                }
+                if let Some(v) = args["close_to_tray"].as_bool() {
+                    st.close_to_tray = v;
+                }
+                if let Some(v) = args["minimize_to_tray"].as_bool() {
+                    st.minimize_to_tray = v;
+                }
+                if let Some(v) = args["browser_integration"].as_bool() {
+                    st.browser_integration = v;
+                }
+                if let Some(v) = args["keepassxc_compat_socket"].as_bool() {
+                    st.keepassxc_compat_socket = v;
+                }
+                if let Some(v) = args["default_autotype_sequence"].as_str() {
+                    st.default_autotype_sequence = v.to_string();
+                }
+                if let Some(v) = args["global_autotype_hotkey"].as_str() {
+                    st.global_autotype_hotkey = v.to_string();
+                }
+                st.save()?;
+            }
+            core.push_state();
+            Ok(json!({ "saved": true }))
+        }
+
+        other => bail!("unknown command: {other}"),
+    }
+}

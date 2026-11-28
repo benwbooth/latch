@@ -1,0 +1,165 @@
+//! Latch: cross-platform KeePass-compatible password manager with native cloud
+//! sync, Hearth Hub rclone integration, KeePassXC-Browser NaCl protocol, and
+//! RemoteDesktop Auto-Type.
+//!
+//!   latch                       open the window
+//!   latch <vault.kdbx>          open a specific vault file
+//!   latch --background          start hidden in the system tray
+//!   latch --autotype [QUERY]    open the Spotlight-style Quick Auto-Type picker
+//!   latch --lock                immediately lock the open vault
+//!   latch --sample              launch with realistic sample data
+//!   latch --screenshot FILE     grab the window off-screen and quit
+
+mod bridge;
+mod cli;
+mod controller;
+mod desktop;
+mod single;
+
+use bridge::ffi;
+use cxx_qt_lib::QString;
+
+fn main() {
+    // Harden process memory before anything else (PR_SET_DUMPABLE=0, RLIMIT_CORE=0).
+    latch_core::security::harden_process();
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // Subcommand CLI (`latch ls`, `latch get`, `latch totp`, `latch gen`, `latch sync`, …)
+    if let Some(cmd) = args.first() {
+        if cli::COMMANDS.contains(&cmd.as_str()) {
+            if let Err(e) = cli::run(cmd, args[1..].to_vec()) {
+                eprintln!("latch: {e:#}");
+                std::process::exit(1);
+            }
+            return;
+        }
+    }
+
+    let mut autotype = false;
+    let mut autotype_query = String::new();
+    let mut lock = false;
+    let mut background = false;
+    let mut open_path = String::new();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--help" | "-h" => {
+                print!("{}", cli::CLI_USAGE);
+                return;
+            }
+            "--version" | "-V" => {
+                println!("latch {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "--background" => {
+                background = true;
+                std::env::set_var("LATCH_BACKGROUND", "1");
+            }
+            "--autotype" => {
+                autotype = true;
+                if let Some(next) = args.get(i + 1).filter(|s| !s.starts_with('-')) {
+                    autotype_query = next.clone();
+                    i += 1;
+                }
+            }
+            "--lock" => {
+                lock = true;
+            }
+            "--sample" => {
+                std::env::set_var("LATCH_SAMPLE", "1");
+            }
+            "--screenshot" => {
+                if let Some(next) = args.get(i + 1) {
+                    let abs = std::env::current_dir()
+                        .unwrap_or_default()
+                        .join(next)
+                        .to_string_lossy()
+                        .into_owned();
+                    std::env::set_var("LATCH_SCREENSHOT", abs);
+                    i += 1;
+                }
+            }
+            arg if !arg.starts_with('-') => {
+                open_path = std::env::current_dir()
+                    .unwrap_or_default()
+                    .join(arg)
+                    .to_string_lossy()
+                    .into_owned();
+                std::env::set_var("LATCH_OPEN_VAULT", &open_path);
+            }
+            other => {
+                eprintln!("latch: unknown option {other}\n\n{}", cli::CLI_USAGE);
+                std::process::exit(2);
+            }
+        }
+        i += 1;
+    }
+
+    if std::env::var_os("LATCH_SCREENSHOT").is_none() && std::env::var_os("LATCH_SAMPLE").is_none()
+    {
+        let req = serde_json::json!({
+            "autotype": autotype,
+            "search": autotype_query,
+            "lock": lock,
+            "open": open_path,
+            "background": background,
+        });
+        if !single::claim_or_forward(&req) {
+            return;
+        }
+        if lock {
+            // No running Latch instance to lock.
+            return;
+        }
+    }
+
+    // Match Hearth's light/dark mode and accent color live.
+    let appearance = latch_core::hearth::appearance_json();
+    std::env::set_var("LATCH_HEARTH", appearance);
+
+    set_qt_env("QT_QUICK_CONTROLS_STYLE", "Basic");
+    if let Some(p) = option_env!("LATCH_QT_PLUGINS").filter(|p| std::path::Path::new(p).is_dir()) {
+        let old = std::env::var("QT_PLUGIN_PATH").unwrap_or_default();
+        set_qt_env(
+            "QT_PLUGIN_PATH",
+            if old.is_empty() {
+                p.to_string()
+            } else {
+                format!("{p}:{old}")
+            },
+        );
+    }
+
+    ffi::latch_create_app();
+    let import = option_env!("LATCH_QT_QML")
+        .filter(|p| std::path::Path::new(p).exists())
+        .unwrap_or("");
+    let code = ffi::latch_run(
+        &QString::from("qrc:/qt/qml/Latch/qml/Main.qml"),
+        &QString::from(import),
+    );
+    std::process::exit(code);
+}
+
+fn set_qt_env(name: &str, value: impl AsRef<std::ffi::OsStr>) {
+    let note = format!("__APP_ORIG_{name}");
+    if std::env::var_os(&note).is_none() {
+        let was = std::env::var_os(name)
+            .map(|v| {
+                let mut s = std::ffi::OsString::from("=");
+                s.push(v);
+                s
+            })
+            .unwrap_or_default();
+        #[allow(unused_unsafe)]
+        unsafe {
+            std::env::set_var(&note, was)
+        };
+    }
+    #[allow(unused_unsafe)]
+    unsafe {
+        std::env::set_var(name, value)
+    };
+}

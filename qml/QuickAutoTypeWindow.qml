@@ -1,0 +1,151 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Window
+
+// Spotlight-style floating glass Quick Auto-Type picker triggered by global
+// hotkey, `latch --autotype`, or the system tray. Pressing Return hides this
+// window and types `{USERNAME}{TAB}{PASSWORD}{ENTER}` directly into the
+// previously focused app via Linux xdg-desktop-portal RemoteDesktop API
+// (or native OS typing on macOS / Windows).
+Window {
+    id: qat
+    property var win
+    property string query: ""
+    property int selectedIndex: 0
+
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    color: "transparent"
+    width: Math.round(520 * Theme.pt)
+    height: Math.min(440, 118 + Math.min(6, matches.length) * 48)
+    visible: false
+    title: "Latch Quick Auto-Type"
+
+    readonly property var matches: {
+        const q = query.trim().toLowerCase()
+        const all = (win ? win.entries : []).filter(e => !e.in_recycle_bin)
+        if (!q) return all.slice(0, 12)
+        const toks = q.split(/\s+/).filter(Boolean)
+        return all.filter(e => {
+            const hay = ((e.title || "") + " " + (e.username || "") + " " + (e.url || "") + " " + (e.tags || []).join(" ")).toLowerCase()
+            return toks.every(t => hay.indexOf(t) >= 0)
+        }).slice(0, 12)
+    }
+
+    function openWith(initialSearch) {
+        if (!win.unlocked) {
+            win.bringToFront()
+            win.toast.show("Unlock your vault to use Quick Auto-Type.")
+            return
+        }
+        query = initialSearch || ""
+        selectedIndex = 0
+        searchField.text = query
+        x = (Screen.width - width) / 2
+        y = Math.round(Screen.height * 0.22)
+        visible = true
+        raise()
+        requestActivate()
+        Qt.callLater(() => searchField.forceActiveFocus())
+    }
+
+    function runSelected(mode) {
+        if (matches.length === 0) return
+        const idx = Math.max(0, Math.min(selectedIndex, matches.length - 1))
+        const item = matches[idx]
+        visible = false
+        win.performAutoType(item.uuid, mode || "default")
+    }
+
+    GlassPanel {
+        anchors.fill: parent
+        radius: Theme.windowRadius
+        tint: Theme.glassMenu
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 8
+
+            GField {
+                id: searchField
+                width: parent.width
+                iconName: "edit-find"
+                placeholderText: "Type to pick an entry… (Enter: Auto-Type, Ctrl+P: Password only, Esc: Close)"
+                onTextChanged: { qat.query = text; qat.selectedIndex = 0 }
+                Keys.onEscapePressed: qat.visible = false
+                Keys.onDownPressed: if (qat.selectedIndex + 1 < qat.matches.length) qat.selectedIndex++
+                Keys.onUpPressed: if (qat.selectedIndex > 0) qat.selectedIndex--
+                Keys.onReturnPressed: qat.runSelected("default")
+                Keys.onPressed: ev => {
+                    if ((ev.modifiers & Qt.ControlModifier) && ev.key === Qt.Key_P) {
+                        qat.runSelected("pass"); ev.accepted = true
+                    } else if ((ev.modifiers & Qt.ControlModifier) && ev.key === Qt.Key_U) {
+                        qat.runSelected("user"); ev.accepted = true
+                    } else if ((ev.modifiers & Qt.ControlModifier) && ev.key === Qt.Key_T) {
+                        qat.runSelected("totp"); ev.accepted = true
+                    }
+                }
+            }
+
+            ListView {
+                width: parent.width
+                height: parent.height - 62
+                clip: true
+                spacing: 3
+                model: qat.matches
+                currentIndex: qat.selectedIndex
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    width: parent.width
+                    height: 44
+                    radius: Theme.radius
+                    readonly property bool sel: index === qat.selectedIndex
+                    color: sel ? Theme.accent : qma.containsMouse ? Theme.hover : "transparent"
+
+                    Row {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10; anchors.rightMargin: 10
+                        spacing: 10
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 110
+                            GLabel {
+                                width: parent.width
+                                text: modelData.title || "Untitled"
+                                font.bold: sel
+                                color: sel ? Theme.accentText : Theme.fg
+                            }
+                            GLabel {
+                                width: parent.width
+                                text: modelData.username || modelData.url || ""
+                                font.pixelSize: Theme.small
+                                color: sel ? Qt.rgba(1, 1, 1, 0.78) : Theme.fgSecondary
+                            }
+                        }
+                        GLabel {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: sel ? "↵ Auto-Type" : ""
+                            font.pixelSize: Theme.caption
+                            color: Qt.rgba(1, 1, 1, 0.85)
+                        }
+                    }
+                    MouseArea {
+                        id: qma
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onEntered: qat.selectedIndex = index
+                        onClicked: { qat.selectedIndex = index; qat.runSelected("default") }
+                    }
+                }
+            }
+
+            GLabel {
+                width: parent.width
+                font.pixelSize: Theme.caption
+                color: Theme.fgTertiary
+                text: "Enter: User + Pass  ·  Ctrl+U: User  ·  Ctrl+P: Password  ·  Ctrl+T: 2FA  ·  Esc: Cancel"
+            }
+        }
+    }
+}

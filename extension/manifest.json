@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "Latch Browser",
+  "version": "0.1.0",
+  "description": "Autofill passwords and TOTP codes from Latch (KeePassXC-Browser protocol compatible).",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "latch-browser@benwbooth.github.io",
+      "strict_min_version": "109.0"
+    }
+  },
+  "icons": {
+    "48": "icons/latch.svg",
+    "128": "icons/latch.svg"
+  },
+  "permissions": [
+    "activeTab",
+    "nativeMessaging",
+    "storage",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["vendor/nacl.min.js", "background.js"]
+  },
+  "action": {
+    "default_title": "Latch",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "48": "icons/latch.svg",
+      "128": "icons/latch.svg"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

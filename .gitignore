@@ -1,0 +1,9 @@
+/target
+/.qt-env
+/result
+/result-*
+*.kdbx
+*.keyx
+extension/dist
+extension/node_modules
+.DS_Store

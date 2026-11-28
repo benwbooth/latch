@@ -1,0 +1,43 @@
+[package]
+name = "latch"
+version = "0.1.0"
+edition = "2021"
+description = "A cross-platform KeePass-compatible password manager with native cloud sync (Rust + Qt Quick)"
+license = "MIT"
+repository = "https://github.com/benwbooth/latch"
+
+[[bin]]
+name = "latch"
+path = "src/main.rs"
+
+[workspace]
+members = [".", "core", "proxy"]
+resolver = "2"
+
+[dependencies]
+latch-core = { path = "core" }
+anyhow = "1"
+cxx = "1.0"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+parking_lot = "0.12"
+getrandom = "0.2"
+zeroize = "1.8"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+libc = "0.2"
+
+[build-dependencies]
+cxx-qt-build = "0.10"
+
+# One optimized, incremental profile for everything (as grove/canopy/almanac).
+[profile.dev]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+incremental = true

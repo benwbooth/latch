@@ -34,7 +34,7 @@ mod linux {
     use futures_lite::StreamExt;
     use std::{collections::HashMap, time::Duration};
     use zbus::{
-        zvariant::{OwnedObjectPath, OwnedValue, Value},
+        zvariant::{OwnedObjectPath, Value},
         Connection, Proxy,
     };
 
@@ -49,6 +49,14 @@ mod linux {
             "org.freedesktop.PolicyKit1.Authority",
         )
         .await?;
+        check_authorization(&conn, &proxy, 1).await
+    }
+
+    pub(super) async fn check_authorization(
+        conn: &Connection,
+        proxy: &Proxy<'_>,
+        flags: u32,
+    ) -> Result<()> {
         // Bind authorization to this bus connection, avoiding PID reuse races.
         let subject = (
             "system-bus-name",
@@ -61,7 +69,7 @@ mod linux {
                 ),
             )]),
         );
-        let result: (bool, bool, HashMap<String, OwnedValue>) = tokio::time::timeout(
+        let result: (bool, bool, HashMap<String, String>) = tokio::time::timeout(
             Duration::from_secs(120),
             proxy.call(
                 "CheckAuthorization",
@@ -69,7 +77,7 @@ mod linux {
                     subject,
                     "io.github.benwbooth.latch.unlock",
                     HashMap::<&str, &str>::new(),
-                    1u32,
+                    flags,
                     "",
                 ),
             ),
@@ -221,5 +229,74 @@ mod tests {
             );
             assert_eq!(cleanup.load(Ordering::SeqCst), 2);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod polkit_tests {
+    use super::linux::check_authorization;
+    use std::collections::HashMap;
+    use zbus::{zvariant::OwnedValue, Connection, Proxy};
+
+    struct Authority {
+        authorized: bool,
+    }
+    #[zbus::interface(name = "org.freedesktop.PolicyKit1.Authority")]
+    impl Authority {
+        #[zbus(out_args("result"))]
+        fn check_authorization(
+            &self,
+            subject: (String, HashMap<String, OwnedValue>),
+            action: &str,
+            _details: HashMap<String, String>,
+            flags: u32,
+            _cancellation_id: &str,
+        ) -> ((bool, bool, HashMap<String, String>),) {
+            assert_eq!(subject.0, "system-bus-name");
+            assert!(subject.1.contains_key("name"));
+            assert_eq!(action, "io.github.benwbooth.latch.unlock");
+            assert_eq!(flags, 1);
+            ((
+                self.authorized,
+                !self.authorized,
+                HashMap::from([("test-detail".into(), "string-valued".into())]),
+            ),)
+        }
+    }
+
+    #[tokio::test]
+    async fn decodes_polkit_string_details_and_rejects_denial() {
+        for authorized in [true, false] {
+            let server = zbus::connection::Builder::session()
+                .unwrap()
+                .serve_at("/authority", Authority { authorized })
+                .unwrap()
+                .build()
+                .await
+                .unwrap();
+            let conn = Connection::session().await.unwrap();
+            let proxy = Proxy::new(
+                &conn,
+                server.unique_name().unwrap().as_str(),
+                "/authority",
+                "org.freedesktop.PolicyKit1.Authority",
+            )
+            .await
+            .unwrap();
+            let result = check_authorization(&conn, &proxy, 1).await;
+            assert_eq!(result.is_ok(), authorized, "{result:?}");
+            if !authorized {
+                assert!(result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("cancelled or denied"));
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the user's live system authentication agent"]
+    fn live_system_authentication() {
+        super::authenticate("polkit").expect("Live polkit authentication must succeed");
     }
 }

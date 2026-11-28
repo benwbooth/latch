@@ -53,16 +53,23 @@ mod linux_tray {
         cb: Arc<dyn TrayCallbacks>,
     }
 
-    fn icon_dir() -> String {
-        if let Ok(d) = std::env::var("LATCH_ICON_DIR") {
-            return d;
-        }
-        std::env::current_exe()
-            .ok()
-            .and_then(|e| e.parent().and_then(|b| b.parent()).map(|p| p.join("share/icons")))
-            .filter(|p| p.is_dir())
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
+    fn pixmaps(unlocked: bool, syncing: bool, dark: bool) -> Vec<ksni::Icon> {
+        // Embedded pixels also work in dev builds, where no icon theme is installed.
+        let data: &[u8] = match (syncing, unlocked, dark) {
+            (true, _, true) => include_bytes!("../../icons/tray/pixmaps/latch-tray-syncing-dark.argb"),
+            (true, _, false) => include_bytes!("../../icons/tray/pixmaps/latch-tray-syncing-light.argb"),
+            (false, true, true) => include_bytes!("../../icons/tray/pixmaps/latch-tray-unlocked-dark.argb"),
+            (false, true, false) => include_bytes!("../../icons/tray/pixmaps/latch-tray-unlocked-light.argb"),
+            (false, false, true) => include_bytes!("../../icons/tray/pixmaps/latch-tray-locked-dark.argb"),
+            (false, false, false) => include_bytes!("../../icons/tray/pixmaps/latch-tray-locked-light.argb"),
+        };
+        let mut offset = 0;
+        [24, 48].into_iter().map(|size| {
+            let length = (size * size * 4) as usize;
+            let icon = ksni::Icon { width: size, height: size, data: data[offset..offset + length].to_vec() };
+            offset += length;
+            icon
+        }).collect()
     }
 
     fn dark_bar() -> bool {
@@ -89,6 +96,21 @@ mod linux_tray {
         }
     }
 
+    #[test]
+    fn embedded_icons_have_transparent_margins_and_visible_artwork() {
+        for unlocked in [false, true] {
+            for syncing in [false, true] {
+                for dark in [false, true] {
+                    for icon in pixmaps(unlocked, syncing, dark) {
+                        assert_eq!(icon.data.len(), (icon.width * icon.height * 4) as usize);
+                        assert_eq!(icon.data[0], 0, "ARGB corner must be transparent");
+                        assert!(icon.data.chunks_exact(4).any(|pixel| pixel[0] > 0));
+                    }
+                }
+            }
+        }
+    }
+
     impl ksni::Tray for LatchTray {
         fn id(&self) -> String {
             "latch".into()
@@ -96,19 +118,9 @@ mod linux_tray {
         fn title(&self) -> String {
             "Latch".into()
         }
-        fn icon_theme_path(&self) -> String {
-            icon_dir()
-        }
-        fn icon_name(&self) -> String {
-            let st = self.cb.state();
-            let variant = if st.syncing {
-                "syncing"
-            } else if st.unlocked {
-                "unlocked"
-            } else {
-                "locked"
-            };
-            format!("latch-tray-{variant}-{}", if dark_bar() { "dark" } else { "light" })
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+            let state = self.cb.state();
+            pixmaps(state.unlocked, state.syncing, dark_bar())
         }
         fn tool_tip(&self) -> ksni::ToolTip {
             let st = self.cb.state();

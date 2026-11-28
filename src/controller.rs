@@ -954,7 +954,12 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
             let remote = args["remote"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| anyhow!("Select an rclone cloud remote."))?;
+                .ok_or_else(|| anyhow!("Select a cloud drive."))?;
+            let display_name = args["display_name"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(remote)
+                .to_string();
             let remote_path = args["remote_path"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
@@ -977,6 +982,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
 
             let link = CloudSyncLink {
                 remote: remote.to_string(),
+                display_name,
                 remote_path: remote_path.trim_start_matches('/').to_string(),
                 interval_secs,
                 sync_on_save,
@@ -1015,6 +1021,11 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
 
         "cloud_pull_vault" => {
             let remote = args["remote"].as_str().ok_or_else(|| anyhow!("missing remote"))?;
+            let display_name = args["display_name"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(remote)
+                .to_string();
             let remote_path = args["remote_path"]
                 .as_str()
                 .ok_or_else(|| anyhow!("missing remote_path"))?;
@@ -1031,6 +1042,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                     local_str.clone(),
                     CloudSyncLink {
                         remote: remote.to_string(),
+                        display_name,
                         remote_path: remote_path.trim_start_matches('/').to_string(),
                         interval_secs: 300,
                         sync_on_save: true,

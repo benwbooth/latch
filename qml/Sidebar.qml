@@ -216,7 +216,7 @@ Rectangle {
                         width: parent.width - 44
                         font.pixelSize: Theme.small
                         font.bold: true
-                        text: win.cloudLink ? (win.cloudLink.remote + " Sync") : "Cloud Sync Off"
+                        text: win.cloudLink ? ((win.cloudLink.display_name || win.cloudLink.remote) + " Sync") : "Cloud Sync Off"
                     }
                     GButton {
                         visible: !!win.cloudLink

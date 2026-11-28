@@ -6,6 +6,7 @@ pub mod autotype;
 pub mod browser;
 pub mod cloud_sync;
 pub mod config;
+pub mod gdrive;
 pub mod generator;
 pub mod hearth;
 pub mod hotkeys;

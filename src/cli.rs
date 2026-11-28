@@ -477,10 +477,11 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             } else if remotes.is_empty() {
                 println!("No rclone remotes configured (add one in Hearth Settings › Accounts › Cloud Drives).");
             } else {
-                println!("{:<22} {:<14} {}", "REMOTE", "TYPE", "SUMMARY");
-                println!("{}", "-".repeat(64));
+                println!("{:<34} {:<15} {}", "CLOUD DRIVE", "BACKEND", "SUMMARY");
+                println!("{}", "-".repeat(78));
                 for r in remotes {
-                    println!("{:<22} {:<14} {}", r.name, r.r#type, r.summary);
+                    let label = if r.display_name.is_empty() { &r.name } else { &r.display_name };
+                    println!("{:<34} {:<15} {}", truncate(label, 32), r.r#type, r.summary);
                 }
             }
             Ok(())

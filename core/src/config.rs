@@ -9,8 +9,11 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CloudSyncLink {
-    /// rclone remote name (from Hearth Cloud Drives / rclone.conf), e.g. "Google Drive"
+    /// Remote identifier: either an rclone remote name or `"hearth-google:<account_id>"`.
     pub remote: String,
+    /// Human-readable label shown in the UI (e.g. "Google Drive (benwbooth@gmail.com)").
+    #[serde(default)]
+    pub display_name: String,
     /// Path inside the remote, e.g. "Vaults/Passwords.kdbx"
     pub remote_path: String,
     /// Automatic background sync interval in seconds (0 = manual/on-save only).

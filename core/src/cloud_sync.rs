@@ -38,9 +38,19 @@ use std::time::Duration;
 use crate::config::CloudSyncLink;
 use crate::vault::{MergeSummary, Vault};
 
+pub const HEARTH_GOOGLE_PREFIX: &str = "hearth-google:";
+
+pub fn hearth_google_id(remote: &str) -> Option<&str> {
+    remote.strip_prefix(HEARTH_GOOGLE_PREFIX)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RcloneRemote {
     pub name: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub backend: String, // "hearth-google" | "rclone"
     pub r#type: String,
     pub summary: String,
 }
@@ -127,12 +137,42 @@ pub fn is_offline_error(msg: &str) -> bool {
     .any(|k| lower.contains(k))
 }
 
-/// List all rclone remotes configured in Hearth Hub / `rclone.conf`.
-/// Never returns secrets (tokens, passwords, keys).
+/// List all available cloud drives:
+/// 1. Native Google Drive accounts from Hearth Settings › Internet Accounts
+///    (no rclone required, same OAuth2 flow as Canopy).
+/// 2. All rclone remotes configured in Hearth Cloud Drives / `rclone.conf`.
+/// Never returns secrets.
 pub fn list_remotes() -> Result<Vec<RcloneRemote>> {
-    if !rclone_available() {
-        return Ok(Vec::new());
+    let mut all = Vec::new();
+
+    // 1. Hearth Internet Accounts — Google Drive (direct REST v3)
+    if let Ok(google) = crate::hearth::google_accounts() {
+        for acct in google {
+            let label = if acct.email.is_empty() {
+                "Google Drive".into()
+            } else {
+                format!("Google Drive ({})", acct.email)
+            };
+            let summary = if acct.signed_out {
+                "Signed out — sign in again in Hearth Settings › Accounts".into()
+            } else {
+                "Hearth Internet Accounts · direct Drive API".into()
+            };
+            all.push(RcloneRemote {
+                name: format!("{HEARTH_GOOGLE_PREFIX}{}", acct.id),
+                display_name: label,
+                backend: "hearth-google".into(),
+                r#type: "google-drive".into(),
+                summary,
+            });
+        }
     }
+
+    if !rclone_available() {
+        return Ok(all);
+    }
+
+    // 2. rclone remotes (prefer `hearth-rclone drives` for matching summaries)
     if let Ok(out) = Command::new("hearth-rclone")
         .arg("drives")
         .stdin(Stdio::null())
@@ -142,17 +182,19 @@ pub fn list_remotes() -> Result<Vec<RcloneRemote>> {
             if let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) {
                 if v["ok"].as_bool() == Some(true) {
                     if let Some(arr) = v["drives"].as_array() {
-                        let remotes = arr
-                            .iter()
-                            .filter_map(|d| {
-                                Some(RcloneRemote {
-                                    name: d["name"].as_str()?.to_string(),
-                                    r#type: d["type"].as_str().unwrap_or("").to_string(),
-                                    summary: d["summary"].as_str().unwrap_or("").to_string(),
-                                })
-                            })
-                            .collect();
-                        return Ok(remotes);
+                        for d in arr {
+                            let Some(name) = d["name"].as_str() else {
+                                continue;
+                            };
+                            all.push(RcloneRemote {
+                                name: name.to_string(),
+                                display_name: name.to_string(),
+                                backend: "rclone".into(),
+                                r#type: d["type"].as_str().unwrap_or("").to_string(),
+                                summary: d["summary"].as_str().unwrap_or("").to_string(),
+                            });
+                        }
+                        return Ok(all);
                     }
                 }
             }
@@ -164,7 +206,7 @@ pub fn list_remotes() -> Result<Vec<RcloneRemote>> {
     let summary_keys = [
         "provider", "host", "user", "username", "url", "endpoint", "region", "email", "account",
     ];
-    let mut remotes: Vec<RcloneRemote> = map
+    let mut rclone_remotes: Vec<RcloneRemote> = map
         .into_iter()
         .map(|(name, conf)| {
             let rtype = conf["type"].as_str().unwrap_or("").to_string();
@@ -175,18 +217,24 @@ pub fn list_remotes() -> Result<Vec<RcloneRemote>> {
                 .take(3)
                 .collect();
             RcloneRemote {
+                display_name: name.clone(),
                 name,
+                backend: "rclone".into(),
                 r#type: rtype,
                 summary: bits.join(" · "),
             }
         })
         .collect();
-    remotes.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    Ok(remotes)
+    rclone_remotes.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    all.extend(rclone_remotes);
+    Ok(all)
 }
 
 /// Browse directories and `.kdbx` files at `<remote>:<subpath>`.
 pub fn list_remote_path(remote: &str, subpath: &str) -> Result<Vec<RemoteItem>> {
+    if let Some(acct_id) = hearth_google_id(remote) {
+        return crate::gdrive::list_path(acct_id, subpath);
+    }
     let clean = subpath.trim_matches('/');
     let spec = if clean.is_empty() {
         format!("{remote}:")
@@ -227,10 +275,15 @@ pub fn list_remote_path(remote: &str, subpath: &str) -> Result<Vec<RemoteItem>> 
 
 /// Download a `.kdbx` file from a cloud remote to a local path.
 pub fn download_remote_vault(remote: &str, remote_path: &str, local_dest: &Path) -> Result<()> {
-    let spec = remote_spec(remote, remote_path);
     if let Some(parent) = local_dest.parent() {
         fs::create_dir_all(parent)?;
     }
+    if let Some(acct_id) = hearth_google_id(remote) {
+        let bytes = crate::gdrive::download_file(acct_id, remote_path)?;
+        crate::security::write_atomic_private(local_dest, &bytes)?;
+        return Ok(());
+    }
+    let spec = remote_spec(remote, remote_path);
     let tmp = temp_file_path("download");
     let res = run_rclone(&["copyto", &spec, &tmp.to_string_lossy()]);
     if let Err(e) = res {
@@ -245,6 +298,9 @@ pub fn download_remote_vault(remote: &str, remote_path: &str, local_dest: &Path)
 
 /// Probe remote file identity (hash + size + modtime). Returns `None` if absent.
 fn stat_remote_file(remote: &str, remote_path: &str) -> Result<Option<String>> {
+    if let Some(acct_id) = hearth_google_id(remote) {
+        return Ok(crate::gdrive::stat_file(acct_id, remote_path)?.map(|m| m.signature));
+    }
     let spec = remote_spec(remote, remote_path);
     let output = Command::new(rclone_bin())
         .args(["lsjson", "--stat", "--hash", &spec])
@@ -285,10 +341,31 @@ fn stat_remote_file(remote: &str, remote_path: &str) -> Result<Option<String>> {
     Ok(Some(sig))
 }
 
-/// Upload `local_path` to `<remote>:<remote_path>` safely via a staged sibling
-/// temp file + `rclone moveto`, so an interrupted transfer never corrupts the
-/// live remote `.kdbx`.
+fn download_remote_bytes(remote: &str, remote_path: &str) -> Result<Vec<u8>> {
+    if let Some(acct_id) = hearth_google_id(remote) {
+        return crate::gdrive::download_file(acct_id, remote_path);
+    }
+    let spec = remote_spec(remote, remote_path);
+    let tmp = temp_file_path("sync");
+    let dl_res = run_rclone(&["copyto", &spec, &tmp.to_string_lossy()]);
+    if let Err(e) = dl_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    let bytes = fs::read(&tmp)?;
+    let _ = fs::remove_file(&tmp);
+    Ok(bytes)
+}
+
+/// Upload `local_path` safely:
+/// - Hearth Google Drive: `PATCH uploadType=media` (atomic in-place revision update).
+/// - rclone: staged sibling temp upload + atomic `rclone moveto`.
 fn upload_atomic(local_path: &Path, remote: &str, remote_path: &str) -> Result<()> {
+    if let Some(acct_id) = hearth_google_id(remote) {
+        let bytes = fs::read(local_path)?;
+        crate::gdrive::upload_file(acct_id, remote_path, &bytes)?;
+        return Ok(());
+    }
     let final_spec = remote_spec(remote, remote_path);
     let mut rand_b = [0u8; 6];
     let _ = getrandom::getrandom(&mut rand_b);
@@ -301,17 +378,13 @@ fn upload_atomic(local_path: &Path, remote: &str, remote_path: &str) -> Result<(
     };
     let staging_spec = remote_spec(remote, &staging_rel);
 
-    // Step 1: Upload to staging path.
     if let Err(e) = run_rclone(&["copyto", &local_path.to_string_lossy(), &staging_spec]) {
         let _ = run_rclone(&["deletefile", &staging_spec]);
-        // Retry once after brief backoff.
         std::thread::sleep(Duration::from_millis(500));
         run_rclone(&["copyto", &local_path.to_string_lossy(), &staging_spec]).map_err(|_| e)?;
     }
 
-    // Step 2: Atomically move staging -> live vault path.
     if run_rclone(&["moveto", &staging_spec, &final_spec]).is_err() {
-        // Some backends disallow overwriting via moveto; fall back to copyto + cleanup.
         let res = run_rclone(&["copyto", &local_path.to_string_lossy(), &final_spec]);
         let _ = run_rclone(&["deletefile", &staging_spec]);
         res?;
@@ -320,12 +393,12 @@ fn upload_atomic(local_path: &Path, remote: &str, remote_path: &str) -> Result<(
 }
 
 /// Safe two-way synchronization between the unlocked local vault and its
-/// linked rclone cloud remote.
+/// linked cloud remote (Hearth Google Drive or rclone).
 pub fn sync_vault(vault: &mut Vault, link: &CloudSyncLink) -> Result<SyncResult> {
     if vault.sample_mode {
         bail!("Sample vault cannot be synced to the cloud.");
     }
-    if !rclone_available() {
+    if hearth_google_id(&link.remote).is_none() && !rclone_available() {
         bail!("rclone is not installed. Install rclone (or enable Hearth Cloud Drives) to sync.");
     }
     let local_path = vault
@@ -340,16 +413,19 @@ pub fn sync_vault(vault: &mut Vault, link: &CloudSyncLink) -> Result<SyncResult>
         vault.save()?;
     }
 
-    let spec = remote_spec(&link.remote, &link.remote_path);
+    let label = if link.display_name.is_empty() {
+        link.remote.as_str()
+    } else {
+        link.display_name.as_str()
+    };
     let mut cumulative_merge = MergeSummary::default();
 
-    // Up to 3 CAS attempts in case another device uploads mid-merge.
     for attempt in 0..3 {
         let remote_state = match stat_remote_file(&link.remote, &link.remote_path) {
             Ok(st) => st,
             Err(e) => {
                 let msg = e.to_string();
-                if is_offline_error(&msg) {
+                if is_offline_error(&msg) || msg.contains("Network Error") {
                     return Ok(SyncResult {
                         status: "offline".into(),
                         remote: link.remote.clone(),
@@ -377,19 +453,12 @@ pub fn sync_vault(vault: &mut Vault, link: &CloudSyncLink) -> Result<SyncResult>
                 synced_at: chrono::Utc::now().to_rfc3339(),
                 remote_hash: hash_after,
                 merge: cumulative_merge,
-                message: format!("Uploaded vault to {}:{}", link.remote, link.remote_path),
+                message: format!("Uploaded vault to {label}: {}", link.remote_path),
             });
         };
 
-        // Case 2: Remote exists -> download to private 0600 temp file.
-        let tmp = temp_file_path("sync");
-        let dl_res = run_rclone(&["copyto", &spec, &tmp.to_string_lossy()]);
-        if let Err(e) = dl_res {
-            let _ = fs::remove_file(&tmp);
-            return Err(e);
-        }
-        let remote_bytes = fs::read(&tmp)?;
-        let _ = fs::remove_file(&tmp);
+        // Case 2: Remote exists -> download bytes.
+        let remote_bytes = download_remote_bytes(&link.remote, &link.remote_path)?;
 
         let local_bytes = fs::read(&local_path)?;
         if remote_bytes == local_bytes {
@@ -413,16 +482,14 @@ pub fn sync_vault(vault: &mut Vault, link: &CloudSyncLink) -> Result<SyncResult>
         let remote_db = match Database::parse(&remote_bytes, key) {
             Ok(db) => db,
             Err(e) => {
-                // Never overwrite remote on key mismatch; archive the remote copy locally.
                 let conflict_dir = crate::paths::backups_dir();
                 let _ = crate::security::ensure_private_dir(&conflict_dir);
                 let ts = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
                 let saved_conflict = conflict_dir.join(format!("remote-conflict-{ts}.kdbx"));
                 let _ = crate::security::write_atomic_private(&saved_conflict, &remote_bytes);
                 bail!(
-                    "Remote vault at {}:{} could not be decrypted with the current master key ({e}). \
+                    "Remote vault at {label}:{} could not be decrypted with the current master key ({e}). \
                      A backup of the remote file was saved to {}. Refusing to overwrite remote.",
-                    link.remote,
                     link.remote_path,
                     saved_conflict.display()
                 );
@@ -441,8 +508,6 @@ pub fn sync_vault(vault: &mut Vault, link: &CloudSyncLink) -> Result<SyncResult>
             );
         }
 
-        // Check if remote is strictly a superset of local (fast-forward pull without re-uploading!)
-        // by seeing if merging local into remote would change remote.
         let local_db_before = vault.db.clone();
         let merge = vault.merge_from(&remote_db);
         cumulative_merge.added_entries += merge.added_entries;
@@ -461,9 +526,6 @@ pub fn sync_vault(vault: &mut Vault, link: &CloudSyncLink) -> Result<SyncResult>
         let remote_needs_local = remote_probe.merge_from(&local_db_before).changed;
 
         if !remote_needs_local {
-            // Remote already has everything local had (pure fast-forward pull!).
-            // Write remote's exact bytes locally so both sides stay byte-identical
-            // without triggering an unnecessary upload.
             crate::security::write_atomic_private(&local_path, &remote_bytes)?;
             vault.dirty = false;
             return Ok(SyncResult {
@@ -486,20 +548,17 @@ pub fn sync_vault(vault: &mut Vault, link: &CloudSyncLink) -> Result<SyncResult>
             });
         }
 
-        // Both sides have changes (or local is ahead): save merged vault locally first.
         vault.save()?;
 
         // CAS check: ensure remote didn't change while we were downloading & merging.
         let remote_hash_now = stat_remote_file(&link.remote, &link.remote_path)?;
         if remote_hash_now.as_deref() != Some(remote_hash_before.as_str()) {
             if attempt < 2 {
-                // Another device pushed mid-merge! Loop and re-merge cleanly.
                 continue;
             }
             bail!("Remote vault changed concurrently during sync. Retry Sync Now to merge the latest changes.");
         }
 
-        // Safe staged atomic upload!
         upload_atomic(&local_path, &link.remote, &link.remote_path)?;
         let hash_after = stat_remote_file(&link.remote, &link.remote_path)
             .ok()
@@ -514,7 +573,7 @@ pub fn sync_vault(vault: &mut Vault, link: &CloudSyncLink) -> Result<SyncResult>
                 cumulative_merge.deleted_entries
             )
         } else {
-            format!("Uploaded local changes to {}:{}", link.remote, link.remote_path)
+            format!("Uploaded local changes to {label}: {}", link.remote_path)
         };
 
         return Ok(SyncResult {
@@ -568,6 +627,7 @@ mod tests {
         let remote_path = format!("{}/Passwords.kdbx", cloud_dir.display());
         let link = CloudSyncLink {
             remote: "testcloud".into(),
+            display_name: "Test Cloud".into(),
             remote_path: remote_path.clone(),
             interval_secs: 0,
             sync_on_save: false,

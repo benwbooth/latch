@@ -12,6 +12,7 @@ Sheet {
     property bool rcloneAvailable: true
     property bool hearthAvailable: false
     property string selectedRemote: ""
+    property string selectedDisplayName: ""
     property string remoteSubpath: ""
     property string remoteFilePath: "Vaults/Passwords.kdbx"
     property var remoteItems: []
@@ -28,10 +29,12 @@ Sheet {
         error = ""
         if (win.cloudLink) {
             selectedRemote = win.cloudLink.remote || ""
+            selectedDisplayName = win.cloudLink.display_name || win.cloudLink.remote || ""
             remoteFilePath = win.cloudLink.remote_path || "Vaults/Passwords.kdbx"
             syncOnSave = win.cloudLink.sync_on_save !== false
         } else {
             selectedRemote = ""
+            selectedDisplayName = ""
             remoteFilePath = "Vaults/" + ((win.vaultName || "Passwords") + ".kdbx").replace(/\s+/g, "_")
             syncOnSave = true
         }
@@ -60,17 +63,20 @@ Sheet {
             cs.hearthAvailable = r.hearthAvailable === true
             cs.remotes = r.remotes || []
             if (!cs.selectedRemote && cs.remotes.length > 0) {
-                cs.pickRemote(cs.remotes[0].name)
+                cs.pickRemote(cs.remotes[0])
             } else if (cs.selectedRemote) {
+                const match = cs.remotes.find(x => x.name === cs.selectedRemote)
+                if (match) cs.selectedDisplayName = match.display_name || match.name
                 cs.browse(cs.selectedRemote, cs.remoteSubpath)
             }
         }, e => { cs.loading = false; cs.error = e })
     }
 
-    function pickRemote(name) {
-        selectedRemote = name
+    function pickRemote(r) {
+        selectedRemote = r.name
+        selectedDisplayName = r.display_name || r.name
         remoteSubpath = ""
-        browse(name, "")
+        browse(r.name, "")
     }
 
     function browse(remote, path) {
@@ -91,6 +97,7 @@ Sheet {
         error = ""
         win.api("cloud_link", {
             remote: selectedRemote,
+            display_name: selectedDisplayName || selectedRemote,
             remote_path: remoteFilePath.trim(),
             interval_secs: 300,
             sync_on_save: syncOnSave
@@ -110,6 +117,7 @@ Sheet {
         error = ""
         win.api("cloud_pull_vault", {
             remote: selectedRemote,
+            display_name: selectedDisplayName || selectedRemote,
             remote_path: remoteFilePath.trim()
         }, r => {
             cs.syncing = false
@@ -129,7 +137,7 @@ Sheet {
         onTriggered: win.api("rclone_remotes", {}, r => {
             if (r && r.remotes && JSON.stringify(r.remotes) !== JSON.stringify(cs.remotes)) {
                 cs.remotes = r.remotes
-                if (!cs.selectedRemote && cs.remotes.length > 0) cs.pickRemote(cs.remotes[0].name)
+                if (!cs.selectedRemote && cs.remotes.length > 0) cs.pickRemote(cs.remotes[0])
             }
         }, () => {})
     }
@@ -183,10 +191,10 @@ Sheet {
     Column {
         width: parent.width
         spacing: 5
-        GLabel { text: "Cloud Drives (rclone)"; font.pixelSize: Theme.small; font.bold: true; color: Theme.fgSecondary }
+        GLabel { text: "Cloud Drives (Hearth Google Drive & rclone)"; font.pixelSize: Theme.small; font.bold: true; color: Theme.fgSecondary }
         Rectangle {
             width: parent.width
-            height: cs.remotes.length === 0 ? 54 : Math.min(110, cs.remotes.length * 34 + 8)
+            height: cs.remotes.length === 0 ? 54 : Math.min(116, cs.remotes.length * 36 + 8)
             radius: Theme.radius
             color: Theme.field
             border.width: 1; border.color: Theme.separator
@@ -197,7 +205,7 @@ Sheet {
                 color: Theme.fgSecondary
                 font.pixelSize: Theme.small
                 text: cs.rcloneAvailable
-                    ? "No rclone cloud drives found yet. Add one in Hearth Settings › Accounts › Cloud Drives."
+                    ? "No cloud drives found yet. Add Google Drive or an rclone drive in Hearth Settings › Accounts."
                     : "rclone is not installed on PATH."
             }
 
@@ -211,7 +219,7 @@ Sheet {
                 delegate: Rectangle {
                     required property var modelData
                     width: parent.width
-                    height: 30
+                    height: 32
                     radius: 6
                     readonly property bool sel: cs.selectedRemote === modelData.name
                     color: sel ? Theme.accent : rma.containsMouse ? Theme.hover : "transparent"
@@ -222,18 +230,18 @@ Sheet {
                         GIcon {
                             anchors.verticalCenter: parent.verticalCenter
                             size: 15
-                            name: Theme.glyph("folder-cloud")
+                            name: Theme.glyph(modelData.backend === "hearth-google" ? "folder-gdrive|folder-cloud" : "folder-cloud")
                             tint: sel ? Theme.accentText : Theme.fgSecondary
                         }
                         GLabel {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.name
+                            text: modelData.display_name || modelData.name
                             font.bold: sel
                             color: sel ? Theme.accentText : Theme.fg
                         }
                         GLabel {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.type + (modelData.summary ? " · " + modelData.summary : "")
+                            text: modelData.summary || modelData.type
                             font.pixelSize: Theme.caption
                             color: sel ? Qt.rgba(1, 1, 1, 0.78) : Theme.fgTertiary
                         }
@@ -243,7 +251,7 @@ Sheet {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: cs.pickRemote(modelData.name)
+                        onClicked: cs.pickRemote(modelData)
                     }
                 }
             }
@@ -263,7 +271,7 @@ Sheet {
                 width: parent.width - upBtn.width - 6
                 font.pixelSize: Theme.small
                 color: Theme.fgSecondary
-                text: cs.selectedRemote + ":/" + cs.remoteSubpath
+                text: (cs.selectedDisplayName || cs.selectedRemote) + " / " + cs.remoteSubpath
             }
             GButton {
                 id: upBtn

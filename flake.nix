@@ -60,11 +60,12 @@
             preBuild = ''
               export QMAKE=${qtEnv}/bin/qmake
             '';
-            buildPhase = persistentCargo "latch" "--release -p latch -p latch-proxy";
+            buildPhase = persistentCargo "latch" "--release -p latch -p latch-proxy -p latch-cli";
             installPhase = ''
               runHook preInstall
               install -Dm755 target/release/latch $out/bin/latch
               install -Dm755 target/release/latch-proxy $out/bin/latch-proxy
+              install -Dm755 target/release/latch-cli $out/bin/latch-cli
               install -Dm644 icons/latch.svg $out/share/icons/hicolor/scalable/apps/latch.svg
               for f in icons/tray/*.svg; do install -Dm644 "$f" $out/share/icons/hicolor/scalable/status/$(basename "$f"); done
               ${pkgs.gtk3}/bin/gtk-update-icon-cache -f -t $out/share/icons/hicolor
@@ -91,11 +92,27 @@
               platforms = pkgs.lib.platforms.linux;
             };
           };
+          latch-cli = pkgs.rustPlatform.buildRustPackage {
+            pname = "latch-cli";
+            version = (pkgs.lib.importTOML ./Cargo.toml).package.version;
+            inherit src cargoDeps;
+            buildAndTestSubdir = ".";
+            cargoBuildFlags = [ "-p" "latch-cli" ];
+            doCheck = false;
+            meta = {
+              description = "Zero-dependency CLI for Latch KeePass (.kdbx) vaults";
+              homepage = "https://github.com/benwbooth/latch";
+              license = pkgs.lib.licenses.mit;
+              mainProgram = "latch-cli";
+              platforms = pkgs.lib.platforms.unix;
+            };
+          };
         in
-        { default = latch; inherit latch; });
+        { default = latch; inherit latch latch-cli; });
 
       apps = forAll (pkgs: {
         default = { type = "app"; program = "${self.packages.${pkgs.system}.default}/bin/latch"; };
+        latch-cli = { type = "app"; program = "${self.packages.${pkgs.system}.latch-cli}/bin/latch-cli"; };
       });
 
       devShells = forAll (pkgs:

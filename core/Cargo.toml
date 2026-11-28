@@ -1,6 +1,6 @@
 [package]
 name = "latch-core"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Latch's KeePass KDBX vault engine, Hearth/rclone cloud sync, browser protocol, and auto-type core (no Qt)"
 license = "MIT"
@@ -8,6 +8,10 @@ repository = "https://github.com/benwbooth/latch"
 
 [lib]
 path = "src/lib.rs"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:ksni", "dep:ashpd", "dep:tokio", "dep:futures-lite", "dep:enigo"]
 
 [dependencies]
 anyhow = "1"
@@ -35,13 +39,13 @@ libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
-ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
-ashpd = { version = "0.14", default-features = false, features = ["tokio", "remote_desktop", "screencast", "global_shortcuts"] }
-tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
-futures-lite = "2"
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"], optional = true }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "remote_desktop", "screencast", "global_shortcuts"], optional = true }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"], optional = true }
+futures-lite = { version = "2", optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-enigo = "0.3"
+enigo = { version = "0.3", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

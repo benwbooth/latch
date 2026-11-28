@@ -17,5 +17,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Run latch-core unit tests
         run: cargo test -p latch-core
-      - name: Build latch-proxy
-        run: cargo build -p latch-proxy --release
+      - name: Build latch-proxy & latch-cli
+        run: cargo build -p latch-proxy -p latch-cli --release

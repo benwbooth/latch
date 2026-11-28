@@ -68,6 +68,15 @@ Grab the latest installers and packages from **[GitHub Releases](https://github.
   ./Latch-<version>-x86_64.AppImage
   ```
 
+### Standalone Static CLI (`latch-cli` — zero Qt / zero runtime dependencies)
+Perfect for headless Linux servers, containers, SSH boxes, or scripts:
+- **Linux x86_64 / ARM64 (100% static musl):** Download `latch-cli-<version>-linux-x86_64-static.tar.gz` or `latch-cli-<version>-linux-aarch64-static.tar.gz` from [Releases](https://github.com/benwbooth/latch/releases/latest) and extract `latch-cli` anywhere on your `PATH`.
+- **macOS / Windows:** Download `latch-cli-<version>-macos-{arm64,x86_64}.tar.gz` or `latch-cli-<version>-windows-x64-static.zip`.
+- **Nix Flake (no Qt):**
+  ```bash
+  nix run github:benwbooth/latch#latch-cli -- gen --style passphrase
+  ```
+
 ---
 
 ## Browser Extension Setup

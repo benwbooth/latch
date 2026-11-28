@@ -2,7 +2,9 @@
 //! native cloud sync, KeePassXC-Browser NaCl protocol, RemoteDesktop Auto-Type,
 //! global hotkeys, and system tray (zero Qt dependency).
 
+#[cfg(feature = "desktop")]
 pub mod auth;
+#[cfg(feature = "desktop")]
 pub mod autotype;
 pub mod browser;
 pub mod cloud_sync;
@@ -10,10 +12,13 @@ pub mod config;
 pub mod gdrive;
 pub mod generator;
 pub mod hearth;
+#[cfg(feature = "desktop")]
 pub mod hotkeys;
 pub mod paths;
+#[cfg(feature = "desktop")]
 pub mod portal;
 pub mod security;
 pub mod totp;
+#[cfg(feature = "desktop")]
 pub mod tray;
 pub mod vault;

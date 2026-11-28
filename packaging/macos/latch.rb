@@ -18,6 +18,7 @@ cask "latch" do
 
   app "Latch.app"
   binary "#{appdir}/Latch.app/Contents/MacOS/latch"
+  binary "#{appdir}/Latch.app/Contents/MacOS/latch-cli"
   binary "#{appdir}/Latch.app/Contents/MacOS/latch-proxy"
 
   # Ad-hoc signed (not notarized by Apple): clear quarantine so macOS opens it cleanly.

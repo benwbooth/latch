@@ -1,6 +1,6 @@
 [package]
 name = "latch"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "A cross-platform KeePass-compatible password manager with native cloud sync (Rust + Qt Quick)"
 license = "MIT"
@@ -11,11 +11,12 @@ name = "latch"
 path = "src/main.rs"
 
 [workspace]
-members = [".", "core", "proxy"]
+members = [".", "core", "proxy", "cli"]
 resolver = "2"
 
 [dependencies]
 latch-core = { path = "core" }
+latch-cli = { path = "cli" }
 anyhow = "1"
 cxx = "1.0"
 cxx-qt = "0.10"

@@ -1305,7 +1305,7 @@ dependencies = [
 
 [[package]]
 name = "latch"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1314,6 +1314,7 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "getrandom 0.2.17",
+ "latch-cli",
  "latch-core",
  "libc",
  "parking_lot",
@@ -1325,8 +1326,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "latch-cli"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "latch-core",
+ "libc",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "latch-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -1359,7 +1372,7 @@ dependencies = [
 
 [[package]]
 name = "latch-proxy"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "serde_json",

@@ -187,6 +187,19 @@ impl VaultCredentials {
     }
 }
 
+/// OWASP/KeePassXC-strength Argon2id (64 MiB, 3 passes, 2 lanes).
+fn strong_kdf() -> KdfConfig {
+    match DatabaseConfig::default().kdf_config {
+        KdfConfig::Argon2 { version, .. } | KdfConfig::Argon2id { version, .. } => KdfConfig::Argon2id {
+            iterations: 3,
+            memory: 64 * 1024 * 1024,
+            parallelism: 2,
+            version,
+        },
+        other => other,
+    }
+}
+
 /// An unlocked KeePass vault in memory.
 pub struct Vault {
     pub path: Option<PathBuf>,
@@ -223,15 +236,7 @@ impl Vault {
         config.outer_cipher_config = OuterCipherConfig::ChaCha20;
         config.compression_config = CompressionConfig::GZip;
         config.inner_cipher_config = InnerCipherConfig::ChaCha20;
-        // Upgrade default Argon2 parameters to OWASP/KeePassXC-strength Argon2id (64 MiB).
-        if let KdfConfig::Argon2 { version, .. } = config.kdf_config {
-            config.kdf_config = KdfConfig::Argon2id {
-                iterations: 3,
-                memory: 64 * 1024 * 1024,
-                parallelism: 2,
-                version,
-            };
-        }
+        config.kdf_config = strong_kdf();
 
         let mut db = Database::new(config);
         db.root.name = if name.trim().is_empty() {
@@ -293,13 +298,23 @@ impl Vault {
                 anyhow!("Couldn't open vault: {msg}")
             }
         })?;
-        Ok(Self {
+        let mut vault = Self {
             path: Some(path),
             db,
             creds: Some(creds),
             dirty: false,
             sample_mode: false,
-        })
+        };
+        // AES-KDF is cheap to brute-force on GPUs; re-key such vaults with Argon2id as
+        // soon as they are unlocked. A failed save leaves the file as it was.
+        if matches!(vault.db.config.kdf_config, KdfConfig::Aes { .. }) {
+            let previous = std::mem::replace(&mut vault.db.config.kdf_config, strong_kdf());
+            if let Err(e) = vault.save() {
+                eprintln!("latch: couldn't upgrade vault KDF to Argon2id: {e:#}");
+                vault.db.config.kdf_config = previous;
+            }
+        }
+        Ok(vault)
     }
 
     /// Save the vault atomically to disk with 0600 permissions.
@@ -1631,8 +1646,11 @@ mod tests {
         let alias = [0x7c, 0x02, 0xbb, 0x82, 0x79, 0xa7, 0x4a, 0xc0, 0x92, 0x7d, 0x11, 0x4a, 0x00, 0x64, 0x82, 0x38];
         assert!(bytes.windows(16).any(|w| w == standard));
         assert!(!bytes[..512].windows(16).any(|w| w == alias));
-        let reopened = Vault::open(path, Some("master".into()), None).unwrap();
-        assert_eq!(reopened.db.config.kdf_config, KdfConfig::Aes { rounds: 1000 });
+        // Unlocking re-keys the AES-KDF vault with Argon2id on disk.
+        let reopened = Vault::open(path.clone(), Some("master".into()), None).unwrap();
+        assert_eq!(reopened.db.config.kdf_config, strong_kdf());
+        let again = Vault::open(path, Some("master".into()), None).unwrap();
+        assert_eq!(again.db.config.kdf_config, strong_kdf());
     }
 
     #[test]

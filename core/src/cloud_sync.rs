@@ -26,7 +26,7 @@
 //!    inspection and refuses to overwrite the remote.
 
 use anyhow::{anyhow, bail, Context, Result};
-use keepass::Database;
+use keepass::{config::KdfConfig, Database};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -523,7 +523,12 @@ pub fn sync_vault(vault: &mut Vault, link: &CloudSyncLink) -> Result<SyncResult>
             dirty: false,
             sample_mode: true,
         };
-        let remote_needs_local = remote_probe.merge_from(&local_db_before).changed;
+        // Entries match but the remote still has the AES-KDF that unlocking replaced with
+        // Argon2id: upload instead of overwriting the upgraded local file.
+        let remote_needs_kdf_upgrade = matches!(remote_probe.db.config.kdf_config, KdfConfig::Aes { .. })
+            && !matches!(local_db_before.config.kdf_config, KdfConfig::Aes { .. });
+        let remote_needs_local =
+            remote_probe.merge_from(&local_db_before).changed || remote_needs_kdf_upgrade;
 
         if !remote_needs_local {
             crate::security::write_atomic_private(&local_path, &remote_bytes)?;
@@ -610,11 +615,58 @@ mod tests {
     use crate::vault::EntryInput;
     use tempfile::tempdir;
 
+    /// Sync tests point the process-wide RCLONE_CONFIG at their own temp config.
+    static RCLONE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn sync_uploads_kdf_upgrade_instead_of_restoring_remote_aes_copy() {
+        if !rclone_available() {
+            return;
+        }
+        let _rclone = RCLONE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempdir().unwrap();
+        let cloud_dir = dir.path().join("cloud");
+        fs::create_dir_all(&cloud_dir).unwrap();
+        let rclone_conf = dir.path().join("rclone.conf");
+        fs::write(&rclone_conf, "[testcloud]\ntype = local\n").unwrap();
+        std::env::set_var("RCLONE_CONFIG", &rclone_conf);
+        let remote_path = format!("{}/Passwords.kdbx", cloud_dir.display());
+        let link = CloudSyncLink {
+            remote: "testcloud".into(),
+            display_name: "Test Cloud".into(),
+            remote_path: remote_path.clone(),
+            interval_secs: 0,
+            sync_on_save: false,
+            last_synced: None,
+            last_remote_hash: None,
+        };
+
+        // An AES-KDF vault already in sync with the cloud.
+        let path = dir.path().join("local.kdbx");
+        let mut v = Vault::create(path.clone(), "AES", Some("master123".into()), None).unwrap();
+        v.db.config.kdf_config = KdfConfig::Aes { rounds: 1000 };
+        v.save().unwrap();
+        upload_atomic(&path, &link.remote, &link.remote_path).unwrap();
+        drop(v);
+
+        // Unlocking upgrades the local file; sync must push it, not pull the AES copy back.
+        let mut v = Vault::open(path.clone(), Some("master123".into()), None).unwrap();
+        assert!(matches!(v.db.config.kdf_config, KdfConfig::Argon2id { .. }));
+        sync_vault(&mut v, &link).unwrap();
+        let remote_bytes = download_remote_bytes(&link.remote, &link.remote_path).unwrap();
+        for (name, bytes) in [("local", fs::read(&path).unwrap()), ("remote", remote_bytes)] {
+            let key = v.creds.as_ref().unwrap().build_database_key().unwrap();
+            let db = Database::parse(&bytes, key).unwrap();
+            assert!(matches!(db.config.kdf_config, KdfConfig::Argon2id { .. }), "{name}");
+        }
+    }
+
     #[test]
     fn two_way_sync_converges_concurrent_edits_across_two_devices() {
         if !rclone_available() {
             return;
         }
+        let _rclone = RCLONE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempdir().unwrap();
         let cloud_dir = dir.path().join("cloud");
         fs::create_dir_all(&cloud_dir).unwrap();

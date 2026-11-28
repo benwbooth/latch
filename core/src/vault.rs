@@ -137,7 +137,8 @@ pub struct MergeSummary {
     pub changed: bool,
 }
 
-/// Zeroizing master credentials kept only while the vault is unlocked.
+/// Zeroizing master credentials. Optional session quick unlock retains a copy.
+#[derive(Clone)]
 pub struct VaultCredentials {
     password: Option<Zeroizing<String>>,
     keyfile_bytes: Option<Zeroizing<Vec<u8>>>,
@@ -266,12 +267,12 @@ impl Vault {
     }
 
     /// Open an existing `.kdbx` vault (KDBX 3.1 or KDBX 4.x).
-    pub fn open(
-        path: PathBuf,
-        password: Option<String>,
-        keyfile: Option<PathBuf>,
-    ) -> Result<Self> {
-        let creds = VaultCredentials::new(password, keyfile)?;
+    pub fn open(path: PathBuf, password: Option<String>, keyfile: Option<PathBuf>) -> Result<Self> {
+        Self::open_with_credentials(path, VaultCredentials::new(password, keyfile)?)
+    }
+
+    /// Reopen using credentials retained for an explicitly enabled quick-unlock session.
+    pub fn open_with_credentials(path: PathBuf, creds: VaultCredentials) -> Result<Self> {
         let data = fs::read(&path).with_context(|| format!("read vault {}", path.display()))?;
         let key = creds.build_database_key()?;
         let db = Database::parse(&data, key).map_err(|e| {
@@ -1535,6 +1536,28 @@ fn url_match_score(target_host: &str, target_base: &str, target_path: &str, entr
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn session_credentials_reopen_password_and_keyfile_vault() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("session.kdbx");
+        let keyfile = dir.path().join("session.key");
+        fs::write(&keyfile, b"session test key material").unwrap();
+        let vault = Vault::create(
+            path.clone(),
+            "Session",
+            Some("master".into()),
+            Some(keyfile.clone()),
+        )
+        .unwrap();
+        let creds = vault.creds.clone().unwrap();
+        drop(vault);
+        // Session credentials include the keyfile bytes and need no disk secret cache.
+        fs::remove_file(keyfile).unwrap();
+        let reopened = Vault::open_with_credentials(path.clone(), creds).unwrap();
+        assert_eq!(reopened.name(), "Session");
+        assert!(Vault::open(path, Some("master".into()), None).is_err());
+    }
 
     #[test]
     fn create_save_reopen_kdbx4_roundtrip() {

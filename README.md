@@ -24,7 +24,7 @@
 - **Browser Extension & KeePassXC-Browser Protocol** — Implements the full NaCl (`X25519 + XSalsa20-Poly1305`) encrypted native messaging protocol (`latch-proxy` + per-user `0600` IPC socket with `SO_PEERCRED` UID verification). Includes our forked & branded **Latch Browser** extension (`extension/`) plus optional drop-in compatibility with **KeePassXC-Browser**.
 - **Global Hotkeys & Auto-Type Anywhere** — Spotlight-style Quick Auto-Type picker that types `{USERNAME}{TAB}{PASSWORD}{ENTER}` (plus `{TOTP}`, `{CLEARFIELD}`, `{DELAY}`, `{S:Field}`) into any app via **`xdg-desktop-portal` `RemoteDesktop`** (with saved restore token) and **`GlobalShortcuts`** on Linux Wayland, and native OS input APIs on macOS and Windows.
 - **Global Menu Bar & Minimize/Close to Tray** — Exports macOS-style menus (`Latch`, `Vault`, `Entry`, `View`, `Tools`) through `GlobalMenuBar` for Hearth's top menu bar, plus a native StatusNotifierItem tray icon (`ksni`) with independent close-to-tray and minimize-to-tray behavior.
-- **Security Hardened** — Process dump/ptrace protection (`PR_SET_DUMPABLE=0`, `RLIMIT_CORE=0`), `zeroize` / `SecStr` memory wiping on lock, atomic `0600` file writes, auto-lock on inactivity / sleep / screen lock, clipboard auto-clear, and clipboard history exclusion (`x-kde-passwordManagerHint=secret` so `hearth-clipboard` / `cliphist` / Klipper never store passwords).
+- **Security Hardened** — Process dump/ptrace protection (`PR_SET_DUMPABLE=0`, `RLIMIT_CORE=0`), `zeroize` / `SecStr` memory wiping on lock (except explicitly retained quick-unlock session credentials), atomic `0600` file writes, auto-lock on inactivity / sleep / screen lock, clipboard auto-clear, and clipboard history exclusion (`x-kde-passwordManagerHint=secret` so `hearth-clipboard` / `cliphist` / Klipper never store passwords).
 - **Convenient CLI** — Script-friendly terminal workflow (`ls`, `find`, `show`, `get`, `copy`, `totp`, `add`, `rm`, `history`, `gen`, `sync`, `init`, `remotes`, `autotype`, `lock`).
 
 ## CLI Quick Reference
@@ -74,6 +74,32 @@ QMAKE=/path/to/qt6/bin/qmake cargo build --release --workspace
 ```sh
 ./target/debug/latch --sample
 ```
+
+## Linux Quick Unlock (polkit / fprintd)
+
+On the unlock screen, select **Enable quick unlock for this session** and unlock
+with your master password and optional keyfile. After locking, select
+**Fingerprint** (touch an enrolled reader within 30 seconds) or **System
+Authentication** (the desktop polkit agent). The master password remains available
+as a fallback. **Forget Quick Unlock** immediately clears the session credentials.
+Opening another vault, opening the sample, or exiting Latch also clears them.
+
+This is opt-in session convenience: zeroizing master credentials, including
+keyfile bytes, remain in Latch's memory while locked. No credentials are written
+to disk, and the first unlock after restarting Latch always requires the vault's
+password/keyfile. KDBX encryption is unchanged.
+
+Fingerprint verification requires a running `fprintd`, a supported reader, and
+fingerprints enrolled for your Linux account. Latch uses fprintd's
+[verification API](https://fprint.freedesktop.org/fprintd-dev/Device.html), which
+applies its own polkit access policy. System authentication requires polkit, a
+session authentication agent, and the supplied
+`data/polkit/io.github.benwbooth.latch.policy` installed in the system's
+`share/polkit-1/actions` search path. The Nix package includes this file; source
+builds require installing it separately. The action requires fresh `auth_self`
+authentication for an active session, with no retained authorization. Fingerprint
+support in the polkit dialog depends on the system's PAM/agent configuration;
+the dedicated Fingerprint button uses fprintd directly.
 
 ## Browser Extension (`extension/`)
 

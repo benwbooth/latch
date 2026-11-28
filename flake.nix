@@ -68,6 +68,7 @@
               install -Dm644 icons/latch.svg $out/share/icons/hicolor/scalable/apps/latch.svg
               for f in icons/tray/*.svg; do install -Dm644 "$f" $out/share/icons/hicolor/scalable/status/$(basename "$f"); done
               ${pkgs.gtk3}/bin/gtk-update-icon-cache -f -t $out/share/icons/hicolor
+              install -Dm644 data/polkit/io.github.benwbooth.latch.policy $out/share/polkit-1/actions/io.github.benwbooth.latch.policy
               install -Dm644 data/latch.desktop $out/share/applications/latch.desktop
               runHook postInstall
             '';

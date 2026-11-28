@@ -2,6 +2,7 @@
 //! native cloud sync, KeePassXC-Browser NaCl protocol, RemoteDesktop Auto-Type,
 //! global hotkeys, and system tray (zero Qt dependency).
 
+pub mod auth;
 pub mod autotype;
 pub mod browser;
 pub mod cloud_sync;

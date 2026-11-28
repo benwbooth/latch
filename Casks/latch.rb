@@ -5,11 +5,11 @@
 cask "latch" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "0.1.0"
-  sha256 arm:   "707f414bd8676103c3942d32054ee2cea2f3fc2782be35fea706c4a69482635c",
-         intel: "f641ac7bf92861ec2900d39af6d187ebf3675fadac4d965bef7df8af7a114a06"
+  version "0.1.1"
+  sha256 arm:   "1be340c64ccd672830bf17f7edb889f867ae680a5d96ac03546ee6a1d03d83fc",
+         intel: "10e54858f2cdf1b4f0f4107b5bd96365ccf5097ba099b31645fae5a6e831f249"
 
-  url "https://github.com/benwbooth/latch/releases/download/v0.1.0/Latch-#{version}-macos-#{arch}.dmg"
+  url "https://github.com/benwbooth/latch/releases/download/v0.1.1/Latch-#{version}-macos-#{arch}.dmg"
   name "Latch"
   desc "KeePass-compatible password manager with safe two-way cloud sync, browser autofill, and Auto-Type"
   homepage "https://github.com/benwbooth/latch"
@@ -18,6 +18,7 @@ cask "latch" do
 
   app "Latch.app"
   binary "#{appdir}/Latch.app/Contents/MacOS/latch"
+  binary "#{appdir}/Latch.app/Contents/MacOS/latch-cli"
   binary "#{appdir}/Latch.app/Contents/MacOS/latch-proxy"
 
   # Ad-hoc signed (not notarized by Apple): clear quarantine so macOS opens it cleanly.

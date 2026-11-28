@@ -99,7 +99,9 @@ fn main() {
         i += 1;
     }
 
-    if std::env::var_os("LATCH_SCREENSHOT").is_none() && std::env::var_os("LATCH_SAMPLE").is_none()
+    // One Latch per screen: a second launch raises the running one and exits (sample and
+    // screenshot copies too, unless they run on another display such as a headless test
+    // session; see single.rs).
     {
         let req = serde_json::json!({
             "autotype": autotype,

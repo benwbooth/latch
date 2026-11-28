@@ -12,13 +12,18 @@ Window {
     property var win
     property string query: ""
     property int selectedIndex: 0
+    property bool typing: false
+    property bool targetReady: false
+    property string error: ""
+    transientParent: null
 
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     width: Math.round(520 * Theme.pt)
-    height: Math.min(440, 118 + Math.min(6, matches.length) * 48)
+    height: Math.min(520, 118 + Math.min(6, matches.length) * 48 + (error ? errorLabel.implicitHeight + 8 : 0))
     visible: false
     title: "Latch Quick Auto-Type"
+    onActiveChanged: if (active && visible) searchField.forceActiveFocus()
 
     readonly property var matches: {
         const q = query.trim().toLowerCase()
@@ -37,6 +42,17 @@ Window {
             win.toast.show("Unlock your vault to use Quick Auto-Type.")
             return
         }
+        if (typing) return
+        if (visible && active) { searchField.forceActiveFocus(); return }
+        targetReady = false
+        win.api("autotype_capture_target", {}, () => { targetReady = true; showPicker(initialSearch) }, e => {
+            showPicker(initialSearch)
+            error = e
+        })
+    }
+
+    function showPicker(initialSearch) {
+        error = ""
         query = initialSearch || ""
         selectedIndex = 0
         searchField.text = query
@@ -45,15 +61,36 @@ Window {
         visible = true
         raise()
         requestActivate()
-        Qt.callLater(() => searchField.forceActiveFocus())
+        Qt.callLater(() => {
+            win.api("autotype_focus_picker", {}, () => searchField.forceActiveFocus(), e => { if (!error) error = e })
+        })
     }
 
     function runSelected(mode) {
-        if (matches.length === 0) return
+        if (typing || matches.length === 0) return
+        if (!targetReady) {
+            error = "Focus the destination login field, then press the global auto-type shortcut."
+            return
+        }
         const idx = Math.max(0, Math.min(selectedIndex, matches.length - 1))
         const item = matches[idx]
+        typing = true
         visible = false
-        win.performAutoType(item.uuid, mode || "default")
+        win.api("autotype_restore_target", {}, () => {
+            win.performAutoType(item.uuid, mode || "default", () => { typing = false }, showFailure, true)
+        }, showFailure)
+    }
+
+    function showFailure(message) {
+        typing = false
+        visible = true
+        error = message || "Auto-Type failed. Try again."
+        win.api("autotype_focus_picker", {}, () => searchField.forceActiveFocus(), () => {})
+    }
+
+    function cancel() {
+        visible = false
+        win.api("autotype_restore_target", {}, () => {}, () => {})
     }
 
     GlassPanel {
@@ -72,7 +109,7 @@ Window {
                 iconName: "edit-find"
                 placeholderText: "Type to pick an entry… (Enter: Auto-Type, Ctrl+P: Password only, Esc: Close)"
                 onTextChanged: { qat.query = text; qat.selectedIndex = 0 }
-                Keys.onEscapePressed: qat.visible = false
+                Keys.onEscapePressed: qat.cancel()
                 Keys.onDownPressed: if (qat.selectedIndex + 1 < qat.matches.length) qat.selectedIndex++
                 Keys.onUpPressed: if (qat.selectedIndex > 0) qat.selectedIndex--
                 Keys.onReturnPressed: qat.runSelected("default")
@@ -87,9 +124,19 @@ Window {
                 }
             }
 
+            GLabel {
+                id: errorLabel
+                width: parent.width
+                visible: qat.error !== ""
+                text: qat.error
+                color: Theme.danger
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+            }
+
             ListView {
                 width: parent.width
-                height: parent.height - 62
+                height: Math.max(44, parent.height - 62 - (qat.error ? errorLabel.implicitHeight + 8 : 0))
                 clip: true
                 spacing: 3
                 model: qat.matches

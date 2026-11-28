@@ -43,7 +43,7 @@ void GlobalMenuBar::attach() {
             if (!on || !w || w != m_window || !w->handle()) return;
             disconnect(*c);
             delete c;
-            attach();
+            QMetaObject::invokeMethod(this, &GlobalMenuBar::attach, Qt::QueuedConnection);
         });
         return;
     }

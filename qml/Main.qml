@@ -135,6 +135,7 @@ ApplicationWindow {
         try { Theme.hearth = JSON.parse(latch.env("LATCH_HEARTH") || "{}") || {} } catch (e) {}
         latch.setIconTheme(Theme.dark)
         latch.start()
+        if (visible) Qt.callLater(globalMenu.attach)
         const shot = latch.env("LATCH_SCREENSHOT")
         if (shot) shotTimer.start()
     }
@@ -185,9 +186,13 @@ ApplicationWindow {
         api("cloud_sync_now", {}, () => {}, e => toast.show("Sync error: " + e))
     }
 
-    function performAutoType(uuid, mode) {
-        api("autotype_entry", { uuid: uuid, mode: mode || "default", delay_ms: 350 }, () => {}, e => {
-            toast.show("Auto-Type failed: " + e)
+    function performAutoType(uuid, mode, done, failed, requireTarget) {
+        api("autotype_entry", { uuid: uuid, mode: mode || "default", delay_ms: 350, require_target: requireTarget === true }, () => {
+            if (done) done()
+        }, e => {
+            console.warn("Auto-Type failed:", e)
+            if (failed) failed(e)
+            else toast.show("Auto-Type failed: " + e, [], true)
         })
     }
 
@@ -292,7 +297,7 @@ ApplicationWindow {
         onTriggered: id => win.menuAction(id)
     }
 
-    onVisibleChanged: if (visible) globalMenu.attach()
+    onVisibleChanged: if (visible) Qt.callLater(globalMenu.attach)
 
     // Keyboard shortcuts
     Shortcut { sequence: "Ctrl+N"; onActivated: win.startNewEntry() }
@@ -424,14 +429,14 @@ ApplicationWindow {
                 Sidebar {
                     id: sidebar
                     visible: win.sidebarShown
-                    width: win.sidebarShown ? Math.round(215 * Theme.pt) : 0
+                    width: win.sidebarShown ? Math.min(Math.round(210 * Theme.pt), Math.round(parent.width * 0.23)) : 0
                     height: parent.height
                     win: win
                 }
 
                 EntryList {
                     id: entryList
-                    width: Math.round(285 * Theme.pt)
+                    width: Math.min(Math.round(275 * Theme.pt), Math.round(parent.width * 0.29))
                     height: parent.height
                     win: win
                 }
@@ -455,6 +460,8 @@ ApplicationWindow {
         model: win.menuModel
         dark: Theme.dark
         accent: Theme.accent
+        iconUrl: (n, px) => Theme.iconUrl(n)
+        popupType: Popup.Item
         onTriggered: id => win.menuAction(id)
     }
 

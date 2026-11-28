@@ -8,32 +8,60 @@
 <body>
   <header class="header">
     <div class="brand">
-      <img src="icons/latch.svg" width="22" height="22" alt="">
+      <img src="icons/latch-48.png" width="22" height="22" alt="">
       <span class="title">Latch</span>
     </div>
     <div class="header-actions">
-      <button id="btn-gen" class="icon-btn" title="Generate Password">⚡</button>
+      <button id="btn-reload" class="icon-btn" title="Reload & Redetect Fields">↻</button>
+      <button id="btn-gen" class="icon-btn" title="Password Generator (Alt+Shift+G)">⚡</button>
       <button id="btn-lock" class="icon-btn" title="Lock Vault">🔒</button>
+      <button id="btn-options" class="icon-btn" title="Extension Settings">⚙</button>
     </div>
   </header>
 
   <section id="status-bar" class="status-bar">Connecting to Latch…</section>
 
   <main id="content">
+    <div id="reconnect-box" class="card hidden">
+      <p class="muted" id="reconnect-msg">Could not connect to Latch desktop app.</p>
+      <button id="btn-reconnect" class="primary-btn">Reconnect</button>
+    </div>
+
     <div id="pair-box" class="card hidden">
       <p class="muted">Connect this browser to your unlocked Latch vault.</p>
       <button id="btn-pair" class="primary-btn">Pair with Latch</button>
     </div>
 
+    <div id="ignored-box" class="card hidden">
+      <p class="muted" id="ignored-msg">Autofill is paused for this site.</p>
+      <button id="btn-unignore" class="secondary-btn">Resume for This Site</button>
+    </div>
+
+    <input id="filter-input" class="search-input hidden" type="search" placeholder="Filter logins…">
+
     <div id="entries" class="entries"></div>
 
     <div id="gen-box" class="card hidden">
+      <div class="gen-hdr">
+        <span class="small-label">Generated Password</span>
+        <button id="btn-regen" class="pill-btn">New</button>
+      </div>
       <div class="row">
         <code id="gen-output" class="mono"></code>
+      </div>
+      <div class="row" style="margin-top:8px;justify-content:flex-end;">
         <button id="btn-copy-gen" class="pill-btn">Copy</button>
+        <button id="btn-fill-gen" class="pill-btn accent">Fill</button>
       </div>
     </div>
   </main>
+
+  <footer id="footer-tools" class="footer-tools">
+    <button id="btn-pick" class="tool-btn" title="Choose custom username/password/2FA fields for this site">Pick Fields</button>
+    <button id="btn-save" class="tool-btn" title="Save filled credentials on this page to Latch">Save Login</button>
+    <button id="btn-autotype" class="tool-btn" title="Open Latch Global Auto-Type picker">Auto-Type</button>
+    <button id="btn-ignore" class="tool-btn" title="Disable autofill on this site">Ignore Site</button>
+  </footer>
 
   <script src="popup.js"></script>
 </body>

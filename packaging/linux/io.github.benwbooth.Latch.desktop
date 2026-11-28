@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Latch
+GenericName=Password Manager
+Comment=KeePass-compatible password manager with safe two-way cloud sync
+Exec=latch %f
+Icon=io.github.benwbooth.Latch
+Terminal=false
+Categories=Utility;Security;
+MimeType=application/x-keepass2;
+Keywords=password;keepass;kdbx;vault;2fa;totp;autotype;
+StartupNotify=true
+StartupWMClass=latch

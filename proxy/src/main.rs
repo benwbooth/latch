@@ -5,6 +5,8 @@
 //! UTF-8 JSON payload on stdin/stdout) and relays JSON frames over Latch's
 //! per-user local socket (`$XDG_RUNTIME_DIR/io.github.benwbooth.Latch.BrowserServer`).
 
+#[cfg(not(unix))]
+use anyhow::bail;
 use anyhow::Result;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -43,6 +45,12 @@ fn socket_candidates() -> Vec<PathBuf> {
     if let Ok(d) = std::env::var("XDG_RUNTIME_DIR") {
         if !d.is_empty() {
             out.push(PathBuf::from(&d).join("io.github.benwbooth.Latch.BrowserServer"));
+            out.push(
+                PathBuf::from(&d)
+                    .join("app")
+                    .join("org.keepassxc.KeePassXC")
+                    .join("org.keepassxc.KeePassXC.BrowserServer"),
+            );
             out.push(PathBuf::from(&d).join("org.keepassxc.KeePassXC.BrowserServer"));
         }
     }
@@ -112,7 +120,7 @@ fn run() -> Result<()> {
             break;
         }
     }
-    let _ = sock_write.shutdown(std::net::Shutdown::Both);
+    let _ = sock_write.shutdown(std::net::Shutdown::Write);
     let _ = reader.join();
     Ok(())
 }

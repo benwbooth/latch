@@ -1,143 +1,136 @@
+# Latch
+
+**A fast, cross-platform, KeePass-compatible (`.kdbx`) password manager built in Rust and Qt Quick.**
+
+Safe two-way cloud sync, a full-featured MIT browser extension, Wayland Auto-Type, Polkit/fingerprint Quick Unlock, custom password styles, full entry version history, and a scriptable CLI—wrapped in a clean macOS 26 / Grove-inspired native UI.
+
 <p align="center">
-  <img src="icons/latch.svg" width="88" alt="Latch">
+  <img src="docs/screenshots/vault-dark.png" alt="Latch Vault" width="88%">
 </p>
 
-<h1 align="center">Latch</h1>
-
+<details>
+<summary>Unlock screen screenshot</summary>
 <p align="center">
-  <b>A cross-platform KeePass-compatible password manager with native two-way cloud sync.</b><br>
-  Built with Rust + Qt 6 Quick (<code>cxx-qt</code>), matched to the Grove / Hearth macOS 26 liquid-glass theme.
+  <img src="docs/screenshots/unlock-dark.png" alt="Latch Unlock" width="76%">
 </p>
+</details>
 
-![Latch vault workspace in dark mode](docs/screenshots/vault-dark.png)
+---
 
-## Highlights
+## Features
 
-- **100% KeePass Compatible (`.kdbx` 3.1 & 4.x)** — Creates Argon2id (64 MiB) + ChaCha20 KDBX 4 vaults, reads/writes standard KeePass & KeePassXC databases, master password + keyfile support, Recycle Bin, custom fields, tags, and RFC 6238 / Steam Guard TOTP (`otpauth://` & legacy `TOTP Seed`).
-- **Safe Two-Way Cloud Sync via Hearth Hub & `rclone`** — Integrates directly with Hearth's **Settings › Accounts › Cloud Drives** (`io.github.benwbooth.Accounts` + `rclone.conf`) on Linux and any `rclone` remote cross-platform (Google Drive, OneDrive, Dropbox, iCloud, Proton Drive, S3/R2/B2, SFTP, WebDAV, Nextcloud…).
-  - Entry-level UUID + `LastModificationTime` + `LocationChanged` + `DeletedObjects` KDBX merging — never blindly overwrites.
-  - Compare-and-Swap (CAS) concurrency check with automatic re-merge retry if another device pushes mid-sync.
-  - Staged atomic remote uploads (temp sibling + `rclone moveto`) so interrupted transfers never corrupt your cloud `.kdbx`.
-  - Automatic rotating `0600` pre-merge local & remote backups in `~/.local/share/latch/backups/`.
-- **Old Version History** — Every entry edit and cloud sync merge automatically snapshots previous versions into KDBX `<History>`, with inline reveal, copy old password, and one-click restore in both the GUI and CLI (`latch history`).
-- **Multi-Style Custom Password Generator** — OS CSPRNG generator with quick presets and 5 styles: Random Characters (with custom symbols & exclude-character lists), Diceware Passphrases (custom separator, casing, numbers/symbols), Readable Apple-style Pronounceable groups, PIN / 256-bit Hex keys, and KeePass-style Custom Pattern templates (`W-W-dddd-s`).
-- **Browser Extension & KeePassXC-Browser Protocol** — Implements the full NaCl (`X25519 + XSalsa20-Poly1305`) encrypted native messaging protocol (`latch-proxy` + per-user `0600` IPC socket with `SO_PEERCRED` UID verification). Includes our forked & branded **Latch Browser** extension (`extension/`) plus optional drop-in compatibility with **KeePassXC-Browser**.
-- **Global Hotkeys & Auto-Type Anywhere** — Spotlight-style Quick Auto-Type picker that types `{USERNAME}{TAB}{PASSWORD}{ENTER}` (plus `{TOTP}`, `{CLEARFIELD}`, `{DELAY}`, `{S:Field}`) into any app via **`xdg-desktop-portal` `RemoteDesktop`** (with saved restore token) and **`GlobalShortcuts`** on Linux Wayland, and native OS input APIs on macOS and Windows.
-- **Global Menu Bar & Minimize/Close to Tray** — Exports macOS-style menus (`Latch`, `Vault`, `Entry`, `View`, `Tools`) through `GlobalMenuBar` for Hearth's top menu bar, plus a native StatusNotifierItem tray icon (`ksni`) with independent close-to-tray and minimize-to-tray behavior.
-- **Security Hardened** — Process dump/ptrace protection (`PR_SET_DUMPABLE=0`, `RLIMIT_CORE=0`), `zeroize` / `SecStr` memory wiping on lock (except explicitly retained quick-unlock session credentials), atomic `0600` file writes, auto-lock on inactivity / sleep / screen lock, clipboard auto-clear, and clipboard history exclusion (`x-kde-passwordManagerHint=secret` so `hearth-clipboard` / `cliphist` / Klipper never store passwords).
-- **Convenient CLI** — Script-friendly terminal workflow (`ls`, `find`, `show`, `get`, `copy`, `totp`, `add`, `rm`, `history`, `gen`, `sync`, `init`, `remotes`, `autotype`, `lock`).
+- **100% KeePass `.kdbx` Compatible** — Reads and writes KDBX 3.1 / 4.x vaults with Argon2id (64 MiB) + ChaCha20, optional key files, Recycle Bin, custom fields, tags, and full `<History>` snapshots.
+- **Safe Two-Way Cloud Sync** — Entry-level UUID + timestamp + deletion-tombstone merge (no clobbered edits across devices), CAS version checks, staged atomic uploads, and automatic pre-sync local backups. Works natively with **Google Drive** (via Hearth Internet Accounts) and any **`rclone`** remote (OneDrive, Dropbox, S3, WebDAV, Nextcloud, Google Drive, etc.).
+- **Latch Browser Extension (MIT)** — Bundled Chromium & Firefox extension with NaCl (`X25519 + XSalsa20-Poly1305`) native messaging, inline autofill icons, Shadow DOM / iframe / multi-step login detection, split-box 2FA/TOTP fill, inline password generator, interactive custom field picker, Save/Update prompts across redirects, HTTP Basic Auth, context menus, and keyboard shortcuts. Also drop-in compatible with upstream **KeePassXC-Browser**.
+- **Global Hotkeys & Auto-Type** — Spotlight-style Quick Auto-Type picker (`Super+P` / `latch --autotype`) using Linux `xdg-desktop-portal` `RemoteDesktop` + `GlobalShortcuts` on Wayland (zero root/uinput) and native input injection on macOS & Windows. Supports KeePassXC sequences (`{USERNAME}`, `{PASSWORD}`, `{TOTP}`, `{S:<Field>}`, `{TAB}`, `{ENTER}`, `{DELAY <ms>}`, `{CLEARFIELD}`).
+- **Quick Unlock (Linux Polkit & `fprintd`)** — Unlock a locked session with your fingerprint reader (`net.reactivated.Fprint`) or system authentication (`org.freedesktop.PolicyKit1`) while keeping master credentials zeroized on lock/exit.
+- **Custom Password Styles & Live 2FA** — Random (with custom symbols & exclusions), Diceware Passphrases, Apple-style Pronounceable, PIN, Hex, and Custom Pattern templates, plus RFC 6238 TOTP codes with countdown bars.
+- **Version History & Audit Safety** — Inspect every historical field and restore any prior version in one click, hardened process memory (`PR_SET_DUMPABLE=0`, `RLIMIT_CORE=0`), `0600` vault/backup permissions, and secret clipboard exclusion (`x-kde-passwordManagerHint`) with auto-clear.
+- **Native Desktop Polish** — System tray icon (minimize & close to tray), Global Menu Bar (`com.canonical.AppMenu.Registrar`), native context menus everywhere, and live dark/light/accent theme sync.
+- **Convenient CLI** — Scriptable `latch` commands (`ls`, `find`, `show`, `get`, `copy`, `totp`, `add`, `rm`, `history`, `gen`, `sync`, `init`, `remotes`, `autotype`, `lock`).
 
-## CLI Quick Reference
+---
 
-```sh
-latch init ~/Documents/Passwords.kdbx --name "Personal"
-latch add GitHub --user benwbooth --url https://github.com --generate
-latch ls
-latch find github
-latch show GitHub --reveal
-latch get GitHub                           # pipe-friendly password output
-latch get GitHub --field totp              # live 2FA code
-latch copy GitHub                          # copies to clipboard
-latch history GitHub                       # inspect old versions
-latch sync                                 # two-way merge & sync with cloud
-latch remotes                              # list Hearth Hub / rclone remotes
+## Installation
 
-# Custom password generator styles (no vault needed)
-latch gen --style random --length 24 --custom-symbols '!@#$' --no-lookalikes
-latch gen --style passphrase --words 6 --sep -
-latch gen --style pronounceable
-latch gen --style pin --length 6
-latch gen --style hex --length 64
-latch gen --style pattern --pattern 'W-W-dddd-s'
+Grab the latest installers and packages from **[GitHub Releases](https://github.com/benwbooth/latch/releases/latest)**:
+
+### Windows (x64)
+- **Installer:** Download and run `Latch-<version>-windows-x64-setup.exe` (per-user by default, includes optional `.kdbx` file association).
+- **Portable:** Download and extract `Latch-<version>-windows-x64-portable.zip`, then run `latch.exe`.
+
+### macOS (Apple Silicon & Intel)
+- **Homebrew Cask:**
+  ```bash
+  brew tap benwbooth/latch https://github.com/benwbooth/latch
+  brew install --cask latch
+  ```
+- **Disk Image:** Download `Latch-<version>-macos-arm64.dmg` (Apple Silicon) or `Latch-<version>-macos-x86_64.dmg` (Intel) and drag **Latch.app** to `/Applications`.
+
+### Linux
+- **Nix Flake:**
+  ```bash
+  # Run directly
+  nix run github:benwbooth/latch
+
+  # Or install into your profile
+  nix profile install github:benwbooth/latch
+  ```
+  Or add `latch.url = "github:benwbooth/latch";` to your NixOS / Home Manager flake inputs (`inputs.latch.packages.${system}.default`).
+- **Flatpak:**
+  ```bash
+  flatpak install --user Latch-<version>-x86_64.flatpak
+  flatpak run io.github.benwbooth.Latch
+  ```
+- **AppImage:**
+  ```bash
+  chmod +x Latch-<version>-x86_64.AppImage
+  ./Latch-<version>-x86_64.AppImage
+  ```
+
+---
+
+## Browser Extension Setup
+
+Latch ships its own MIT-licensed **Latch Browser** extension (`extension/`) and also speaks the KeePassXC-Browser NaCl protocol natively.
+
+1. Open **Tools → Browser Integration…** (or click the globe icon in Latch's toolbar).
+2. Click **Install** next to your browser (Brave, Chrome, Chromium, Vivaldi, Edge, Firefox, or LibreWolf).
+   - Latch installs the native messaging host manifest (`io.github.benwbooth.latch.json`), copies the extension path to your clipboard, and opens a local setup guide tab in your browser.
+3. Load the extension (or extract `Latch-Browser-<version>-chromium.zip` / `firefox.zip` from Releases):
+   - **Brave / Chrome / Chromium / Vivaldi / Edge:** Open `brave://extensions` (or `chrome://extensions`), toggle **Developer mode**, click **Load unpacked**, and paste the copied folder path.
+   - **Firefox / LibreWolf:** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and select `manifest.json`.
+4. Click the **Latch** icon in your browser toolbar → **Pair with Latch** → approve the request in Latch.
+
+> **Using KeePassXC-Browser instead?** Toggle **KPXC** on for your browser (and keep **KeePassXC Compat Socket** enabled in Settings); Latch exposes the KeePassXC 2.7.2+/2.8 socket at `$XDG_RUNTIME_DIR/app/org.keepassxc.KeePassXC/org.keepassxc.KeePassXC.BrowserServer` automatically when KeePassXC isn't running.
+
+---
+
+## Auto-Type & Global Hotkeys
+
+1. On Linux/Wayland, open **Tools → Global Hotkeys & Auto-Type…** and click **Authorize…** once to grant `xdg-desktop-portal` `RemoteDesktop` keyboard permission (saved in `~/.cache/latch/portal_restore_token`).
+2. Focus any login field and press your global hotkey (default **`Super+P`** for Quick Auto-Type, **`Super+K`** to lock) — or bind any compositor shortcut to `latch --autotype`.
+3. Type to filter your vault and press:
+   - **`Enter`** — Type `{USERNAME}{TAB}{PASSWORD}{ENTER}`
+   - **`Ctrl+U`** — Username only
+   - **`Ctrl+P`** — Password only
+   - **`Ctrl+T`** — 2FA / TOTP code
+   - **`Esc`** — Cancel and restore focus
+
+---
+
+## CLI Usage
+
+```bash
+latch init ~/Passwords.kdbx               # Create a new encrypted KDBX 4 vault
+latch ls                                  # List entries in the vault
+latch find github                         # Search entries
+latch show "GitHub"                       # Display entry metadata & notes
+latch get "GitHub" --field password       # Print password (scriptable)
+latch copy "GitHub"                       # Copy password with auto-clear
+latch totp "GitHub"                       # Print live 2FA code + remaining seconds
+latch gen --style passphrase --words 6    # Generate custom passwords/passphrases
+latch history "GitHub"                    # Inspect saved version history
+latch remotes                             # List detected Hearth / rclone remotes
+latch sync                                # Safe two-way cloud sync
+latch --autotype                          # Open Spotlight Quick Auto-Type picker
+latch --lock                              # Immediately lock the running vault
 ```
 
-## Build & Run
+---
 
-### With Nix (Linux)
+## Building from Source
 
-```sh
-nix develop -c cargo build --workspace     # dev build (target/debug/latch & latch-proxy)
+```bash
+# With Nix (recommended — pulls exact Qt 6 + Rust toolchain)
 nix develop -c cargo test --workspace
-nix build                                  # release package in ./result/bin/
+nix develop -c cargo build --release -p latch -p latch-proxy
+python3 extension/build.py
+
+# Or with system Qt 6 (set QMAKE if not qmake6 on PATH)
+QMAKE=/path/to/qmake6 cargo build --release -p latch -p latch-proxy
 ```
-
-### Without Nix (Linux / macOS / Windows)
-
-Install Rust, Qt 6 (`qtbase`, `qtdeclarative`, `qtsvg`, `qtimageformats`), and `rclone`:
-
-```sh
-QMAKE=/path/to/qt6/bin/qmake cargo build --release --workspace
-```
-
-### Preview with Sample Data
-
-```sh
-./target/debug/latch --sample
-```
-
-## Linux Quick Unlock (polkit / fprintd)
-
-Enable **Quick unlock** in **Settings**. Once a vault has been unlocked with its
-master password and optional keyfile, locking it shows a single **Unlock** button.
-That button opens the desktop's system authentication dialog, including fingerprint
-when configured for polkit. **Enter Password** is the smaller fallback button.
-Disabling quick unlock in Settings immediately clears the cached credentials.
-Enabling it while a vault is open makes quick unlock available on the next lock.
-
-This is opt-in session convenience: zeroizing master credentials, including
-keyfile bytes, remain in Latch's memory while locked. No credentials are written
-to disk. After restarting Latch, the first unlock requires the vault password/keyfile.
-Opening a different vault replaces the cached credentials. KDBX encryption is unchanged.
-
-System authentication requires polkit, a session authentication agent, and the
-supplied action policy. The Nix package includes it in `share/polkit-1/actions`.
-For a source build, install it into the system action directory:
-
-```sh
-sudo install -Dm644 data/polkit/io.github.benwbooth.latch.policy /etc/polkit-1/actions/io.github.benwbooth.latch.policy
-```
-
-If the action directory was created while polkit was running, reload polkit
-(`sudo systemctl reload polkit.service` on systemd) so it sees the new action.
-
-On NixOS, register it declaratively in your system configuration (or install the
-Latch package through `environment.systemPackages`):
-
-```nix
-environment.etc."polkit-1/actions/io.github.benwbooth.latch.policy".source =
-  /home/ben/src/latch/data/polkit/io.github.benwbooth.latch.policy;
-```
-
-The action requires `auth_self` for the active user without retained authorization.
-Fingerprint support is handled by the system's polkit PAM configuration and agent.
-An “action is not registered” error means the policy has not been installed;
-password unlock remains available.
-
-## Browser Extension (`extension/`)
-
-1. Open **Latch → Tools → Browser Integration…** and enable your browser(s) to install the Native Messaging manifest (`io.github.benwbooth.latch.json`, and optionally `org.keepassxc.keepassxc_browser.json`).
-2. Load `extension/` as an unpacked extension in Chrome/Brave/Edge (`chrome://extensions` → Developer mode → Load unpacked) or Firefox (`about:debugging` → Load Temporary Add-on → `extension/manifest.json`).
-3. Click the Latch toolbar icon → **Pair with Latch** and approve in the Latch window.
-
-## Auto-Type Shortcuts
-
-The default global shortcuts are **Super+P** for Quick Auto-Type and **Super+K**
-for locking. Both can be changed in **Tools → Global Hotkeys & Auto-Type**;
-saving rebinds them immediately. Inside the Latch window, **Ctrl+Shift+A** opens
-the picker and **Ctrl+L** locks the vault.
-
-For Wayland typing, click **Authorize…** in that sheet and approve keyboard
-access. Latch registers its desktop identity before hardening its process,
-then keeps using that registered portal connection. Permission requests time out
-after one minute and can be retried.
-
-## Compositor Keybinds (arbor / Hyprland)
-
-In addition to `xdg-desktop-portal` `GlobalShortcuts`, you can bind keys directly to Latch's single-instance CLI triggers:
-
-- Quick Auto-Type picker: `latch --autotype`
-- Lock Vault immediately: `latch --lock`
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE)

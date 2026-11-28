@@ -52,18 +52,33 @@ fn main() {
         })
         .collect();
 
-    let qpa_headers: Vec<std::path::PathBuf> = match (query("QT_INSTALL_HEADERS"), query("QT_VERSION"))
-    {
-        (Some(h), Some(v)) => {
-            let h = std::path::PathBuf::from(h);
-            let gui = h.join("QtGui").join(&v);
-            let core = h.join("QtCore").join(&v);
-            vec![gui.join("QtGui"), gui, core.join("QtCore"), core]
-        }
-        _ => Vec::new(),
-    };
+    let qpa_headers: Vec<std::path::PathBuf> = query("QT_VERSION")
+        .and_then(|v| {
+            let mut roots = Vec::new();
+            if let Some(h) = query("QT_INSTALL_HEADERS") {
+                let h = std::path::PathBuf::from(h);
+                roots.push((h.join("QtGui"), h.join("QtCore")));
+            }
+            if let Some(libs) = query("QT_INSTALL_LIBS") {
+                let libs = std::path::PathBuf::from(libs);
+                roots.push((
+                    libs.join("QtGui.framework/Headers"),
+                    libs.join("QtCore.framework/Headers"),
+                ));
+            }
+            for (gui, core) in roots {
+                let gui = gui.join(&v);
+                let core = core.join(&v);
+                if gui.join("QtGui/qpa/qplatformmenu.h").is_file() {
+                    return Some(vec![gui.join("QtGui"), gui, core.join("QtCore"), core]);
+                }
+            }
+            None
+        })
+        .unwrap_or_default();
 
     let builder = CxxQtBuilder::new_qml_module(QmlModule::new("Latch").qml_files(qml_files))
+        .qrc("data/icons.qrc")
         .crate_include_root(None)
         .include_dir("include")
         .qt_module("Quick")

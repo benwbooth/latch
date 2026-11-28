@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.benwbooth.Latch</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Latch</name>
+  <summary>KeePass-compatible password manager with safe two-way cloud sync</summary>
+  <developer id="io.github.benwbooth">
+    <name>Ben Booth</name>
+  </developer>
+  <description>
+    <p>
+      Latch is a cross-platform, KeePass (.kdbx) compatible password manager built
+      in Rust and Qt Quick. It supports safe entry-level two-way cloud sync
+      (Google Drive and rclone remotes), custom password styles, version history,
+      browser autofill (Latch Browser &amp; KeePassXC-Browser NaCl protocol),
+      Wayland RemoteDesktop Auto-Type, Polkit/fprintd Quick Unlock, and a full CLI.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.benwbooth.Latch.desktop</launchable>
+  <url type="homepage">https://github.com/benwbooth/latch</url>
+  <url type="bugtracker">https://github.com/benwbooth/latch/issues</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>latch</binary>
+    <binary>latch-proxy</binary>
+  </provides>
+</component>

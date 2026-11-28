@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/latch">
+    <file alias="icon.svg">../icons/latch.svg</file>
+  </qresource>
+</RCC>

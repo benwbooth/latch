@@ -1,0 +1,34 @@
+# Homebrew cask template for Latch.
+# The Release workflow fills in the version and SHA-256 checksums and updates
+# both `Casks/latch.rb` in this repository (usable directly as a tap) and
+# `benwbooth/homebrew-tap` when configured.
+cask "latch" do
+  arch arm: "arm64", intel: "x86_64"
+
+  version "@VERSION@"
+  sha256 arm:   "@SHA_ARM@",
+         intel: "@SHA_INTEL@"
+
+  url "https://github.com/@REPO@/releases/download/@TAG@/Latch-#{version}-macos-#{arch}.dmg"
+  name "Latch"
+  desc "KeePass-compatible password manager with safe two-way cloud sync, browser autofill, and Auto-Type"
+  homepage "https://github.com/@REPO@"
+
+  depends_on macos: ">= :ventura"
+
+  app "Latch.app"
+  binary "#{appdir}/Latch.app/Contents/MacOS/latch"
+  binary "#{appdir}/Latch.app/Contents/MacOS/latch-proxy"
+
+  # Ad-hoc signed (not notarized by Apple): clear quarantine so macOS opens it cleanly.
+  postflight do
+    system_command "/usr/bin/xattr",
+                   args: ["-dr", "com.apple.quarantine", "#{appdir}/Latch.app"]
+  end
+
+  zap trash: [
+    "~/Library/Application Support/latch",
+    "~/Library/Caches/latch",
+    "~/Library/Preferences/io.github.benwbooth.Latch.plist",
+  ]
+end

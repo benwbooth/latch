@@ -89,6 +89,16 @@ Rectangle {
                         }
                     }
 
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: point => {
+                            win.editingEntry = false
+                            win.selectedUuid = modelData.uuid
+                            entryMenu.entry = modelData
+                            entryMenu.popup(row, point.position.x, point.position.y)
+                        }
+                    }
+
                     Row {
                         anchors.fill: parent
                         anchors.leftMargin: 10
@@ -186,6 +196,118 @@ Rectangle {
     function focusSearch() {
         searchBox.forceActiveFocus()
         searchBox.selectAll()
+    }
+
+    MacMenu {
+        id: entryMenu
+        property var entry: null
+        dark: Theme.dark
+        accent: Theme.accent
+        iconUrl: (n, px) => Theme.iconUrl(n)
+        popupType: Popup.Item
+
+        MacMenuItem {
+            text: "Copy Username"
+            icon.name: "edit-copy"
+            shortcutText: "Ctrl+B"
+            enabled: !!entryMenu.entry && (entryMenu.entry.username || "") !== ""
+            onTriggered: {
+                win.lt.copySecret(entryMenu.entry.username, false)
+                win.toast.show("Username copied.")
+            }
+        }
+        MacMenuItem {
+            text: "Copy Password"
+            icon.name: "edit-copy"
+            shortcutText: "Ctrl+C"
+            enabled: !!entryMenu.entry && (entryMenu.entry.password || "") !== ""
+            onTriggered: {
+                win.lt.copySecret(entryMenu.entry.password, true)
+                win.toast.show("Password copied (clears in " + (win.settings.clipboard_clear_secs || 20) + "s).")
+            }
+        }
+        MacMenuItem {
+            visible: !!entryMenu.entry && entryMenu.entry.has_totp === true
+            height: visible ? implicitHeight : 0
+            text: "Copy 2FA Code"
+            icon.name: "clock"
+            shortcutText: "Ctrl+T"
+            onTriggered: {
+                win.api("get_totp", { uuid: entryMenu.entry.uuid }, res => {
+                    if (res && res.code) {
+                        win.lt.copySecret(res.code, true)
+                        win.toast.show("2FA code copied.")
+                    }
+                })
+            }
+        }
+        MacMenuItem {
+            visible: !!entryMenu.entry && (entryMenu.entry.url || "") !== ""
+            height: visible ? implicitHeight : 0
+            text: "Copy Website URL"
+            icon.name: "edit-copy"
+            onTriggered: {
+                win.lt.copySecret(entryMenu.entry.url, false)
+                win.toast.show("URL copied.")
+            }
+        }
+        MacMenuItem {
+            visible: !!entryMenu.entry && (entryMenu.entry.notes || "") !== ""
+            height: visible ? implicitHeight : 0
+            text: "Copy Notes"
+            icon.name: "edit-copy"
+            onTriggered: {
+                win.lt.copySecret(entryMenu.entry.notes, true)
+                win.toast.show("Notes copied.")
+            }
+        }
+        MacMenuItem {
+            visible: !!entryMenu.entry && (entryMenu.entry.url || "") !== ""
+            height: visible ? implicitHeight : 0
+            text: "Open Website"
+            icon.name: "internet-web-browser|globe"
+            onTriggered: win.lt.openUrl(entryMenu.entry.url)
+        }
+        MacMenuSeparator {}
+        MacMenuItem {
+            text: "Auto-Type"
+            icon.name: "input-keyboard"
+            enabled: !!entryMenu.entry
+            onTriggered: win.performAutoType(entryMenu.entry.uuid, "default")
+        }
+        MacMenuItem {
+            text: "Edit Entry"
+            icon.name: "document-edit"
+            shortcutText: "Ctrl+E"
+            enabled: !!entryMenu.entry
+            onTriggered: win.menuAction("edit_entry")
+        }
+        MacMenuSeparator {}
+        MacMenuItem {
+            visible: !!entryMenu.entry && entryMenu.entry.in_recycle_bin === true
+            height: visible ? implicitHeight : 0
+            text: "Restore from Trash"
+            icon.name: "edit-undo"
+            onTriggered: win.api("restore_entry", { uuid: entryMenu.entry.uuid }, () => win.toast.show("Restored from Recycle Bin."))
+        }
+        MacMenuItem {
+            text: (entryMenu.entry && entryMenu.entry.in_recycle_bin) ? "Delete Permanently…" : "Move to Recycle Bin…"
+            icon.name: "edit-delete|user-trash"
+            enabled: !!entryMenu.entry
+            onTriggered: {
+                const e = entryMenu.entry
+                const perm = e.in_recycle_bin === true
+                win.confirmSheet(
+                    perm ? "Delete permanently?" : "Move to Recycle Bin?",
+                    perm ? "This entry will be permanently erased from the vault." : "You can restore it from the Recycle Bin later.",
+                    perm ? "Delete Forever" : "Move to Trash",
+                    () => win.api("delete_entry", { uuid: e.uuid, permanent: perm }, () => {
+                        win.selectedUuid = ""
+                        win.toast.show(perm ? "Deleted permanently." : "Moved to Recycle Bin.")
+                    })
+                )
+            }
+        }
     }
 
     // Right hairline separator

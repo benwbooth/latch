@@ -93,14 +93,18 @@ pub fn browser_socket_path() -> PathBuf {
     }
 }
 
-/// Optional drop-in KeePassXC-Browser compatible socket path so the upstream
-/// KeePassXC-Browser extension can also connect directly when enabled.
+/// Optional drop-in KeePassXC-Browser compatible socket path (KeePassXC 2.7.2+
+/// / 2.8.x Flatpak-compatible layout) so the upstream KeePassXC-Browser
+/// extension and `keepassxc-proxy` can connect directly when enabled.
 pub fn keepassxc_compat_socket_path() -> PathBuf {
     #[cfg(unix)]
     {
         if let Ok(d) = std::env::var("XDG_RUNTIME_DIR") {
             if !d.is_empty() {
-                return PathBuf::from(d).join("org.keepassxc.KeePassXC.BrowserServer");
+                return PathBuf::from(d)
+                    .join("app")
+                    .join("org.keepassxc.KeePassXC")
+                    .join("org.keepassxc.KeePassXC.BrowserServer");
             }
         }
         std::env::temp_dir().join("org.keepassxc.KeePassXC.BrowserServer")
@@ -110,4 +114,16 @@ pub fn keepassxc_compat_socket_path() -> PathBuf {
         let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
         PathBuf::from(format!(r"\\.\pipe\org.keepassxc.KeePassXC.BrowserServer_{user}"))
     }
+}
+
+/// Legacy KeePassXC socket path (`$XDG_RUNTIME_DIR/org.keepassxc.KeePassXC.BrowserServer`),
+/// symlinked to `keepassxc_compat_socket_path()` just like upstream KeePassXC 2.7.2+.
+#[cfg(unix)]
+pub fn keepassxc_legacy_compat_socket_path() -> PathBuf {
+    if let Ok(d) = std::env::var("XDG_RUNTIME_DIR") {
+        if !d.is_empty() {
+            return PathBuf::from(d).join("org.keepassxc.KeePassXC.BrowserServer");
+        }
+    }
+    std::env::temp_dir().join("org.keepassxc.KeePassXC.BrowserServer")
 }

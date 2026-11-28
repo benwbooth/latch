@@ -42,6 +42,7 @@ struct QuickUnlock {
 
 pub struct SharedCore {
     quick_unlock: Mutex<QuickUnlock>,
+    autotype_target: Mutex<Option<u64>>,
     pub vault: Mutex<Option<Vault>>,
     pub settings: Mutex<AppSettings>,
     pub sync_status: Mutex<String>,
@@ -60,6 +61,7 @@ impl SharedCore {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             quick_unlock: Mutex::new(QuickUnlock::default()),
+            autotype_target: Mutex::new(None),
             vault: Mutex::new(None),
             settings: Mutex::new(AppSettings::load()),
             sync_status: Mutex::new("idle".into()),
@@ -1146,6 +1148,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
             let browsers = browser::list_browser_status();
             Ok(json!({
                 "proxyPath": browser::proxy_binary_path().to_string_lossy(),
+                "extensionPath": browser::extension_directory().map(|p| p.to_string_lossy().into_owned()),
                 "socketPath": latch_core::paths::browser_socket_path().to_string_lossy(),
                 "browsers": browsers
             }))
@@ -1157,6 +1160,13 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
             let compat = args["keepassxc_compat"].as_bool().unwrap_or(false);
             browser::install_browser_manifest(id, latch, compat)?;
             Ok(json!({ "browsers": browser::list_browser_status() }))
+        }
+
+        "browser_install_extension" => {
+            let id = args["browser"].as_str().ok_or_else(|| anyhow!("missing browser"))?;
+            let kind = args["kind"].as_str().unwrap_or("latch");
+            let res = browser::launch_extension_install(id, kind)?;
+            Ok(serde_json::to_value(res)?)
         }
 
         "browser_revoke" => {
@@ -1188,6 +1198,21 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
 
         // --------------------------------------------------- Auto-Type & RemoteDesktop
 
+        "autotype_capture_target" => {
+            let target = crate::window_focus::capture_target();
+            let mut saved = core.autotype_target.lock();
+            *saved = None;
+            *saved = target?;
+            Ok(json!({ "captured": true }))
+        }
+        "autotype_focus_picker" => {
+            crate::window_focus::focus_picker()?;
+            Ok(json!({ "focused": true }))
+        }
+        "autotype_restore_target" => {
+            crate::window_focus::restore_target(*core.autotype_target.lock())?;
+            Ok(json!({ "focused": true }))
+        }
         "autotype_entry" => {
             let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
             let mode = args["mode"].as_str().unwrap_or("default"); // default | user | pass | totp
@@ -1229,7 +1254,17 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 (seq, ctx)
             };
 
-            autotype::perform_autotype(&seq, &ctx, delay_ms)?;
+            // Any permission dialog must finish before restoring and verifying
+            // the destination; permission prompts can otherwise steal focus.
+            autotype::authorize_portal()?;
+            if args["require_target"].as_bool().unwrap_or(false) {
+                crate::window_focus::restore_target(*core.autotype_target.lock())?;
+            }
+            std::thread::sleep(Duration::from_millis(delay_ms));
+            if args["require_target"].as_bool().unwrap_or(false) {
+                crate::window_focus::verify_target(*core.autotype_target.lock())?;
+            }
+            autotype::perform_autotype(&seq, &ctx, 0)?;
             core.push_state();
             Ok(json!({ "typed": true }))
         }

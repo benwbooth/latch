@@ -11,6 +11,11 @@ mod linux {
     fn ensure_desktop_entry() -> Result<()> {
         let filename = format!("{APP_ID}.desktop");
         let home = dirs::data_dir().context("Find application data directory")?;
+        let icon = home.join("icons/hicolor/scalable/apps/latch.svg");
+        if !icon.is_file() {
+            std::fs::create_dir_all(icon.parent().unwrap())?;
+            std::fs::write(&icon, include_bytes!("../../icons/latch.svg"))?;
+        }
         let mut roots = vec![home.clone()];
         roots.extend(std::env::split_paths(
             &std::env::var_os("XDG_DATA_DIRS")
@@ -38,7 +43,8 @@ mod linux {
                 "[Desktop Entry]",
                 "[Desktop Entry]\nNoDisplay=true\nX-Latch-Portal-Identity=true",
             )
-            .replace("Exec=latch", &format!("Exec=\"{executable}\""));
+            .replace("Exec=latch", &format!("Exec=\"{executable}\""))
+            .replace("Icon=latch", &format!("Icon={}", icon.display()));
         std::fs::create_dir_all(home.join("applications"))?;
         std::fs::write(target, desktop)?;
         Ok(())

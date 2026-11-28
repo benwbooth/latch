@@ -99,22 +99,10 @@ void latch_create_app()
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Latch"));
     QGuiApplication::setApplicationVersion(QStringLiteral(LATCH_VERSION));
     QGuiApplication::setOrganizationName(QStringLiteral("latch"));
-    QGuiApplication::setDesktopFileName(QStringLiteral("io.github.benwbooth.latch"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("latch"));
     QGuiApplication::setQuitOnLastWindowClosed(false);
 
-    const QString own =
-        QCoreApplication::applicationDirPath() +
-        QStringLiteral("/../share/icons/hicolor/scalable/apps/latch.svg");
-    const QString devOwn = QCoreApplication::applicationDirPath() +
-        QStringLiteral("/../../icons/latch.svg");
-    if (QFile::exists(own)) {
-        QGuiApplication::setWindowIcon(QIcon(own));
-    } else if (QFile::exists(devOwn)) {
-        QGuiApplication::setWindowIcon(QIcon(devOwn));
-    } else {
-        QGuiApplication::setWindowIcon(QIcon::fromTheme(
-            QStringLiteral("latch"), QIcon::fromTheme(QStringLiteral("dialog-password"))));
-    }
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/latch/icon.svg")));
 
     const QString fontDir = QString::fromLocal8Bit(qgetenv("LATCH_FONT_DIR"));
     if (!fontDir.isEmpty()) {

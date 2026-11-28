@@ -65,6 +65,8 @@ pub struct HistoryItemDto {
     pub username: String,
     pub password: String,
     pub url: String,
+    pub fields: Vec<CustomFieldDto>,
+    pub metadata: Vec<CustomFieldDto>,
 }
 
 /// Entry DTO for UI list and detail views.
@@ -1111,6 +1113,55 @@ fn build_group_dto(g: &Group, rb: Option<Uuid>) -> GroupDto {
     }
 }
 
+fn history_fields(entry: &Entry) -> Vec<CustomFieldDto> {
+    let mut fields: Vec<_> = entry.fields.iter().map(|(key, value)| CustomFieldDto {
+        key: key.clone(), value: value_to_string(value),
+        protected: matches!(value, Value::Protected(_) | Value::Bytes(_))
+            || matches!(key.as_str(), "Password" | "otp" | "TOTP Seed"),
+    }).collect();
+    fields.sort_by_key(|field| {
+        let rank = ["Title", "UserName", "Password", "URL", "Notes"].iter()
+            .position(|key| *key == field.key).unwrap_or(5);
+        (rank, field.key.clone())
+    });
+    fields
+}
+
+fn history_metadata(entry: &Entry) -> Vec<CustomFieldDto> {
+    let mut fields = Vec::new();
+    let mut add = |key: String, value: String, protected: bool| {
+        fields.push(CustomFieldDto { key, value, protected });
+    };
+    add("UUID".into(), entry.uuid.to_string(), false);
+    add("Tags".into(), entry.tags.join(", "), false);
+    add("Expires".into(), entry.times.expires.to_string(), false);
+    add("Usage count".into(), entry.times.usage_count.to_string(), false);
+    let mut times: Vec<_> = entry.times.times.iter().collect();
+    times.sort_by_key(|(key, _)| *key);
+    for (key, time) in times { add(key.clone(), format_naive(Some(time)), false); }
+    if let Some(auto) = &entry.autotype {
+        add("Auto-Type enabled".into(), auto.enabled.to_string(), false);
+        add("Auto-Type sequence".into(), auto.sequence.clone().unwrap_or_default(), false);
+        for (index, assoc) in auto.associations.iter().enumerate() {
+            add(format!("Auto-Type window {}", index + 1), assoc.window.clone().unwrap_or_default(), false);
+            add(format!("Auto-Type window {} sequence", index + 1), assoc.sequence.clone().unwrap_or_default(), false);
+        }
+    }
+    if let Some(icon) = entry.icon_id { add("Icon".into(), icon.to_string(), false); }
+    if let Some(icon) = entry.custom_icon_uuid { add("Custom icon UUID".into(), icon.to_string(), false); }
+    if let Some(url) = &entry.override_url { add("Override URL".into(), url.clone(), false); }
+    if let Some(color) = &entry.foreground_color { add("Foreground color".into(), color.to_string(), false); }
+    if let Some(color) = &entry.background_color { add("Background color".into(), color.to_string(), false); }
+    if let Some(check) = entry.quality_check { add("Quality check".into(), check.to_string(), false); }
+    let mut custom: Vec<_> = entry.custom_data.items.iter().collect();
+    custom.sort_by_key(|(key, _)| *key);
+    for (key, item) in custom {
+        if let Some(value) = &item.value { add(format!("Plugin data: {key}"), value_to_string(value), true); }
+        if let Some(time) = item.last_modification_time { add(format!("Plugin data modified: {key}"), format_naive(Some(&time)), false); }
+    }
+    fields
+}
+
 fn build_entry_dto(e: &Entry, g: &Group, in_rb: bool) -> EntryDto {
     let title = entry_field(e, "Title");
     let username = entry_field(e, "UserName");
@@ -1165,6 +1216,8 @@ fn build_entry_dto(e: &Entry, g: &Group, in_rb: bool) -> EntryDto {
                     username: entry_field(he, "UserName"),
                     password: entry_field(he, "Password"),
                     url: entry_field(he, "URL"),
+                    fields: history_fields(he),
+                    metadata: history_metadata(he),
                 })
                 .collect()
         })
@@ -1536,6 +1589,30 @@ fn url_match_score(target_host: &str, target_base: &str, target_path: &str, entr
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn history_retains_every_field_and_metadata_for_inspection_and_restore() {
+        let mut vault = Vault::sample();
+        let created = vault.create_entry(EntryInput {
+            title: "Old title".into(), username: "old-user".into(), password: "old-password".into(),
+            notes: "Old multiline\nnotes".into(), url: "https://old.example.invalid".into(),
+            tags: vec!["old-tag".into()], autotype_enabled: true,
+            autotype_sequence: "{USERNAME}{TAB}{PASSWORD}".into(),
+            totp_uri: "otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP".into(),
+            custom_fields: vec![CustomFieldDto { key: "Recovery key".into(), value: "old-recovery-secret".into(), protected: true }],
+            ..EntryInput::default()
+        }).unwrap();
+        let updated = vault.update_entry(EntryInput { uuid: Some(created.uuid.clone()), title: "New title".into(), password: "new-password".into(), ..EntryInput::default() }).unwrap();
+        let previous = updated.history.iter().find(|h| h.title == "Old title").unwrap();
+        assert!(previous.fields.iter().any(|f| f.key == "Notes" && f.value == "Old multiline\nnotes"));
+        assert!(previous.fields.iter().any(|f| f.key == "Recovery key" && f.protected && f.value == "old-recovery-secret"));
+        assert!(previous.fields.iter().any(|f| f.key == "otp" && f.protected));
+        assert!(previous.metadata.iter().any(|f| f.key == "Tags" && f.value == "old-tag"));
+        assert!(previous.metadata.iter().any(|f| f.key == "Auto-Type sequence" && f.value == "{USERNAME}{TAB}{PASSWORD}"));
+        let restored = vault.restore_history(&created.uuid, previous.index).unwrap();
+        assert_eq!(restored.notes, "Old multiline\nnotes");
+        assert!(restored.custom_fields.iter().any(|f| f.key == "Recovery key" && f.protected));
+    }
 
     #[test]
     fn session_credentials_reopen_password_and_keyfile_vault() {

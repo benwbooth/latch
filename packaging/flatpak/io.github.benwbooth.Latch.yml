@@ -1,0 +1,47 @@
+# Flatpak manifest for Latch.
+# .github/workflows/release.yml substitutes @KDE@ with the newest org.kde.Sdk 6.x branch.
+id: io.github.benwbooth.Latch
+runtime: org.kde.Platform
+runtime-version: '@KDE@'
+sdk: org.kde.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: latch
+appstream-compose: false
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # System tray, notifications, global menu, Secret Service, Polkit & fprintd Quick Unlock
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=com.canonical.AppMenu.Registrar
+  - --talk-name=org.freedesktop.secrets
+  - --system-talk-name=org.freedesktop.PolicyKit1
+  - --system-talk-name=net.reactivated.Fprint
+  # Browser integration sockets in $XDG_RUNTIME_DIR
+  - --filesystem=xdg-run/app/org.keepassxc.KeePassXC:create
+  - --filesystem=home
+modules:
+  - name: latch
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/latch/cargo-home
+    build-commands:
+      - sh packaging/flatpak/build.sh
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - .qt-env
+          - .flatpak-builder
+          - flatpak-build
+          - flatpak-repo
+          - qt-merged

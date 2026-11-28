@@ -2,6 +2,12 @@
 /.qt-env
 /result
 /result-*
+/dist
+/AppDir
+/flatpak-build
+/flatpak-repo
+/.flatpak-builder
+.qmlls.ini
 *.kdbx
 *.keyx
 extension/dist

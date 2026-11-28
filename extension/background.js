@@ -1,7 +1,8 @@
 // Latch Browser — Background Service Worker
 // Implements the KeePassXC-Browser NaCl (X25519 + XSalsa20-Poly1305) native
-// messaging protocol, talking to `io.github.benwbooth.latch` (with fallback
-// to `org.keepassxc.keepassxc_browser`).
+// messaging protocol, talking to `io.github.benwbooth.latch` (with fallback to
+// `org.keepassxc.keepassxc_browser`). Handles context menus, keyboard commands,
+// toolbar badges, HTTP Basic Auth, per-site preferences, and save/update state.
 
 if (typeof importScripts === 'function') {
   try {
@@ -14,12 +15,30 @@ if (typeof importScripts === 'function') {
 const HOST_PRIMARY = 'io.github.benwbooth.latch';
 const HOST_COMPAT = 'org.keepassxc.keepassxc_browser';
 
+const DEFAULT_SETTINGS = {
+  autoFillSingle: false,
+  autoSubmit: false,
+  showFieldIcons: true,
+  showTotpIcon: true,
+  showGeneratorIcon: true,
+  offerSaveCredentials: true,
+  autoFillHttpAuth: true,
+  autoReconnect: true,
+  theme: 'auto', // auto | dark | light
+};
+
 let port = null;
 let connectedHost = null;
 let clientKeyPair = null;
 let hostPublicKey = null;
 let clientId = null;
+let sessionPromise = null;
 const pending = [];
+
+// Per-tab cached logins & pending save prompts across login redirects.
+const tabLogins = new Map();
+const pendingSaves = new Map(); // tabId -> { url, host, login, password, existingUuid, existingTitle, expiresAt }
+const authAttempts = new Map(); // requestId -> count
 
 function toBase64(bytes) {
   let s = '';
@@ -44,6 +63,73 @@ function incrementNonce(nonce) {
     if (carry === 0) break;
   }
   return out;
+}
+
+function hostFromUrl(url) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+async function getSettings() {
+  const { latchSettings } = await chrome.storage.local.get(['latchSettings']);
+  return { ...DEFAULT_SETTINGS, ...(latchSettings || {}) };
+}
+
+async function saveSettings(patch) {
+  const next = { ...(await getSettings()), ...patch };
+  await chrome.storage.local.set({ latchSettings: next });
+  return next;
+}
+
+async function getSitePrefs() {
+  const { latchSitePrefs } = await chrome.storage.local.get(['latchSitePrefs']);
+  return latchSitePrefs || {};
+}
+
+async function setSitePref(host, patch) {
+  if (!host) return {};
+  const all = await getSitePrefs();
+  if (patch === null) {
+    delete all[host];
+  } else {
+    all[host] = { ...(all[host] || {}), ...patch };
+  }
+  await chrome.storage.local.set({ latchSitePrefs: all });
+  return all;
+}
+
+async function getCustomFieldsMap() {
+  const { latchCustomFields } = await chrome.storage.local.get(['latchCustomFields']);
+  return latchCustomFields || {};
+}
+
+async function setCustomFields(host, mapping) {
+  if (!host) return {};
+  const all = await getCustomFieldsMap();
+  if (mapping === null) {
+    delete all[host];
+  } else {
+    all[host] = mapping;
+  }
+  await chrome.storage.local.set({ latchCustomFields: all });
+  return all;
+}
+
+function resetConnection() {
+  if (port) {
+    try {
+      port.disconnect();
+    } catch {}
+  }
+  port = null;
+  connectedHost = null;
+  hostPublicKey = null;
+  clientKeyPair = null;
+  clientId = null;
+  sessionPromise = null;
 }
 
 function connectPort(hostName) {
@@ -92,15 +178,8 @@ function sendRaw(msg) {
   });
 }
 
-async function ensureSession() {
-  if (port && hostPublicKey && clientKeyPair && clientId) return;
-  if (!port) {
-    try {
-      await connectPort(HOST_PRIMARY);
-    } catch {
-      await connectPort(HOST_COMPAT);
-    }
-  }
+async function performHandshake(hostName) {
+  await connectPort(hostName);
   clientKeyPair = nacl.box.keyPair();
   clientId = toBase64(nacl.randomBytes(24));
   const nonce = nacl.randomBytes(24);
@@ -111,9 +190,26 @@ async function ensureSession() {
     clientID: clientId,
   });
   if (resp.success !== 'true' || !resp.publicKey) {
+    resetConnection();
     throw new Error(resp.error || 'Key exchange with Latch failed');
   }
   hostPublicKey = fromBase64(resp.publicKey);
+}
+
+async function ensureSession() {
+  if (port && hostPublicKey && clientKeyPair && clientId) return;
+  if (sessionPromise) return sessionPromise;
+  sessionPromise = (async () => {
+    try {
+      await performHandshake(HOST_PRIMARY);
+    } catch {
+      resetConnection();
+      await performHandshake(HOST_COMPAT);
+    }
+  })().finally(() => {
+    sessionPromise = null;
+  });
+  return sessionPromise;
 }
 
 async function sendEncrypted(action, payloadObj) {
@@ -142,7 +238,12 @@ async function sendEncrypted(action, payloadObj) {
       throw new Error('Nonce mismatch in response from Latch');
     }
   }
-  const opened = nacl.box.open(fromBase64(resp.message), respNonce, hostPublicKey, clientKeyPair.secretKey);
+  const opened = nacl.box.open(
+    fromBase64(resp.message),
+    respNonce,
+    hostPublicKey,
+    clientKeyPair.secretKey
+  );
   if (!opened) throw new Error('Failed to decrypt response from Latch');
   return JSON.parse(new TextDecoder().decode(opened));
 }
@@ -158,6 +259,13 @@ async function saveStoredKey(entry) {
   filtered.push(entry);
   await chrome.storage.local.set({ latchKeys: filtered });
   return filtered;
+}
+
+async function removeStoredKey(id) {
+  const keys = await getStoredKeys();
+  const next = keys.filter((k) => k.id !== id);
+  await chrome.storage.local.set({ latchKeys: next });
+  return next;
 }
 
 async function associate() {
@@ -205,7 +313,16 @@ async function getStatus() {
   }
 }
 
-async function getLogins(url) {
+async function getLogins(url, tabId) {
+  const host = hostFromUrl(url);
+  const prefs = await getSitePrefs();
+  if (host && prefs[host]?.ignore) {
+    if (tabId != null) {
+      tabLogins.set(tabId, []);
+      updateBadge(tabId, '', '#636366');
+    }
+    return { entries: [], ignored: true };
+  }
   const keys = await getStoredKeys();
   if (!keys.length) return { entries: [], needAssociate: true };
   try {
@@ -213,9 +330,23 @@ async function getLogins(url) {
       url,
       keys: keys.map((k) => ({ id: k.id, key: k.key })),
     });
-    return { entries: resp.entries || [] };
+    const entries = resp.entries || [];
+    if (tabId != null) {
+      tabLogins.set(tabId, entries);
+      updateBadge(tabId, entries.length ? String(entries.length) : '', '#0a84ff');
+    }
+    return { entries };
   } catch (e) {
-    if (e.errorCode === 15) return { entries: [] };
+    if (e.errorCode === 15) {
+      if (tabId != null) {
+        tabLogins.set(tabId, []);
+        updateBadge(tabId, '', '#0a84ff');
+      }
+      return { entries: [] };
+    }
+    if (e.errorCode === 1 && tabId != null) {
+      updateBadge(tabId, '🔒', '#ff9f0a');
+    }
     throw e;
   }
 }
@@ -231,37 +362,393 @@ async function generatePassword() {
   });
   if (resp.errorCode) throw new Error(resp.error || 'Could not generate password');
   const respNonce = fromBase64(resp.nonce);
-  const opened = nacl.box.open(fromBase64(resp.message), respNonce, hostPublicKey, clientKeyPair.secretKey);
+  const opened = nacl.box.open(
+    fromBase64(resp.message),
+    respNonce,
+    hostPublicKey,
+    clientKeyPair.secretKey
+  );
   if (!opened) throw new Error('Failed to decrypt generated password');
   return JSON.parse(new TextDecoder().decode(opened)).password;
 }
 
+async function requestAutotype(search) {
+  await ensureSession();
+  const nonce = nacl.randomBytes(24);
+  const resp = await sendRaw({
+    action: 'request-autotype',
+    search: search || '',
+    nonce: toBase64(nonce),
+    clientID: clientId,
+  });
+  if (resp.errorCode) throw new Error(resp.error || 'Auto-Type request failed');
+  return { ok: true };
+}
+
+async function getGroups() {
+  try {
+    const resp = await sendEncrypted('get-database-groups', {});
+    return resp.groups || [];
+  } catch {
+    return [];
+  }
+}
+
+function updateBadge(tabId, text, color) {
+  if (!chrome.action || tabId == null) return;
+  try {
+    chrome.action.setBadgeText({ tabId, text });
+    if (color) chrome.action.setBadgeBackgroundColor({ tabId, color });
+  } catch {}
+}
+
+async function refreshTabBadge(tabId, url) {
+  if (!url || !url.startsWith('http')) {
+    updateBadge(tabId, '', '#636366');
+    return;
+  }
+  try {
+    await getLogins(url, tabId);
+  } catch (e) {
+    if (e.errorCode === 1) {
+      updateBadge(tabId, '🔒', '#ff9f0a');
+    } else {
+      updateBadge(tabId, '', '#636366');
+    }
+  }
+}
+
+// ---- Context Menus ----
+
+function setupContextMenus() {
+  if (!chrome.contextMenus) return;
+  chrome.contextMenus.removeAll(() => {
+    const parent = chrome.contextMenus.create({
+      id: 'latch-root',
+      title: 'Latch',
+      contexts: ['editable', 'page', 'frame'],
+    });
+    const items = [
+      ['fill_username_password', 'Fill Username & Password', ['editable', 'page', 'frame']],
+      ['fill_username', 'Fill Username Only', ['editable']],
+      ['fill_password', 'Fill Password Only', ['editable']],
+      ['fill_totp', 'Fill 2FA / TOTP Code', ['editable']],
+      ['sep1', null, ['editable', 'page', 'frame']],
+      ['show_password_generator', 'Show Password Generator', ['editable', 'page', 'frame']],
+      ['save_credentials', 'Save Credentials to Latch', ['editable', 'page', 'frame']],
+      ['choose_credential_fields', 'Choose Custom Login Fields', ['editable', 'page', 'frame']],
+      ['redetect_fields', 'Redetect Login Fields', ['editable', 'page', 'frame']],
+      ['sep2', null, ['editable', 'page', 'frame']],
+      ['request_autotype', 'Request Global Auto-Type', ['editable', 'page', 'frame']],
+      ['lock_database', 'Lock Latch Vault', ['editable', 'page', 'frame']],
+    ];
+    for (const [id, title, contexts] of items) {
+      if (!title) {
+        chrome.contextMenus.create({ id, parentId: parent, type: 'separator', contexts });
+      } else {
+        chrome.contextMenus.create({ id, parentId: parent, title, contexts });
+      }
+    }
+  });
+}
+
+chrome.runtime.onInstalled.addListener(setupContextMenus);
+chrome.runtime.onStartup.addListener(setupContextMenus);
+setupContextMenus();
+
+async function runTabCommand(command, tab, frameId) {
+  if (!tab?.id) return;
+  const sendOpts = frameId != null ? { frameId } : undefined;
+  const send = (payload) =>
+    chrome.tabs.sendMessage(tab.id, payload, sendOpts).catch(() => {});
+
+  switch (command) {
+    case 'fill_username_password':
+    case 'fill_username':
+    case 'fill_password':
+    case 'fill_totp': {
+      try {
+        const res = await getLogins(tab.url, tab.id);
+        const entries = res.entries || [];
+        if (!entries.length) {
+          await send({ type: 'toast', message: 'No matching Latch logins for this site.' });
+          return;
+        }
+        const first = entries[0];
+        if (command === 'fill_totp') {
+          let code = first.totp;
+          if (!code && first.uuid) {
+            try {
+              const t = await sendEncrypted('get-totp', { uuid: first.uuid });
+              code = t.totp;
+            } catch {}
+          }
+          if (code) {
+            await send({ type: 'fill-totp', totp: code });
+          } else {
+            await send({ type: 'toast', message: 'No 2FA code found for this login.' });
+          }
+        } else {
+          const mode =
+            command === 'fill_username'
+              ? 'user'
+              : command === 'fill_password'
+                ? 'pass'
+                : 'both';
+          await send({
+            type: 'fill',
+            mode,
+            login: first.login,
+            password: first.password,
+            entries,
+          });
+        }
+      } catch (e) {
+        await send({ type: 'toast', message: e.message || 'Latch is locked or disconnected.' });
+      }
+      break;
+    }
+    case 'show_password_generator':
+      await send({ type: 'show-generator' });
+      break;
+    case 'choose_credential_fields':
+      await send({ type: 'start-field-picker' });
+      break;
+    case 'save_credentials':
+      await send({ type: 'capture-and-prompt-save' });
+      break;
+    case 'redetect_fields':
+      await send({ type: 'redetect' });
+      await refreshTabBadge(tab.id, tab.url);
+      break;
+    case 'request_autotype': {
+      const host = hostFromUrl(tab.url);
+      await requestAutotype(host).catch(() => {});
+      break;
+    }
+    case 'lock_database':
+      try {
+        await sendEncrypted('lock-database', {});
+      } catch {}
+      updateBadge(tab.id, '🔒', '#ff9f0a');
+      await send({ type: 'toast', message: 'Latch vault locked.' });
+      break;
+  }
+}
+
+if (chrome.contextMenus) {
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    runTabCommand(info.menuItemId, tab, info.frameId);
+  });
+}
+
+if (chrome.commands) {
+  chrome.commands.onCommand.addListener(async (command) => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab) await runTabCommand(command, tab);
+  });
+}
+
+// ---- HTTP Basic Auth autofill ----
+
+if (chrome.webRequest?.onAuthRequired) {
+  try {
+    chrome.webRequest.onAuthRequired.addListener(
+      (details, callback) => {
+        const tries = (authAttempts.get(details.requestId) || 0) + 1;
+        authAttempts.set(details.requestId, tries);
+        if (tries > 1) {
+          authAttempts.delete(details.requestId);
+          callback({});
+          return;
+        }
+        (async () => {
+          try {
+            const settings = await getSettings();
+            if (!settings.autoFillHttpAuth) {
+              callback({});
+              return;
+            }
+            const res = await getLogins(details.url);
+            const first = (res.entries || [])[0];
+            if (first && first.login && first.password) {
+              callback({ authCredentials: { username: first.login, password: first.password } });
+            } else {
+              callback({});
+            }
+          } catch {
+            callback({});
+          }
+        })();
+      },
+      { urls: ['http://*/*', 'https://*/*'] },
+      ['asyncBlocking']
+    );
+  } catch {
+    // Some browsers disallow asyncBlocking without extra flags; ignore gracefully.
+  }
+}
+
+// ---- Tab lifecycle: badges & cross-redirect save prompts ----
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === 'complete' && tab.url) {
+    refreshTabBadge(tabId, tab.url);
+    const saved = pendingSaves.get(tabId);
+    if (saved) {
+      if (Date.now() > saved.expiresAt) {
+        pendingSaves.delete(tabId);
+      } else if (hostFromUrl(tab.url) === saved.host) {
+        chrome.tabs.sendMessage(tabId, { type: 'show-save-banner', payload: saved }).catch(() => {});
+      }
+    }
+  }
+});
+
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab?.url) await refreshTabBadge(tabId, tab.url);
+  } catch {}
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabLogins.delete(tabId);
+  pendingSaves.delete(tabId);
+});
+
+// ---- Message router (Popup, Content Script, Options) ----
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
+    const tabId = msg.tabId ?? sender.tab?.id;
     switch (msg.type) {
       case 'status':
         return await getStatus();
+      case 'reconnect':
+        resetConnection();
+        return await getStatus();
       case 'associate':
         return await associate();
+      case 'get-keys':
+        return { keys: await getStoredKeys() };
+      case 'remove-key':
+        return { keys: await removeStoredKey(msg.id) };
+      case 'get-settings':
+        return {
+          settings: await getSettings(),
+          sitePrefs: await getSitePrefs(),
+          customFields: await getCustomFieldsMap(),
+        };
+      case 'save-settings':
+        return { settings: await saveSettings(msg.patch || {}) };
+      case 'set-site-pref':
+        return { sitePrefs: await setSitePref(msg.host, msg.patch) };
+      case 'set-custom-fields':
+        return { customFields: await setCustomFields(msg.host, msg.mapping) };
+      case 'get-page-context': {
+        const url = msg.url || sender.tab?.url || '';
+        const host = hostFromUrl(url);
+        const settings = await getSettings();
+        const sitePrefs = await getSitePrefs();
+        const customFields = await getCustomFieldsMap();
+        const ignored = Boolean(host && sitePrefs[host]?.ignore);
+        let entries = [];
+        let locked = false;
+        let connected = true;
+        if (!ignored && url.startsWith('http')) {
+          try {
+            const res = await getLogins(url, tabId);
+            entries = res.entries || [];
+          } catch (e) {
+            if (e.errorCode === 1) locked = true;
+            else connected = false;
+          }
+        }
+        const pendingSave = tabId != null ? pendingSaves.get(tabId) || null : null;
+        return {
+          host,
+          settings,
+          sitePref: sitePrefs[host] || {},
+          customMapping: customFields[host] || null,
+          ignored,
+          connected,
+          locked,
+          entries,
+          pendingSave:
+            pendingSave && pendingSave.host === host && Date.now() <= pendingSave.expiresAt
+              ? pendingSave
+              : null,
+        };
+      }
       case 'get-logins':
-        return await getLogins(msg.url);
+        return await getLogins(msg.url || sender.tab?.url || '', tabId);
       case 'get-totp':
         return await sendEncrypted('get-totp', { uuid: msg.uuid });
+      case 'get-groups':
+        return { groups: await getGroups() };
       case 'generate-password':
         return { password: await generatePassword() };
-      case 'set-login':
-        return await sendEncrypted('set-login', {
+      case 'request-autotype':
+        return await requestAutotype(msg.search || hostFromUrl(sender.tab?.url || ''));
+      case 'set-login': {
+        const res = await sendEncrypted('set-login', {
           url: msg.url,
           login: msg.login,
           password: msg.password,
           uuid: msg.uuid || '',
+          groupUuid: msg.groupUuid || '',
         });
+        if (tabId != null) {
+          pendingSaves.delete(tabId);
+          await refreshTabBadge(tabId, msg.url);
+        }
+        return res;
+      }
+      case 'record-submitted-login': {
+        const settings = await getSettings();
+        if (!settings.offerSaveCredentials || !msg.password) return { prompt: false };
+        const host = hostFromUrl(msg.url || sender.tab?.url || '');
+        const prefs = await getSitePrefs();
+        if (!host || prefs[host]?.ignore || prefs[host]?.neverSave) return { prompt: false };
+        let existing = [];
+        try {
+          const r = await getLogins(msg.url || sender.tab?.url || '', tabId);
+          existing = r.entries || [];
+        } catch {
+          return { prompt: false };
+        }
+        const exactMatch = existing.find(
+          (e) => (e.login || '') === (msg.login || '') && e.password === msg.password
+        );
+        if (exactMatch) return { prompt: false };
+        const sameUser = existing.find(
+          (e) => (e.login || '').toLowerCase() === (msg.login || '').toLowerCase() && msg.login
+        );
+        const groups = await getGroups();
+        const payload = {
+          url: msg.url || sender.tab?.url || '',
+          host,
+          login: msg.login || '',
+          password: msg.password,
+          existingUuid: sameUser?.uuid || '',
+          existingTitle: sameUser?.name || '',
+          groups,
+          expiresAt: Date.now() + 90_000,
+        };
+        if (tabId != null) pendingSaves.set(tabId, payload);
+        return { prompt: true, payload };
+      }
+      case 'dismiss-pending-save':
+        if (tabId != null) pendingSaves.delete(tabId);
+        return { ok: true };
       case 'lock-database':
         try {
           await sendEncrypted('lock-database', {});
         } catch {
           // lock-database always responds with errorCode 1 per spec.
         }
+        if (tabId != null) updateBadge(tabId, '🔒', '#ff9f0a');
         return { ok: true };
       default:
         return { error: 'Unknown message' };

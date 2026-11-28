@@ -195,13 +195,17 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                 },
             );
 
-            return json!({
+            let mut reply = json!({
                 "action": "change-public-keys",
                 "version": PROTOCOL_VERSION,
                 "publicKey": host_pub_b64,
                 "nonce": B64.encode(nonce_out),
                 "success": "true"
             });
+            if let Some(rid) = request_id {
+                reply["requestID"] = json!(rid);
+            }
+            return reply;
         }
 
         // All subsequent actions require an active session and valid nonce.
@@ -523,7 +527,13 @@ impl<H: BrowserHost> BrowserProtocol<H> {
         let Some(sess) = sessions.get(client_id) else {
             return error_reply(action, ERR_ENCRYPTION_KEY_UNRECOGNIZED, request_id);
         };
-        match sess.encrypt(inner, nonce_out) {
+        let mut payload = inner.clone();
+        if let Some(rid) = request_id {
+            if payload.get("requestID").is_none() {
+                payload["requestID"] = json!(rid);
+            }
+        }
+        match sess.encrypt(&payload, nonce_out) {
             Ok(enc) => json!({
                 "action": action,
                 "message": enc,
@@ -558,13 +568,17 @@ pub fn start_ipc_server<H: BrowserHost>(
     keepassxc_compat: bool,
 ) {
     let primary = crate::paths::browser_socket_path();
-    spawn_unix_listener(primary, protocol.clone(), false);
+    spawn_unix_listener(primary, None, protocol.clone(), false);
 
     if keepassxc_compat {
         let compat = crate::paths::keepassxc_compat_socket_path();
+        let legacy = crate::paths::keepassxc_legacy_compat_socket_path();
         // Only bind the KeePassXC socket if KeePassXC isn't already actively listening on it.
-        if std::os::unix::net::UnixStream::connect(&compat).is_err() {
-            spawn_unix_listener(compat, protocol, true);
+        let active = std::os::unix::net::UnixStream::connect(&compat).is_ok()
+            || std::os::unix::net::UnixStream::connect(&legacy).is_ok();
+        if !active {
+            let link = (legacy != compat).then_some(legacy);
+            spawn_unix_listener(compat, link, protocol, true);
         }
     }
 }
@@ -580,6 +594,7 @@ pub fn start_ipc_server<H: BrowserHost>(
 #[cfg(unix)]
 fn spawn_unix_listener<H: BrowserHost>(
     sock_path: PathBuf,
+    legacy_symlink: Option<PathBuf>,
     protocol: Arc<BrowserProtocol<H>>,
     best_effort: bool,
 ) {
@@ -606,6 +621,10 @@ fn spawn_unix_listener<H: BrowserHost>(
                 }
             };
             let _ = fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600));
+            if let Some(link) = legacy_symlink {
+                let _ = fs::remove_file(&link);
+                let _ = std::os::unix::fs::symlink(&sock_path, &link);
+            }
 
             for stream in listener.incoming().flatten() {
                 if !verify_peer_uid(&stream) {
@@ -654,25 +673,43 @@ fn handle_client_stream<H: BrowserHost>(
     proto: Arc<BrowserProtocol<H>>,
 ) {
     // Wire format on the local socket matches KeePassXC's QLocalSocket:
-    // raw JSON frames (up to 1 MiB) — or length-prefixed if needed.
-    // Our proxy sends raw JSON per write, matching KeePassXC-Proxy.
-    let mut buf = vec![0u8; 1024 * 1024];
+    // raw JSON frames (up to 1 MiB). Buffer partial reads across syscalls.
+    let mut read_buf = [0u8; 64 * 1024];
+    let mut pending = Vec::new();
     loop {
-        let n = match stream.read(&mut buf) {
+        let n = match stream.read(&mut read_buf) {
             Ok(0) | Err(_) => break,
             Ok(n) => n,
         };
-        let chunk = &buf[..n];
-        // Handle one or more concatenated JSON objects in a single read.
-        let deserializer = serde_json::Deserializer::from_slice(chunk).into_iter::<Value>();
-        for item in deserializer {
-            let Ok(req) = item else { break };
-            let resp = proto.handle_message(&req);
-            if let Ok(bytes) = serde_json::to_vec(&resp) {
-                if stream.write_all(&bytes).is_err() || stream.flush().is_err() {
-                    return;
+        pending.extend_from_slice(&read_buf[..n]);
+        if pending.len() > 2 * 1024 * 1024 {
+            break;
+        }
+        let mut consumed = 0usize;
+        {
+            let mut deserializer =
+                serde_json::Deserializer::from_slice(&pending).into_iter::<Value>();
+            while let Some(item) = deserializer.next() {
+                match item {
+                    Ok(req) => {
+                        consumed = deserializer.byte_offset();
+                        let resp = proto.handle_message(&req);
+                        if let Ok(bytes) = serde_json::to_vec(&resp) {
+                            if stream.write_all(&bytes).is_err() || stream.flush().is_err() {
+                                return;
+                            }
+                        }
+                    }
+                    Err(e) if e.is_eof() => break,
+                    Err(_) => {
+                        consumed = pending.len();
+                        break;
+                    }
                 }
             }
+        }
+        if consumed > 0 {
+            pending.drain(..consumed);
         }
     }
 }
@@ -707,6 +744,205 @@ pub fn proxy_binary_path() -> PathBuf {
         "latch-proxy.exe"
     } else {
         "latch-proxy"
+    })
+}
+
+pub fn extension_directory() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(bin_dir) = exe.parent() {
+            let candidates = [
+                bin_dir.join("extension"),
+                bin_dir.parent().map(|p| p.join("Resources/extension")).unwrap_or_default(),
+                bin_dir.parent().map(|p| p.join("share/latch/extension")).unwrap_or_default(),
+            ];
+            for c in candidates {
+                if c.join("manifest.json").is_file() {
+                    return Some(c);
+                }
+            }
+        }
+    }
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extension");
+    source.join("manifest.json").is_file().then_some(source)
+}
+
+/// Resolve the browser-specific built extension directory (`dist/chromium` or
+/// `dist/firefox`) when available, falling back to `extension_directory()`.
+pub fn extension_directory_for(browser_id: &str) -> Option<PathBuf> {
+    let base = extension_directory()?;
+    let is_ff = matches!(browser_id, "firefox" | "librewolf");
+    let sub = base.join("dist").join(if is_ff { "firefox" } else { "chromium" });
+    if sub.join("manifest.json").is_file() {
+        return Some(sub);
+    }
+    Some(base)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstallExtensionResult {
+    pub browser: String,
+    pub kind: String,
+    pub extension_path: String,
+    pub target_url: String,
+    pub browser_opened: bool,
+    pub instructions: String,
+    pub browsers: Vec<BrowserInstallStatus>,
+}
+
+fn browser_launch_info(browser_id: &str) -> (&'static [&'static str], &'static str, &'static str) {
+    // (candidate executables, local extensions page, KeePassXC-Browser store URL)
+    const CHROME_STORE: &str =
+        "https://chromewebstore.google.com/detail/keepassxc-browser/oboonakemofpalcgghocfoadofidjkkk";
+    const FIREFOX_AMO: &str =
+        "https://addons.mozilla.org/firefox/addon/keepassxc-browser/";
+    match browser_id {
+        "brave" => (
+            &["brave", "brave-browser", "brave-browser-stable"],
+            "brave://extensions",
+            CHROME_STORE,
+        ),
+        "chrome" => (
+            &["google-chrome-stable", "google-chrome"],
+            "chrome://extensions",
+            CHROME_STORE,
+        ),
+        "chromium" => (&["chromium", "chromium-browser"], "chrome://extensions", CHROME_STORE),
+        "vivaldi" => (&["vivaldi", "vivaldi-stable"], "vivaldi://extensions", CHROME_STORE),
+        "edge" => (
+            &["microsoft-edge-stable", "microsoft-edge"],
+            "edge://extensions",
+            CHROME_STORE,
+        ),
+        "firefox" => (&["firefox"], "about:debugging#/runtime/this-firefox", FIREFOX_AMO),
+        "librewolf" => (&["librewolf"], "about:debugging#/runtime/this-firefox", FIREFOX_AMO),
+        _ => (&[], "chrome://extensions", CHROME_STORE),
+    }
+}
+
+fn browser_display_name(browser_id: &str) -> &'static str {
+    match browser_id {
+        "brave" => "Brave",
+        "chrome" => "Google Chrome",
+        "chromium" => "Chromium",
+        "vivaldi" => "Vivaldi",
+        "edge" => "Microsoft Edge",
+        "firefox" => "Firefox",
+        "librewolf" => "LibreWolf",
+        _ => "Browser",
+    }
+}
+
+fn spawn_browser_url(binaries: &[&str], url: &str) -> bool {
+    for bin in binaries {
+        if std::process::Command::new(bin)
+            .arg(url)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .is_ok()
+        {
+            return true;
+        }
+    }
+    if url.starts_with("https://") || url.starts_with("file://") {
+        #[cfg(target_os = "linux")]
+        let opener = "xdg-open";
+        #[cfg(target_os = "macos")]
+        let opener = "open";
+        #[cfg(target_os = "windows")]
+        let opener = "cmd";
+        let mut cmd = std::process::Command::new(opener);
+        #[cfg(target_os = "windows")]
+        cmd.args(["/C", "start", "", url]);
+        #[cfg(not(target_os = "windows"))]
+        cmd.arg(url);
+        return cmd
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .is_ok();
+    }
+    false
+}
+
+/// Enable the native messaging manifest for `browser_id` and launch the browser
+/// to install either the bundled Latch Browser extension (`kind = "latch"`) or
+/// upstream KeePassXC-Browser (`kind = "keepassxc"`).
+pub fn launch_extension_install(browser_id: &str, kind: &str) -> Result<InstallExtensionResult> {
+    let current = list_browser_status();
+    let existing = current.iter().find(|b| b.id == browser_id);
+    let enable_latch = kind == "latch" || existing.is_some_and(|b| b.installed);
+    let enable_kpxc = kind == "keepassxc" || existing.is_some_and(|b| b.keepassxc_compat_installed);
+    install_browser_manifest(browser_id, enable_latch, enable_kpxc)?;
+
+    let (bins, ext_page, store_url) = browser_launch_info(browser_id);
+    let is_ff = matches!(browser_id, "firefox" | "librewolf");
+
+    if kind == "keepassxc" {
+        let opened = spawn_browser_url(bins, store_url);
+        return Ok(InstallExtensionResult {
+            browser: browser_id.into(),
+            kind: kind.into(),
+            extension_path: String::new(),
+            target_url: store_url.into(),
+            browser_opened: opened,
+            instructions: "Click Add to install KeePassXC-Browser, then click Reload in its popup."
+                .into(),
+            browsers: list_browser_status(),
+        });
+    }
+
+    let base_dir = extension_directory()
+        .ok_or_else(|| anyhow!("Bundled Latch Browser extension directory was not found."))?;
+    let ext_dir = extension_directory_for(browser_id).unwrap_or_else(|| base_dir.clone());
+    let copy_path = if is_ff {
+        ext_dir.join("manifest.json")
+    } else {
+        ext_dir.clone()
+    };
+    let copy_path_str = copy_path.to_string_lossy().into_owned();
+
+    // Chromium/Brave/Firefox block external apps from opening `chrome://`,
+    // `brave://`, or `about:` URLs directly (turning them into `about:blank`).
+    // Launch our local `install.html` guide page instead, which loads cleanly
+    // in the browser with 1-click Copy buttons for both the extensions URL and
+    // the exact extension path.
+    let install_html = base_dir.join("install.html");
+    let opened = if install_html.is_file() {
+        let mut url = url::Url::from_file_path(&install_html)
+            .map_err(|_| anyhow!("Could not build file URL for install.html"))?;
+        url.query_pairs_mut()
+            .append_pair("name", browser_display_name(browser_id))
+            .append_pair("extPage", ext_page)
+            .append_pair("path", &copy_path_str)
+            .append_pair("ff", if is_ff { "1" } else { "0" });
+        spawn_browser_url(bins, url.as_str())
+    } else {
+        false
+    };
+
+    let instructions = if is_ff {
+        format!(
+            "Opened install guide in {} & copied manifest path. Visit {ext_page} → Load Temporary Add-on… → paste path.",
+            browser_display_name(browser_id)
+        )
+    } else {
+        format!(
+            "Opened install guide in {} & copied extension path. Visit {ext_page} → Developer mode → Load unpacked → paste path.",
+            browser_display_name(browser_id)
+        )
+    };
+
+    Ok(InstallExtensionResult {
+        browser: browser_id.into(),
+        kind: "latch".into(),
+        extension_path: copy_path_str,
+        target_url: ext_page.into(),
+        browser_opened: opened,
+        instructions,
+        browsers: list_browser_status(),
     })
 }
 
@@ -767,27 +1003,8 @@ pub fn list_browser_status() -> Vec<BrowserInstallStatus> {
         .collect()
 }
 
-pub fn install_browser_manifest(
-    browser_id: &str,
-    install_latch: bool,
-    install_keepassxc_compat: bool,
-) -> Result<()> {
-    let proxy = proxy_binary_path();
-    let Some((_, _, is_firefox, dir)) = browser_targets()
-        .into_iter()
-        .find(|(id, _, _, _)| *id == browser_id)
-    else {
-        bail!("Unknown browser '{browser_id}'");
-    };
-    fs::create_dir_all(&dir)?;
-
-    let write_manifest = |host_name: &str, enabled: bool| -> Result<()> {
-        let path = dir.join(format!("{host_name}.json"));
-        if !enabled {
-            let _ = fs::remove_file(&path);
-            return Ok(());
-        }
-        let manifest = if is_firefox {
+fn native_host_manifest(host_name: &str, proxy: &Path, is_firefox: bool) -> serde_json::Value {
+    if is_firefox {
             json!({
                 "name": host_name,
                 "description": "Latch password manager native messaging host (KeePassXC-Browser compatible)",
@@ -805,11 +1022,38 @@ pub fn install_browser_manifest(
                 "path": proxy.to_string_lossy(),
                 "type": "stdio",
                 "allowed_origins": [
+                    "chrome-extension://jgkaheoocegcgdpdcfnagdeilimhfafe/",
                     "chrome-extension://oboonakemofpalcgghocfoadofidjkkk/",
                     "chrome-extension://pdffhmdngciaglkoonimfcmckehcpafo/"
                 ]
             })
-        };
+        }
+}
+
+pub fn install_browser_manifest(
+    browser_id: &str,
+    install_latch: bool,
+    install_keepassxc_compat: bool,
+) -> Result<()> {
+    let proxy = proxy_binary_path();
+    if !proxy.is_absolute() || !proxy.is_file() {
+        bail!("latch-proxy was not found beside Latch. Rebuild or reinstall both programs before enabling browser integration.");
+    }
+    let Some((_, _, is_firefox, dir)) = browser_targets()
+        .into_iter()
+        .find(|(id, _, _, _)| *id == browser_id)
+    else {
+        bail!("Unknown browser '{browser_id}'");
+    };
+    fs::create_dir_all(&dir)?;
+
+    let write_manifest = |host_name: &str, enabled: bool| -> Result<()> {
+        let path = dir.join(format!("{host_name}.json"));
+        if !enabled {
+            let _ = fs::remove_file(&path);
+            return Ok(());
+        }
+        let manifest = native_host_manifest(host_name, &proxy, is_firefox);
         let bytes = serde_json::to_vec_pretty(&manifest)?;
         fs::write(&path, bytes)?;
         Ok(())
@@ -926,5 +1170,29 @@ mod tests {
         assert_eq!(logins["entries"].as_array().unwrap().len(), 1);
         assert_eq!(logins["entries"][0]["login"], "benwbooth");
         assert!(logins["entries"][0]["totp"].as_str().unwrap().len() == 6);
+    }
+}
+
+#[cfg(test)]
+mod native_host_tests {
+    use super::*;
+    #[test]
+    fn stable_latch_id_and_keepassxc_clients_are_all_authorized() {
+        use sha2::{Digest, Sha256};
+        let source: Value = serde_json::from_str(include_str!("../../extension/manifest.json")).unwrap();
+        let der = B64.decode(source["key"].as_str().unwrap()).unwrap();
+        let digest = Sha256::digest(der);
+        let id: String = digest[..16].iter().flat_map(|byte| [char::from(b'a' + (byte >> 4)), char::from(b'a' + (byte & 15))]).collect();
+        assert_eq!(id, include_str!("../../extension/chromium-id.txt").trim());
+        for host in [LATCH_HOST_NAME, KEEPASSXC_HOST_NAME] {
+            let chrome = native_host_manifest(host, Path::new("/test/latch-proxy"), false);
+            let origins = chrome["allowed_origins"].as_array().unwrap();
+            assert!(origins.contains(&json!(format!("chrome-extension://{id}/"))));
+            assert!(origins.contains(&json!("chrome-extension://oboonakemofpalcgghocfoadofidjkkk/")));
+            assert!(origins.contains(&json!("chrome-extension://pdffhmdngciaglkoonimfcmckehcpafo/")));
+            let firefox = native_host_manifest(host, Path::new("/test/latch-proxy"), true);
+            assert!(firefox["allowed_extensions"].as_array().unwrap().contains(&json!("keepassxc-browser@keepassxc.org")));
+            assert!(firefox["allowed_extensions"].as_array().unwrap().contains(&json!("latch-browser@benwbooth.github.io")));
+        }
     }
 }

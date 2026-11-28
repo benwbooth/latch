@@ -11,6 +11,7 @@ Rectangle {
 
     readonly property var entry: win.selectedEntry
     property bool showPassword: false
+    property bool showDraftPassword: false
     property var liveTotp: null
 
     // Editable draft fields when win.editingEntry is true
@@ -30,10 +31,12 @@ Rectangle {
 
     onEntryChanged: {
         showPassword = false
+        showDraftPassword = false
         liveTotp = entry ? entry.totp : null
     }
 
     function beginEdit(e) {
+        showDraftPassword = false
         if (e) {
             draftUuid = e.uuid || ""
             draftGroupUuid = e.group_uuid || ""
@@ -280,16 +283,43 @@ Rectangle {
                 FieldCard {
                     visible: ed.entry && ed.entry.username !== ""
                     label: "USERNAME"
-                    Row {
+                    Item {
                         width: parent.width
-                        spacing: 8
-                        GLabel {
-                            width: parent.width - 36
+                        height: Math.max(28, userLbl.contentHeight + 4)
+                        TextEdit {
+                            id: userLbl
+                            anchors.left: parent.left
+                            anchors.right: copyUserBtn.left
+                            anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                             text: ed.entry ? ed.entry.username : ""
+                            textFormat: TextEdit.PlainText
+                            readOnly: true
+                            selectByMouse: true
+                            selectByKeyboard: true
+                            persistentSelection: true
+                            wrapMode: TextEdit.Wrap
+                            renderType: Text.NativeRendering
+                            font.family: Theme.family
                             font.pixelSize: Theme.title
+                            color: Theme.fg
+                            selectionColor: Theme.accent
+                            selectedTextColor: Theme.accentText
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: point => userMenu.popup(userLbl, point.position.x, point.position.y)
+                            }
+                            TextContextMenu {
+                                id: userMenu
+                                target: userLbl
+                                win: ed.win
+                                copyAllLabel: "Copy Username"
+                            }
                         }
                         GButton {
+                            id: copyUserBtn
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
                             width: 28; height: 28
                             iconName: "edit-copy"
                             tip: "Copy Username (Ctrl+B)"
@@ -304,29 +334,120 @@ Rectangle {
                 // Password card with reveal + strength bar
                 FieldCard {
                     label: "PASSWORD"
-                    Row {
+                    Item {
                         width: parent.width
-                        spacing: 6
-                        GLabel {
-                            width: parent.width - 70
+                        height: Math.max(28, pwLbl.contentHeight + 4)
+                        TextEdit {
+                            id: pwLbl
+                            anchors.left: parent.left
+                            anchors.right: pwBtns.left
+                            anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
+                            textFormat: TextEdit.PlainText
+                            readOnly: true
+                            selectByMouse: ed.showPassword
+                            selectByKeyboard: ed.showPassword
+                            persistentSelection: true
+                            wrapMode: TextEdit.Wrap
+                            renderType: Text.NativeRendering
                             font.family: Theme.mono
                             font.pixelSize: Theme.title
+                            color: Theme.fg
+                            selectionColor: Theme.accent
+                            selectedTextColor: Theme.accentText
                             text: !ed.entry ? "" : ed.showPassword ? ed.entry.password : "••••••••••••••••"
+                            Keys.onPressed: ev => {
+                                if (ed.showPassword && (ev.modifiers & Qt.ControlModifier) && ev.key === Qt.Key_C) {
+                                    const chunk = selectedText !== "" ? selectedText : text
+                                    if (chunk !== "") {
+                                        win.lt.copySecret(chunk, true)
+                                        win.toast.show("Password copied.")
+                                        ev.accepted = true
+                                    }
+                                }
+                            }
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: point => pwMenu.popup(pwLbl, point.position.x, point.position.y)
+                            }
+                            MacMenu {
+                                id: pwMenu
+                                dark: Theme.dark
+                                accent: Theme.accent
+                                iconUrl: (n, px) => Theme.iconUrl(n)
+                                popupType: Popup.Item
+                                MacMenuItem {
+                                    visible: ed.showPassword && pwLbl.selectedText !== ""
+                                    height: visible ? implicitHeight : 0
+                                    text: "Copy Selection"
+                                    icon.name: "edit-copy"
+                                    shortcutText: "Ctrl+C"
+                                    onTriggered: {
+                                        win.lt.copySecret(pwLbl.selectedText, true)
+                                        win.toast.show("Copied selection.")
+                                    }
+                                }
+                                MacMenuItem {
+                                    text: "Copy Password"
+                                    icon.name: "edit-copy"
+                                    shortcutText: "Ctrl+C"
+                                    enabled: !!ed.entry && ed.entry.password !== ""
+                                    onTriggered: {
+                                        win.lt.copySecret(ed.entry.password, true)
+                                        win.toast.show("Password copied (clears in " + (win.settings.clipboard_clear_secs || 20) + "s).")
+                                    }
+                                }
+                                MacMenuItem {
+                                    text: ed.showPassword ? "Hide Password" : "Reveal Password"
+                                    icon.name: ed.showPassword ? "view-hidden|password-show-off" : "view-visible|password-show-on"
+                                    onTriggered: ed.showPassword = !ed.showPassword
+                                }
+                                MacMenuSeparator {}
+                                MacMenuItem {
+                                    text: "Auto-Type Password"
+                                    icon.name: "input-keyboard"
+                                    enabled: !!ed.entry && ed.entry.password !== ""
+                                    onTriggered: win.performAutoType(ed.entry.uuid, "pass")
+                                }
+                                MacMenuItem {
+                                    text: "Auto-Type Username & Password"
+                                    icon.name: "input-keyboard"
+                                    enabled: !!ed.entry
+                                    onTriggered: win.performAutoType(ed.entry.uuid, "default")
+                                }
+                                MacMenuSeparator {
+                                    visible: ed.showPassword
+                                    height: visible ? implicitHeight : 0
+                                }
+                                MacMenuItem {
+                                    visible: ed.showPassword
+                                    height: visible ? implicitHeight : 0
+                                    text: "Select All"
+                                    icon.name: "edit-select-all"
+                                    shortcutText: "Ctrl+A"
+                                    onTriggered: { pwLbl.forceActiveFocus(); pwLbl.selectAll() }
+                                }
+                            }
                         }
-                        GButton {
-                            width: 28; height: 28
-                            iconName: ed.showPassword ? "view-hidden|password-show-off" : "view-visible|password-show-on"
-                            tip: ed.showPassword ? "Hide password" : "Reveal password"
-                            onClicked: ed.showPassword = !ed.showPassword
-                        }
-                        GButton {
-                            width: 28; height: 28
-                            iconName: "edit-copy"
-                            tip: "Copy Password (Ctrl+C — auto-clears & excluded from clipboard history)"
-                            onClicked: {
-                                win.lt.copySecret(ed.entry.password, true)
-                                win.toast.show("Password copied (clears in " + (win.settings.clipboard_clear_secs || 20) + "s).")
+                        Row {
+                            id: pwBtns
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+                            GButton {
+                                width: 28; height: 28
+                                iconName: ed.showPassword ? "view-hidden|password-show-off" : "view-visible|password-show-on"
+                                tip: ed.showPassword ? "Hide password" : "Reveal password"
+                                onClicked: ed.showPassword = !ed.showPassword
+                            }
+                            GButton {
+                                width: 28; height: 28
+                                iconName: "edit-copy"
+                                tip: "Copy Password (Ctrl+C — auto-clears & excluded from clipboard history)"
+                                onClicked: {
+                                    win.lt.copySecret(ed.entry.password, true)
+                                    win.toast.show("Password copied (clears in " + (win.settings.clipboard_clear_secs || 20) + "s).")
+                                }
                             }
                         }
                     }
@@ -358,22 +479,57 @@ Rectangle {
                 FieldCard {
                     visible: ed.entry && ed.entry.has_totp === true
                     label: "ONE-TIME PASSWORD (2FA / TOTP)"
-                    Row {
+                    Item {
                         width: parent.width
-                        spacing: 10
+                        height: Math.max(32, totpLbl.implicitHeight)
                         GLabel {
+                            id: totpLbl
+                            anchors.left: parent.left
                             anchors.verticalCenter: parent.verticalCenter
                             font.family: Theme.mono
                             font.pixelSize: Math.round(22 * Theme.pt)
                             font.bold: true
                             color: Theme.accent
                             text: ed.formatTotp((ed.liveTotp || {}).code || "")
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: point => totpMenu.popup(totpLbl, point.position.x, point.position.y)
+                            }
+                            MacMenu {
+                                id: totpMenu
+                                dark: Theme.dark
+                                accent: Theme.accent
+                                iconUrl: (n, px) => Theme.iconUrl(n)
+                                popupType: Popup.Item
+                                MacMenuItem {
+                                    text: "Copy 2FA Code"
+                                    icon.name: "edit-copy"
+                                    shortcutText: "Ctrl+T"
+                                    onTriggered: {
+                                        const code = (ed.liveTotp || {}).code || ""
+                                        if (code) {
+                                            win.lt.copySecret(code, true)
+                                            win.toast.show("2FA code copied.")
+                                        }
+                                    }
+                                }
+                                MacMenuItem {
+                                    text: "Auto-Type 2FA Code"
+                                    icon.name: "input-keyboard"
+                                    enabled: !!ed.entry
+                                    onTriggered: win.performAutoType(ed.entry.uuid, "totp")
+                                }
+                            }
                         }
                         Column {
+                            anchors.left: totpLbl.right
+                            anchors.leftMargin: 12
+                            anchors.right: copyTotpBtn.left
+                            anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 170
                             spacing: 4
                             GLabel {
+                                width: parent.width
                                 font.pixelSize: Theme.caption
                                 color: Theme.fgSecondary
                                 text: "Refreshes in " + ((ed.liveTotp || {}).remaining || 30) + "s"
@@ -390,6 +546,8 @@ Rectangle {
                             }
                         }
                         GButton {
+                            id: copyTotpBtn
+                            anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             width: 28; height: 28
                             iconName: "edit-copy"
@@ -409,44 +567,127 @@ Rectangle {
                 FieldCard {
                     visible: ed.entry && ed.entry.url !== ""
                     label: "WEBSITE"
-                    Row {
+                    Item {
                         width: parent.width
-                        spacing: 6
-                        GLabel {
-                            width: parent.width - 68
+                        height: Math.max(28, urlLbl.contentHeight + 4)
+                        TextEdit {
+                            id: urlLbl
+                            anchors.left: parent.left
+                            anchors.right: urlBtns.left
+                            anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                             text: ed.entry ? ed.entry.url : ""
+                            textFormat: TextEdit.PlainText
+                            readOnly: true
+                            selectByMouse: true
+                            selectByKeyboard: true
+                            persistentSelection: true
+                            wrapMode: TextEdit.WrapAnywhere
+                            renderType: Text.NativeRendering
+                            font.family: Theme.family
+                            font.pixelSize: Theme.body
                             color: Theme.accent
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: win.lt.openUrl(ed.entry.url)
+                            selectionColor: Theme.accent
+                            selectedTextColor: Theme.accentText
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: point => urlMenu.popup(urlLbl, point.position.x, point.position.y)
+                            }
+                            TextContextMenu {
+                                id: urlMenu
+                                target: urlLbl
+                                win: ed.win
+                                copyAllLabel: "Copy URL"
+                                openUrl: ed.entry ? ed.entry.url : ""
                             }
                         }
-                        GButton {
-                            width: 28; height: 28
-                            iconName: "internet-web-browser|globe"
-                            tip: "Open in browser"
-                            onClicked: win.lt.openUrl(ed.entry.url)
-                        }
-                        GButton {
-                            width: 28; height: 28
-                            iconName: "edit-copy"
-                            tip: "Copy URL"
-                            onClicked: { win.lt.copySecret(ed.entry.url, false); win.toast.show("URL copied.") }
+                        Row {
+                            id: urlBtns
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+                            GButton {
+                                width: 28; height: 28
+                                iconName: "internet-web-browser|globe"
+                                tip: "Open in browser"
+                                onClicked: win.lt.openUrl(ed.entry.url)
+                            }
+                            GButton {
+                                width: 28; height: 28
+                                iconName: "edit-copy"
+                                tip: "Copy URL"
+                                onClicked: { win.lt.copySecret(ed.entry.url, false); win.toast.show("URL copied.") }
+                            }
                         }
                     }
                 }
 
-                // Notes card
+                // Notes card (selectable + copy button)
                 FieldCard {
                     visible: ed.entry && ed.entry.notes !== ""
                     label: "NOTES"
-                    GLabel {
+                    Item {
                         width: parent.width
-                        text: ed.entry ? ed.entry.notes : ""
-                        wrapMode: Text.Wrap
-                        elide: Text.ElideNone
+                        height: Math.max(28, notesView.contentHeight + 4)
+
+                        TextEdit {
+                            id: notesView
+                            anchors.left: parent.left
+                            anchors.right: notesCopyBtn.left
+                            anchors.rightMargin: 8
+                            anchors.top: parent.top
+                            anchors.topMargin: 2
+                            text: ed.entry ? ed.entry.notes : ""
+                            textFormat: TextEdit.PlainText
+                            readOnly: true
+                            selectByMouse: true
+                            selectByKeyboard: true
+                            persistentSelection: true
+                            wrapMode: TextEdit.Wrap
+                            renderType: Text.NativeRendering
+                            font.family: Theme.family
+                            font.pixelSize: Theme.body
+                            color: Theme.fg
+                            selectionColor: Theme.accent
+                            selectedTextColor: Theme.accentText
+                            Keys.onPressed: ev => {
+                                if ((ev.modifiers & Qt.ControlModifier) && ev.key === Qt.Key_C) {
+                                    const chunk = selectedText !== "" ? selectedText : text
+                                    if (chunk !== "") {
+                                        win.lt.copySecret(chunk, true)
+                                        win.toast.show(selectedText !== "" ? "Selected notes copied." : "Notes copied.")
+                                        ev.accepted = true
+                                    }
+                                }
+                            }
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: point => notesMenu.popup(notesView, point.position.x, point.position.y)
+                            }
+                            TextContextMenu {
+                                id: notesMenu
+                                target: notesView
+                                win: ed.win
+                                secretCopy: true
+                                copyAllLabel: "Copy All Notes"
+                            }
+                        }
+
+                        GButton {
+                            id: notesCopyBtn
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            width: 28; height: 28
+                            iconName: "edit-copy"
+                            tip: notesView.selectedText !== "" ? "Copy selected notes" : "Copy notes"
+                            onClicked: {
+                                const chunk = notesView.selectedText !== "" ? notesView.selectedText : (ed.entry ? ed.entry.notes : "")
+                                if (chunk !== "") {
+                                    win.lt.copySecret(chunk, true)
+                                    win.toast.show(notesView.selectedText !== "" ? "Selected notes copied." : "Notes copied.")
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -456,13 +697,60 @@ Rectangle {
                     label: "CUSTOM FIELDS"
                     Repeater {
                         model: ed.entry ? (ed.entry.custom_fields || []) : []
-                        delegate: Row {
+                        delegate: Item {
                             required property var modelData
                             width: parent.width
-                            spacing: 8
-                            GLabel { width: 130; text: modelData.key; color: Theme.fgSecondary; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
-                            GLabel { width: parent.width - 174; text: modelData.protected ? "••••••••" : modelData.value; font.family: Theme.mono; anchors.verticalCenter: parent.verticalCenter }
+                            height: Math.max(36, cfCol.implicitHeight + 4)
+                            Column {
+                                id: cfCol
+                                anchors.left: parent.left
+                                anchors.right: cfCopy.left
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 2
+                                GLabel {
+                                    width: parent.width
+                                    text: modelData.key
+                                    color: Theme.fgSecondary
+                                    font.pixelSize: Theme.caption
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                TextEdit {
+                                    id: cfVal
+                                    width: parent.width
+                                    text: modelData.protected ? "••••••••" : modelData.value
+                                    textFormat: TextEdit.PlainText
+                                    readOnly: true
+                                    selectByMouse: !modelData.protected
+                                    selectByKeyboard: !modelData.protected
+                                    persistentSelection: true
+                                    wrapMode: TextEdit.WrapAnywhere
+                                    renderType: Text.NativeRendering
+                                    font.family: Theme.mono
+                                    font.pixelSize: Theme.body
+                                    color: Theme.fg
+                                    selectionColor: Theme.accent
+                                    selectedTextColor: Theme.accentText
+                                    TapHandler {
+                                        acceptedButtons: Qt.RightButton
+                                        onTapped: point => cfMenu.popup(cfVal, point.position.x, point.position.y)
+                                    }
+                                    TextContextMenu {
+                                        id: cfMenu
+                                        target: cfVal
+                                        win: ed.win
+                                        masked: !!modelData.protected
+                                        secretCopy: !!modelData.protected
+                                        copyAllLabel: "Copy " + modelData.key
+                                        copyAllValue: modelData.value || ""
+                                    }
+                                }
+                            }
                             GButton {
+                                id: cfCopy
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
                                 width: 26; height: 26
                                 iconName: "edit-copy"
                                 tip: "Copy " + modelData.key
@@ -472,9 +760,10 @@ Rectangle {
                     }
                 }
 
-                // Tags
-                Row {
+                // Tags (wrapping flow)
+                Flow {
                     visible: ed.entry && (ed.entry.tags || []).length > 0
+                    width: parent.width
                     spacing: 6
                     Repeater {
                         model: ed.entry ? (ed.entry.tags || []) : []
@@ -488,72 +777,24 @@ Rectangle {
                     }
                 }
 
-                // History (preserves every previous edit & cloud merge version)
                 FieldCard {
                     visible: ed.entry && (ed.entry.history || []).length > 0
-                    label: "VERSION HISTORY (" + (ed.entry ? (ed.entry.history || []).length : 0) + " SAVED)"
-                    Repeater {
-                        model: ed.entry ? (ed.entry.history || []) : []
-                        delegate: Rectangle {
-                            id: hrow
-                            required property var modelData
-                            property bool revealOld: false
-                            width: parent.width
-                            height: 34
-                            radius: Theme.radius
-                            color: Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, 0.04)
-                            Row {
-                                anchors.fill: parent
-                                anchors.leftMargin: 8; anchors.rightMargin: 6
-                                spacing: 6
-                                Column {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width - 138
-                                    GLabel {
-                                        width: parent.width
-                                        text: (modelData.modified || "Previous") + " · " + (modelData.username || modelData.title)
-                                        font.pixelSize: Theme.small
-                                    }
-                                    GLabel {
-                                        width: parent.width
-                                        font.family: Theme.mono
-                                        font.pixelSize: Theme.caption
-                                        color: Theme.fgSecondary
-                                        text: hrow.revealOld ? (modelData.password || "(empty)") : "••••••••••••"
-                                    }
-                                }
-                                GButton {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 24; height: 24
-                                    iconName: hrow.revealOld ? "view-hidden|password-show-off" : "view-visible|password-show-on"
-                                    iconSize: 13
-                                    tip: hrow.revealOld ? "Hide old password" : "Reveal old password"
-                                    onClicked: hrow.revealOld = !hrow.revealOld
-                                }
-                                GButton {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 24; height: 24
-                                    iconName: "edit-copy"
-                                    iconSize: 13
-                                    tip: "Copy old password"
-                                    onClicked: {
-                                        win.lt.copySecret(modelData.password || "", true)
-                                        win.toast.show("Copied previous password.")
-                                    }
-                                }
-                                GButton {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    flat: false; height: 22; text: "Restore"
-                                    tip: "Restore this previous version (current version is kept in history)"
-                                    onClicked: win.api("restore_history", { uuid: ed.entry.uuid, index: modelData.index }, () => win.toast.show("Restored historical version."))
-                                }
-                            }
-                        }
+                    label: "VERSION HISTORY"
+                    GLabel {
+                        text: (ed.entry ? (ed.entry.history || []).length : 0) + " saved versions"
+                        color: Theme.fgSecondary
+                    }
+                    GButton {
+                        text: "Browse All Versions…"
+                        onClicked: versionHistory.openEntry(ed.entry)
                     }
                 }
+
             }
         }
     }
+
+    HistorySheet { id: versionHistory; win: ed.win }
 
     // Inline Editor (create / edit mode)
     Item {
@@ -607,11 +848,21 @@ Rectangle {
                     Row {
                         width: parent.width; spacing: 6
                         GField {
-                            width: parent.width - genInlineBtn.width - 6
+                            width: parent.width - genInlineBtn.width - revealDraftBtn.width - 12
                             font.family: Theme.mono
                             text: ed.draftPassword
+                            echoMode: ed.showDraftPassword ? TextInput.Normal : TextInput.Password
+                            passwordCharacter: "*"
                             onTextChanged: ed.draftPassword = text
                             placeholderText: "Password"
+                        }
+                        GButton {
+                            id: revealDraftBtn
+                            text: ed.showDraftPassword ? "Hide" : "Show"
+                            flat: false
+                            iconName: ed.showDraftPassword ? "view-hidden|password-show-off" : "view-visible|password-show-on"
+                            tip: ed.showDraftPassword ? "Hide password" : "Show password"
+                            onClicked: ed.showDraftPassword = !ed.showDraftPassword
                         }
                         GButton {
                             id: genInlineBtn
@@ -671,6 +922,7 @@ Rectangle {
                         radius: Theme.radius
                         color: Theme.field
                         TextArea {
+                            id: editNotesArea
                             anchors.fill: parent
                             anchors.margins: 8
                             text: ed.draftNotes
@@ -679,8 +931,19 @@ Rectangle {
                             font.pixelSize: Theme.body
                             renderType: Text.NativeRendering
                             color: Theme.fg
+                            selectionColor: Theme.accent
+                            selectedTextColor: Theme.accentText
+                            persistentSelection: true
                             wrapMode: TextEdit.Wrap
                             background: null
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: point => editNotesMenu.popup(editNotesArea, point.position.x, point.position.y)
+                            }
+                            TextContextMenu {
+                                id: editNotesMenu
+                                target: editNotesArea
+                            }
                         }
                     }
                 }

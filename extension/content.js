@@ -1,9 +1,62 @@
 // Latch Browser — Content Script
-// Detects login forms, injects a subtle Latch autofill badge on password/user
-// inputs, fills credentials on command, and offers to save submitted logins.
+// Smart form & Shadow DOM login detector, inline Latch icons, isolated Shadow DOM
+// credential dropdown, inline password generator, interactive custom field picker,
+// multi-step login support, split-box TOTP fill, and Save/Update banner.
 
 (() => {
+  if (window.__latchContentLoaded) return;
+  window.__latchContentLoaded = true;
+
+  const isTopFrame = window === window.top;
+  const HOST_NAME = location.hostname.toLowerCase();
+
+  let pageCtx = {
+    host: HOST_NAME,
+    settings: {
+      autoFillSingle: false,
+      autoSubmit: false,
+      showFieldIcons: true,
+      showTotpIcon: true,
+      showGeneratorIcon: true,
+      offerSaveCredentials: true,
+    },
+    sitePref: {},
+    customMapping: null,
+    ignored: false,
+    connected: false,
+    locked: false,
+    entries: [],
+    pendingSave: null,
+  };
+
+  let detected = { user: null, password: null, confirmPassword: null, totp: null, otpGroup: [] };
+  let autoFilledOnce = false;
+  let lastTypedUsername = '';
+
+  // Remember username across multi-step logins (e.g. Google/Microsoft/Okta step 1 -> step 2).
+  try {
+    const remembered = sessionStorage.getItem('__latch_last_user');
+    if (remembered) lastTypedUsername = remembered;
+  } catch {}
+
+  function sendBg(msg) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(msg, (resp) => {
+          if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
+          else resolve(resp || { ok: false });
+        });
+      } catch (e) {
+        resolve({ ok: false, error: e.message });
+      }
+    });
+  }
+
+  // ---- React / Vue / Angular safe native value setter ----
+
   function setNativeValue(el, value) {
+    if (!el) return;
+    el.focus();
     const proto = Object.getPrototypeOf(el);
     const desc = Object.getOwnPropertyDescriptor(proto, 'value');
     if (desc && desc.set) {
@@ -11,54 +64,1058 @@
     } else {
       el.value = value;
     }
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+    el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, composed: true, key: 'a' }));
   }
 
-  function findLoginFields() {
-    const pwInputs = Array.from(document.querySelectorAll('input[type="password"]')).filter(
-      (el) => el.offsetParent !== null
-    );
-    if (!pwInputs.length) return { user: null, password: null };
-    const password = pwInputs[0];
-    const form = password.closest('form') || document;
-    const candidates = Array.from(
-      form.querySelectorAll('input[type="email"], input[type="text"], input[autocomplete="username"], input:not([type])')
-    ).filter((el) => el.offsetParent !== null && !el.disabled && !el.readOnly);
-    let user = null;
-    for (const c of candidates) {
-      if (c.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING) {
-        user = c;
+  // ---- Deep DOM & Open Shadow DOM input discovery ----
+
+  function collectInputs(root = document, out = []) {
+    const list = root.querySelectorAll('input');
+    for (const el of list) out.push(el);
+    const all = root.querySelectorAll('*');
+    for (const node of all) {
+      if (node.shadowRoot) collectInputs(node.shadowRoot, out);
+    }
+    return out;
+  }
+
+  function isVisibleInput(el) {
+    if (!el || el.disabled || el.readOnly) return false;
+    const type = (el.type || 'text').toLowerCase();
+    if (['hidden', 'submit', 'button', 'checkbox', 'radio', 'file', 'image', 'reset', 'range', 'color', 'date'].includes(type)) {
+      return false;
+    }
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) {
+      return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width >= 20 && r.height >= 14;
+  }
+
+  function fieldHints(el) {
+    return [
+      el.autocomplete || '',
+      el.name || '',
+      el.id || '',
+      el.placeholder || '',
+      el.getAttribute('aria-label') || '',
+      el.getAttribute('inputmode') || '',
+    ]
+      .join(' ')
+      .toLowerCase();
+  }
+
+  function isTotpCandidate(el) {
+    const type = (el.type || 'text').toLowerCase();
+    if (!['text', 'tel', 'number', 'password'].includes(type)) return false;
+    const ac = (el.autocomplete || '').toLowerCase();
+    if (ac === 'one-time-code') return true;
+    const h = fieldHints(el);
+    return /\b(totp|otp|2fa|mfa|two.?factor|auth.?code|verification.?code|security.?code|passcode|token)\b/.test(h);
+  }
+
+  function isUsernameCandidate(el) {
+    const type = (el.type || 'text').toLowerCase();
+    if (!['email', 'text', 'tel', ''].includes(type)) return false;
+    if (isTotpCandidate(el)) return false;
+    const h = fieldHints(el);
+    if (/\b(search|query|filter|coupon|promo|zip|postal|city|country|address|card|cc-|cvv|cvc)\b/.test(h)) {
+      return false;
+    }
+    if (type === 'email') return true;
+    return /\b(user|username|login|email|e-mail|account|identifier|handle|member|signin|sign-in|userid|uid)\b/.test(h);
+  }
+
+  function isNewPasswordField(el) {
+    if (!el) return false;
+    const ac = (el.autocomplete || '').toLowerCase();
+    if (ac === 'new-password') return true;
+    const h = fieldHints(el);
+    return /\b(new.?pass|confirm|repeat|retype|re-enter|signup|sign.?up|register|create.?pass)\b/.test(h);
+  }
+
+  function detectSplitOtpGroup(inputs) {
+    const singles = inputs.filter((el) => {
+      const ml = el.maxLength;
+      return (ml === 1) && ['text', 'tel', 'number', 'password'].includes((el.type || 'text').toLowerCase());
+    });
+    if (singles.length >= 6 && singles.length <= 8) {
+      // Check they share a close parent container
+      const firstParent = singles[0].parentElement?.parentElement || singles[0].parentElement;
+      const group = singles.filter((el) => firstParent && firstParent.contains(el));
+      if (group.length >= 6) return group;
+    }
+    return [];
+  }
+
+  function queryCustom(selector) {
+    if (!selector) return null;
+    try {
+      const el = document.querySelector(selector);
+      return el && isVisibleInput(el) ? el : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function detectFields() {
+    const inputs = collectInputs().filter(isVisibleInput);
+    const custom = pageCtx.customMapping || {};
+
+    let user = queryCustom(custom.user);
+    let password = queryCustom(custom.password);
+    let totp = queryCustom(custom.totp);
+    let confirmPassword = null;
+
+    const pwInputs = inputs.filter((el) => (el.type || '').toLowerCase() === 'password');
+    if (!password && pwInputs.length) {
+      password = pwInputs[0];
+      if (pwInputs.length >= 2) {
+        const sameForm = pwInputs.filter((p) => p.form === password.form);
+        if (sameForm.length >= 2) {
+          // If 3 password fields (current, new, confirm), prefer new + confirm for generator
+          if (sameForm.length >= 3) {
+            password = sameForm[1];
+            confirmPassword = sameForm[2];
+          } else {
+            confirmPassword = sameForm[1];
+          }
+        }
       }
     }
-    return { user: user || candidates[0] || null, password };
+
+    if (!user) {
+      const scope = password?.closest('form') || document;
+      const scopedInputs = inputs.filter((el) => scope.contains(el) && el !== password && el !== confirmPassword);
+      const userMatches = scopedInputs.filter(isUsernameCandidate);
+      if (password) {
+        // Pick the last username-like input appearing before the password field
+        for (const c of userMatches) {
+          if (c.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING) user = c;
+        }
+        if (!user) {
+          const generic = scopedInputs.filter(
+            (el) => ['text', 'email', 'tel'].includes((el.type || 'text').toLowerCase()) && !isTotpCandidate(el)
+          );
+          for (const c of generic) {
+            if (c.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING) user = c;
+          }
+        }
+      } else if (userMatches.length) {
+        // Multi-step login (step 1: username/email only, no password field yet)
+        user = userMatches[0];
+      }
+    }
+
+    const otpGroup = detectSplitOtpGroup(inputs);
+    if (!totp) {
+      totp = inputs.find((el) => el !== user && el !== password && isTotpCandidate(el)) || otpGroup[0] || null;
+    }
+
+    detected = { user, password, confirmPassword, totp, otpGroup };
+    return detected;
   }
 
-  function fillCredentials(login, password) {
-    const { user, password: pw } = findLoginFields();
-    if (user && login) setNativeValue(user, login);
-    if (pw && password) setNativeValue(pw, password);
-    return Boolean(user || pw);
+  function makeSelector(el) {
+    if (!el) return '';
+    if (el.id) return `#${CSS.escape(el.id)}`;
+    if (el.name) return `${el.tagName.toLowerCase()}[name="${CSS.escape(el.name)}"]`;
+    const parts = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1 && parts.length < 4) {
+      let seg = cur.tagName.toLowerCase();
+      const parent = cur.parentElement;
+      if (parent) {
+        const siblings = Array.from(parent.children).filter((c) => c.tagName === cur.tagName);
+        if (siblings.length > 1) {
+          seg += `:nth-of-type(${siblings.indexOf(cur) + 1})`;
+        }
+      }
+      parts.unshift(seg);
+      cur = parent;
+    }
+    return parts.join(' > ');
   }
+
+  // ---- Isolated Closed Shadow DOM Overlay ----
+
+  let hostEl = null;
+  let shadow = null;
+  let iconsLayer = null;
+  let popupLayer = null;
+  let bannerLayer = null;
+  let toastLayer = null;
+  let pickerLayer = null;
+
+  const OVERLAY_CSS = `
+    :host { all: initial; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif; }
+    .icon-btn {
+      position: fixed;
+      z-index: 2147483640;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      border: 1px solid rgba(10, 132, 255, 0.35);
+      background: rgba(28, 28, 32, 0.88);
+      backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.28);
+      transition: transform 0.1s ease, background 0.12s ease;
+    }
+    .icon-btn:hover { transform: scale(1.08); background: #0a84ff; border-color: #0a84ff; }
+    .icon-btn svg { width: 13px; height: 13px; fill: #f5f5f7; pointer-events: none; }
+    .icon-btn.gen { border-color: rgba(48, 209, 88, 0.45); }
+    .icon-btn.gen:hover { background: #30d158; border-color: #30d158; }
+    .icon-btn.totp { border-color: rgba(255, 159, 10, 0.45); }
+    .icon-btn.totp:hover { background: #ff9f0a; border-color: #ff9f0a; }
+    .glass {
+      background: rgba(28, 28, 32, 0.94);
+      backdrop-filter: blur(20px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      color: #f5f5f7;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+      font-size: 13px;
+      line-height: 1.35;
+    }
+    @media (prefers-color-scheme: light) {
+      .glass {
+        background: rgba(250, 250, 252, 0.96);
+        border-color: rgba(0, 0, 0, 0.12);
+        color: #1d1d1f;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+      }
+      .muted { color: rgba(0, 0, 0, 0.55) !important; }
+      .item:hover, .item.active { background: rgba(0, 122, 255, 0.14) !important; }
+      .sep { background: rgba(0, 0, 0, 0.09) !important; }
+      .btn-sec { background: rgba(0, 0, 0, 0.06) !important; color: #1d1d1f !important; }
+      .select { background: rgba(0, 0, 0, 0.05) !important; color: #1d1d1f !important; border-color: rgba(0,0,0,0.14) !important; }
+      .mono-box { background: rgba(0, 0, 0, 0.05) !important; }
+    }
+    .dropdown {
+      position: fixed;
+      z-index: 2147483645;
+      min-width: 260px;
+      max-width: 340px;
+      padding: 6px;
+    }
+    .dd-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.55);
+    }
+    .item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .item:hover, .item.active { background: rgba(10, 132, 255, 0.28); }
+    .item-meta { min-width: 0; flex: 1; }
+    .item-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .item-sub { font-size: 11.5px; color: rgba(255, 255, 255, 0.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(10, 132, 255, 0.22);
+      color: #64d2ff;
+      flex-shrink: 0;
+    }
+    .sep { height: 1px; background: rgba(255, 255, 255, 0.1); margin: 5px 4px; }
+    .muted { color: rgba(255, 255, 255, 0.6); font-size: 12px; }
+    .row { display: flex; align-items: center; gap: 6px; }
+    .btn {
+      border: 0;
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-pri { background: #0a84ff; color: #fff; }
+    .btn-pri:hover { background: #2693ff; }
+    .btn-sec { background: rgba(255, 255, 255, 0.1); color: #f5f5f7; }
+    .btn-sec:hover { background: rgba(255, 255, 255, 0.18); }
+    .mono-box {
+      font-family: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+      font-size: 12.5px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      word-break: break-all;
+      margin: 6px 0 8px;
+      user-select: all;
+    }
+    .banner {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 2147483647;
+      width: 340px;
+      padding: 14px;
+    }
+    .banner-title { font-weight: 700; font-size: 13.5px; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between; }
+    .select {
+      width: 100%;
+      margin: 8px 0;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f5f5f7;
+      font-size: 12px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 2147483647;
+      padding: 9px 14px;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+    .picker-hud {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2147483647;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .picker-box {
+      position: fixed;
+      z-index: 2147483644;
+      pointer-events: none;
+      border: 2px solid #0a84ff;
+      background: rgba(10, 132, 255, 0.14);
+      border-radius: 6px;
+    }
+  `;
+
+  function ensureOverlay() {
+    if (shadow) return;
+    hostEl = document.createElement('div');
+    hostEl.setAttribute('data-latch-ui', '1');
+    hostEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483640;';
+    shadow = hostEl.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = OVERLAY_CSS;
+    shadow.appendChild(style);
+    iconsLayer = document.createElement('div');
+    popupLayer = document.createElement('div');
+    bannerLayer = document.createElement('div');
+    toastLayer = document.createElement('div');
+    pickerLayer = document.createElement('div');
+    for (const l of [iconsLayer, popupLayer, bannerLayer, toastLayer, pickerLayer]) {
+      l.style.pointerEvents = 'auto';
+      shadow.appendChild(l);
+    }
+    (document.body || document.documentElement).appendChild(hostEl);
+  }
+
+  let toastTimer = null;
+  function showToast(message) {
+    if (!isTopFrame) return;
+    ensureOverlay();
+    toastLayer.innerHTML = '';
+    const el = document.createElement('div');
+    el.className = 'glass toast';
+    el.textContent = message;
+    toastLayer.appendChild(el);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastLayer.innerHTML = '';
+    }, 2800);
+  }
+
+  function closePopups() {
+    if (popupLayer) popupLayer.innerHTML = '';
+  }
+
+  // ---- Inline Latch Field Icons ----
+
+  const SVG_LOCK = '<svg viewBox="0 0 24 24"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 5a3 3 0 1 1 6 0v3H9V7zm3 6.5a1.5 1.5 0 0 1 .75 2.8V18h-1.5v-1.7A1.5 1.5 0 0 1 12 13.5z"/></svg>';
+  const SVG_KEY = '<svg viewBox="0 0 24 24"><path d="M7 14a5 5 0 1 1 4.58-7H22v4h-2v3h-3v-3h-5.42A5 5 0 0 1 7 14zm0-7a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>';
+  const SVG_CLOCK = '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 10.4 3.3 1.9-.8 1.4L11 13V7h2z"/></svg>';
+
+  const attachedIcons = [];
+
+  function renderFieldIcons() {
+    if (!pageCtx.settings.showFieldIcons || pageCtx.ignored) {
+      if (iconsLayer) iconsLayer.innerHTML = '';
+      attachedIcons.length = 0;
+      return;
+    }
+    ensureOverlay();
+    iconsLayer.innerHTML = '';
+    attachedIcons.length = 0;
+
+    const specs = [];
+    if (detected.user) specs.push({ el: detected.user, kind: 'login', title: 'Latch: Fill login', svg: SVG_LOCK });
+    if (detected.password) {
+      if (isNewPasswordField(detected.password) && pageCtx.settings.showGeneratorIcon) {
+        specs.push({ el: detected.password, kind: 'gen', title: 'Latch: Generate strong password', svg: SVG_KEY });
+      } else {
+        specs.push({ el: detected.password, kind: 'login', title: 'Latch: Fill login', svg: SVG_LOCK });
+      }
+    }
+    if (detected.totp && pageCtx.settings.showTotpIcon) {
+      specs.push({ el: detected.totp, kind: 'totp', title: 'Latch: Fill 2FA code', svg: SVG_CLOCK });
+    }
+
+    for (const sp of specs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'icon-btn' + (sp.kind === 'gen' ? ' gen' : sp.kind === 'totp' ? ' totp' : '');
+      btn.title = sp.title;
+      btn.innerHTML = sp.svg;
+      btn.addEventListener('mousedown', (ev) => ev.preventDefault());
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (sp.kind === 'gen') {
+          openGeneratorPopover(sp.el);
+        } else {
+          openCredentialDropdown(sp.el, sp.kind);
+        }
+      });
+      iconsLayer.appendChild(btn);
+      attachedIcons.push({ el: sp.el, btn });
+    }
+    positionIcons();
+  }
+
+  function positionIcons() {
+    for (const item of attachedIcons) {
+      if (!document.contains(item.el) || !isVisibleInput(item.el)) {
+        item.btn.style.display = 'none';
+        continue;
+      }
+      const r = item.el.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) {
+        item.btn.style.display = 'none';
+        continue;
+      }
+      item.btn.style.display = 'flex';
+      item.btn.style.left = `${Math.round(r.right - 28)}px`;
+      item.btn.style.top = `${Math.round(r.top + (r.height - 22) / 2)}px`;
+    }
+  }
+
+  // ---- Inline Credential Dropdown ----
+
+  async function openCredentialDropdown(anchorEl, kind) {
+    ensureOverlay();
+    closePopups();
+    // Refresh fresh logins before showing
+    const ctxResp = await sendBg({ type: 'get-page-context', url: location.href });
+    if (ctxResp?.ok && ctxResp.data) pageCtx = { ...pageCtx, ...ctxResp.data };
+
+    const r = anchorEl.getBoundingClientRect();
+    const box = document.createElement('div');
+    box.className = 'glass dropdown';
+    box.style.left = `${Math.max(8, Math.min(window.innerWidth - 310, Math.round(r.left)))}px`;
+    box.style.top = `${Math.min(window.innerHeight - 160, Math.round(r.bottom + 6))}px`;
+
+    const hdr = document.createElement('div');
+    hdr.className = 'dd-hdr';
+    hdr.innerHTML = `<span>Latch · ${kind === 'totp' ? '2FA Codes' : 'Logins'}</span>`;
+    box.appendChild(hdr);
+
+    if (!pageCtx.connected && !pageCtx.locked) {
+      const m = document.createElement('div');
+      m.className = 'muted';
+      m.style.padding = '6px 8px';
+      m.textContent = 'Latch is not connected. Open Latch desktop app and pair this browser.';
+      box.appendChild(m);
+    } else if (pageCtx.locked) {
+      const m = document.createElement('div');
+      m.className = 'muted';
+      m.style.padding = '6px 8px';
+      m.textContent = 'Vault is locked — unlock Latch to autofill.';
+      box.appendChild(m);
+    } else if (!pageCtx.entries.length) {
+      const m = document.createElement('div');
+      m.className = 'muted';
+      m.style.padding = '6px 8px';
+      m.textContent = `No saved logins for ${HOST_NAME}.`;
+      box.appendChild(m);
+    } else {
+      let activeIdx = 0;
+      const rows = [];
+      const selectEntry = async (entry) => {
+        closePopups();
+        if (kind === 'totp') {
+          let code = entry.totp;
+          if (!code && entry.uuid) {
+            const t = await sendBg({ type: 'get-totp', uuid: entry.uuid });
+            if (t?.ok && t.data?.totp) code = t.data.totp;
+          }
+          if (code) fillTotp(code, anchorEl);
+          else showToast('No 2FA code for this entry.');
+        } else {
+          fillCredentials(entry.login, entry.password, 'both', pageCtx.settings.autoSubmit);
+        }
+      };
+
+      pageCtx.entries.forEach((entry, idx) => {
+        const item = document.createElement('div');
+        item.className = 'item' + (idx === 0 ? ' active' : '');
+        const meta = document.createElement('div');
+        meta.className = 'item-meta';
+        const t = document.createElement('div');
+        t.className = 'item-title';
+        t.textContent = entry.name || 'Untitled';
+        const u = document.createElement('div');
+        u.className = 'item-sub';
+        u.textContent = entry.login || entry.uuid || '';
+        meta.appendChild(t);
+        meta.appendChild(u);
+        item.appendChild(meta);
+        if (entry.totp) {
+          const b = document.createElement('span');
+          b.className = 'badge';
+          b.textContent = kind === 'totp' ? entry.totp : '2FA';
+          item.appendChild(b);
+        }
+        item.addEventListener('mouseenter', () => {
+          rows.forEach((x) => x.classList.remove('active'));
+          item.classList.add('active');
+          activeIdx = idx;
+        });
+        item.addEventListener('mousedown', (ev) => ev.preventDefault());
+        item.addEventListener('click', () => selectEntry(entry));
+        box.appendChild(item);
+        rows.push(item);
+      });
+
+      const onKey = (ev) => {
+        if (!popupLayer.contains(box)) {
+          window.removeEventListener('keydown', onKey, true);
+          return;
+        }
+        if (ev.key === 'Escape') {
+          closePopups();
+          window.removeEventListener('keydown', onKey, true);
+          ev.preventDefault();
+        } else if (ev.key === 'ArrowDown') {
+          activeIdx = (activeIdx + 1) % rows.length;
+          rows.forEach((x, i) => x.classList.toggle('active', i === activeIdx));
+          ev.preventDefault();
+        } else if (ev.key === 'ArrowUp') {
+          activeIdx = (activeIdx - 1 + rows.length) % rows.length;
+          rows.forEach((x, i) => x.classList.toggle('active', i === activeIdx));
+          ev.preventDefault();
+        } else if (ev.key === 'Enter') {
+          selectEntry(pageCtx.entries[activeIdx]);
+          window.removeEventListener('keydown', onKey, true);
+          ev.preventDefault();
+        }
+      };
+      window.addEventListener('keydown', onKey, true);
+    }
+
+    const sep = document.createElement('div');
+    sep.className = 'sep';
+    box.appendChild(sep);
+
+    const footer = document.createElement('div');
+    footer.className = 'row';
+    footer.style.justifyContent = 'space-between';
+    footer.style.padding = '2px 4px';
+    const genBtn = document.createElement('button');
+    genBtn.className = 'btn btn-sec';
+    genBtn.textContent = 'Generate Password';
+    genBtn.addEventListener('click', () => openGeneratorPopover(detected.password || anchorEl));
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'btn btn-sec';
+    closeBtn.textContent = 'Close';
+    closeBtn.addEventListener('click', closePopups);
+    footer.appendChild(genBtn);
+    footer.appendChild(closeBtn);
+    box.appendChild(footer);
+
+    popupLayer.appendChild(box);
+  }
+
+  // ---- Inline Password Generator Popover ----
+
+  async function openGeneratorPopover(anchorEl) {
+    ensureOverlay();
+    closePopups();
+    const target = anchorEl || detected.password || document.activeElement;
+    const r = target?.getBoundingClientRect?.() || { left: window.innerWidth - 340, bottom: 80 };
+
+    const box = document.createElement('div');
+    box.className = 'glass dropdown';
+    box.style.width = '310px';
+    box.style.left = `${Math.max(8, Math.min(window.innerWidth - 324, Math.round(r.left)))}px`;
+    box.style.top = `${Math.min(window.innerHeight - 170, Math.round(r.bottom + 6))}px`;
+    box.style.padding = '12px';
+
+    box.innerHTML = `
+      <div class="dd-hdr" style="padding:0 0 4px;"><span>Latch Password Generator</span></div>
+      <div class="mono-box" id="pw">Generating…</div>
+      <div class="row" style="justify-content:flex-end;">
+        <button class="btn btn-sec" id="regen">Regenerate</button>
+        <button class="btn btn-sec" id="copy">Copy</button>
+        <button class="btn btn-pri" id="fill">Fill</button>
+      </div>
+    `;
+
+    const pwEl = box.querySelector('#pw');
+    let currentPw = '';
+
+    const loadPw = async () => {
+      pwEl.textContent = 'Generating…';
+      const resp = await sendBg({ type: 'generate-password' });
+      if (resp?.ok && resp.data?.password) {
+        currentPw = resp.data.password;
+        pwEl.textContent = currentPw;
+      } else {
+        pwEl.textContent = resp?.error || 'Could not reach Latch.';
+      }
+    };
+
+    box.querySelector('#regen').addEventListener('click', loadPw);
+    box.querySelector('#copy').addEventListener('click', async () => {
+      if (!currentPw) return;
+      await navigator.clipboard.writeText(currentPw).catch(() => {});
+      showToast('Generated password copied.');
+    });
+    box.querySelector('#fill').addEventListener('click', () => {
+      if (!currentPw) return;
+      const pwTarget = detected.password || (target?.tagName === 'INPUT' ? target : null);
+      if (pwTarget) setNativeValue(pwTarget, currentPw);
+      if (detected.confirmPassword) setNativeValue(detected.confirmPassword, currentPw);
+      closePopups();
+      showToast('Filled generated password.');
+    });
+
+    popupLayer.appendChild(box);
+    await loadPw();
+  }
+
+  // ---- Interactive "Choose Custom Login Fields" Picker ----
+
+  let pickerActive = false;
+  function startFieldPicker() {
+    if (pickerActive) return;
+    pickerActive = true;
+    ensureOverlay();
+    closePopups();
+
+    const steps = [
+      { key: 'user', label: 'Click the Username / Email field' },
+      { key: 'password', label: 'Click the Password field' },
+      { key: 'totp', label: 'Click the 2FA / TOTP field (optional)' },
+    ];
+    let stepIdx = 0;
+    const chosen = {};
+
+    const hud = document.createElement('div');
+    hud.className = 'glass picker-hud';
+    const labelEl = document.createElement('span');
+    const skipBtn = document.createElement('button');
+    skipBtn.className = 'btn btn-sec';
+    skipBtn.textContent = 'Skip';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'btn btn-sec';
+    cancelBtn.textContent = 'Cancel';
+    hud.appendChild(labelEl);
+    hud.appendChild(skipBtn);
+    hud.appendChild(cancelBtn);
+
+    const hl = document.createElement('div');
+    hl.className = 'picker-box';
+    hl.style.display = 'none';
+
+    pickerLayer.innerHTML = '';
+    pickerLayer.appendChild(hl);
+    pickerLayer.appendChild(hud);
+
+    const updateHud = () => {
+      labelEl.textContent = `Latch Field Picker (${stepIdx + 1}/${steps.length}): ${steps[stepIdx].label}`;
+    };
+    updateHud();
+
+    const cleanup = () => {
+      pickerActive = false;
+      pickerLayer.innerHTML = '';
+      window.removeEventListener('mousemove', onMove, true);
+      window.removeEventListener('click', onClick, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+
+    const finish = async () => {
+      cleanup();
+      await sendBg({ type: 'set-custom-fields', host: HOST_NAME, mapping: chosen });
+      pageCtx.customMapping = chosen;
+      detectFields();
+      renderFieldIcons();
+      showToast(`Saved custom login fields for ${HOST_NAME}.`);
+    };
+
+    const advance = () => {
+      stepIdx++;
+      if (stepIdx >= steps.length) finish();
+      else updateHud();
+    };
+
+    skipBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      advance();
+    });
+    cancelBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      cleanup();
+    });
+
+    const onMove = (ev) => {
+      const el = ev.composedPath?.()[0] || ev.target;
+      if (el && el.tagName === 'INPUT') {
+        const r = el.getBoundingClientRect();
+        hl.style.display = 'block';
+        hl.style.left = `${r.left - 2}px`;
+        hl.style.top = `${r.top - 2}px`;
+        hl.style.width = `${r.width + 4}px`;
+        hl.style.height = `${r.height + 4}px`;
+      } else {
+        hl.style.display = 'none';
+      }
+    };
+
+    const onClick = (ev) => {
+      if (hostEl && ev.composedPath?.().includes(hostEl)) return;
+      const el = ev.composedPath?.()[0] || ev.target;
+      if (!el || el.tagName !== 'INPUT') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      chosen[steps[stepIdx].key] = makeSelector(el);
+      advance();
+    };
+
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        cleanup();
+      }
+    };
+
+    window.addEventListener('mousemove', onMove, true);
+    window.addEventListener('click', onClick, true);
+    window.addEventListener('keydown', onKey, true);
+  }
+
+  // ---- Save / Update Credentials Banner ----
+
+  function flattenGroups(groups, prefix = '', out = []) {
+    for (const g of groups || []) {
+      const label = prefix ? `${prefix} / ${g.name}` : g.name;
+      out.push({ uuid: g.uuid, label });
+      if (g.children?.length) flattenGroups(g.children, label, out);
+    }
+    return out;
+  }
+
+  function showSaveBanner(payload) {
+    if (!isTopFrame || !payload) return;
+    ensureOverlay();
+    bannerLayer.innerHTML = '';
+
+    const isUpdate = Boolean(payload.existingUuid);
+    const card = document.createElement('div');
+    card.className = 'glass banner';
+
+    const flat = flattenGroups(payload.groups || []);
+    const groupSelectHtml = !isUpdate && flat.length
+      ? `<select class="select" id="grp">${flat.map((g) => `<option value="${g.uuid}">${g.label.replace(/</g, '&lt;')}</option>`).join('')}</select>`
+      : '';
+
+    card.innerHTML = `
+      <div class="banner-title">
+        <span>${isUpdate ? 'Update password in Latch?' : 'Save login to Latch?'}</span>
+        <button class="btn btn-sec" id="close" style="padding:2px 7px;">✕</button>
+      </div>
+      <div class="muted" id="sub"></div>
+      ${groupSelectHtml}
+      <div class="row" style="margin-top:10px;justify-content:flex-end;">
+        <button class="btn btn-sec" id="never">Never</button>
+        ${isUpdate ? '<button class="btn btn-sec" id="save-new">Save as New</button>' : ''}
+        <button class="btn btn-pri" id="save">${isUpdate ? 'Update' : 'Save'}</button>
+      </div>
+    `;
+    card.querySelector('#sub').textContent = `${payload.host} · ${payload.login || '(no username)'}`;
+
+    const dismiss = async () => {
+      bannerLayer.innerHTML = '';
+      await sendBg({ type: 'dismiss-pending-save' });
+    };
+
+    card.querySelector('#close').addEventListener('click', dismiss);
+    card.querySelector('#never').addEventListener('click', async () => {
+      await sendBg({ type: 'set-site-pref', host: payload.host, patch: { neverSave: true } });
+      await dismiss();
+      showToast(`Latch won’t offer to save logins on ${payload.host}.`);
+    });
+
+    const doSave = async (asNew) => {
+      const grpEl = card.querySelector('#grp');
+      const res = await sendBg({
+        type: 'set-login',
+        url: payload.url,
+        login: payload.login,
+        password: payload.password,
+        uuid: asNew ? '' : payload.existingUuid,
+        groupUuid: grpEl ? grpEl.value : '',
+      });
+      bannerLayer.innerHTML = '';
+      if (res?.ok) {
+        showToast(asNew || !isUpdate ? 'Saved login to Latch.' : 'Updated password in Latch.');
+      } else {
+        showToast(res?.error || 'Could not save login.');
+      }
+    };
+
+    card.querySelector('#save').addEventListener('click', () => doSave(false));
+    const saveNewBtn = card.querySelector('#save-new');
+    if (saveNewBtn) saveNewBtn.addEventListener('click', () => doSave(true));
+
+    bannerLayer.appendChild(card);
+  }
+
+  async function captureCredentials(forceShow = false) {
+    detectFields();
+    const userVal = detected.user?.value?.trim() || lastTypedUsername;
+    const pwVal = detected.password?.value || '';
+    if (userVal) {
+      lastTypedUsername = userVal;
+      try {
+        sessionStorage.setItem('__latch_last_user', userVal);
+      } catch {}
+    }
+    if (!pwVal) {
+      if (forceShow) showToast('No filled password field found on this page.');
+      return;
+    }
+    const resp = await sendBg({
+      type: 'record-submitted-login',
+      url: location.href,
+      login: userVal,
+      password: pwVal,
+    });
+    if (resp?.ok && resp.data?.prompt && resp.data.payload) {
+      showSaveBanner(resp.data.payload);
+    } else if (forceShow) {
+      showToast('This login is already saved in Latch.');
+    }
+  }
+
+  // ---- Fill Actions ----
+
+  function fillCredentials(login, password, mode = 'both', submit = false) {
+    detectFields();
+    const active = document.activeElement;
+    let filled = false;
+    if (mode === 'user' || mode === 'both') {
+      const targetUser = detected.user || (mode === 'user' && active?.tagName === 'INPUT' ? active : null);
+      if (targetUser && login) {
+        setNativeValue(targetUser, login);
+        filled = true;
+      }
+    }
+    if (mode === 'pass' || mode === 'both') {
+      const targetPw = detected.password || (mode === 'pass' && active?.tagName === 'INPUT' ? active : null);
+      if (targetPw && password) {
+        setNativeValue(targetPw, password);
+        filled = true;
+      }
+    }
+    if (filled && submit && mode === 'both') {
+      const form = (detected.password || detected.user)?.closest('form');
+      if (form) {
+        const submitBtn = form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
+        if (submitBtn) submitBtn.click();
+        else form.requestSubmit?.();
+      }
+    }
+    return filled;
+  }
+
+  function fillTotp(code, preferredEl = null) {
+    detectFields();
+    const clean = String(code || '').replace(/\s+/g, '');
+    if (!clean) return false;
+    // Handle split 6-box OTP inputs
+    if (detected.otpGroup.length >= clean.length) {
+      for (let i = 0; i < clean.length; i++) {
+        setNativeValue(detected.otpGroup[i], clean[i]);
+      }
+      return true;
+    }
+    const target =
+      preferredEl ||
+      (document.activeElement?.tagName === 'INPUT' ? document.activeElement : null) ||
+      detected.totp;
+    if (target) {
+      setNativeValue(target, clean);
+      return true;
+    }
+    return false;
+  }
+
+  // ---- Form submit & multi-step listeners ----
+
+  document.addEventListener(
+    'submit',
+    () => {
+      captureCredentials(false);
+    },
+    true
+  );
+
+  document.addEventListener(
+    'keydown',
+    (ev) => {
+      if (ev.key === 'Enter' && ev.target?.tagName === 'INPUT') {
+        const type = (ev.target.type || '').toLowerCase();
+        if (type === 'password') {
+          captureCredentials(false);
+        } else if (ev.target === detected.user && ev.target.value.trim()) {
+          lastTypedUsername = ev.target.value.trim();
+          try {
+            sessionStorage.setItem('__latch_last_user', lastTypedUsername);
+          } catch {}
+        }
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    'click',
+    (ev) => {
+      if (hostEl && ev.composedPath?.().includes(hostEl)) return;
+      closePopups();
+      const btn = ev.target?.closest?.('button, input[type="submit"]');
+      if (btn && detected.password?.value) {
+        captureCredentials(false);
+      }
+    },
+    true
+  );
+
+  window.addEventListener('scroll', positionIcons, true);
+  window.addEventListener('resize', positionIcons, true);
+
+  // ---- Init & MutationObserver for SPAs ----
+
+  let scanTimer = null;
+  async function scanPage(refreshCtx = false) {
+    if (refreshCtx) {
+      const resp = await sendBg({ type: 'get-page-context', url: location.href });
+      if (resp?.ok && resp.data) pageCtx = { ...pageCtx, ...resp.data };
+    }
+    detectFields();
+    renderFieldIcons();
+    if (pageCtx.pendingSave && isTopFrame) {
+      showSaveBanner(pageCtx.pendingSave);
+    }
+    if (
+      !autoFilledOnce &&
+      pageCtx.settings.autoFillSingle &&
+      !pageCtx.ignored &&
+      pageCtx.entries.length === 1 &&
+      (detected.password || detected.user)
+    ) {
+      autoFilledOnce = true;
+      const e = pageCtx.entries[0];
+      fillCredentials(e.login, e.password, 'both', pageCtx.settings.autoSubmit);
+    }
+  }
+
+  const mo = new MutationObserver(() => {
+    clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => scanPage(false), 350);
+  });
+  mo.observe(document.documentElement, { childList: true, subtree: true });
+
+  scanPage(true);
+
+  // ---- Runtime messages from Popup / Background ----
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (msg.type === 'fill') {
-      const ok = fillCredentials(msg.login, msg.password);
-      sendResponse({ ok });
-    } else if (msg.type === 'fill-totp') {
-      const active = document.activeElement;
-      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
-        setNativeValue(active, msg.totp);
-        sendResponse({ ok: true });
-      } else {
-        const otp = document.querySelector('input[autocomplete="one-time-code"], input[name*="otp" i], input[name*="totp" i], input[name*="code" i]');
-        if (otp) {
-          setNativeValue(otp, msg.totp);
+    switch (msg.type) {
+      case 'fill': {
+        const ok = fillCredentials(msg.login, msg.password, msg.mode || 'both', false);
+        sendResponse({ ok });
+        break;
+      }
+      case 'fill-totp': {
+        const ok = fillTotp(msg.totp);
+        sendResponse({ ok });
+        break;
+      }
+      case 'fill-custom-field': {
+        const active = document.activeElement;
+        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+          setNativeValue(active, msg.value);
           sendResponse({ ok: true });
         } else {
           sendResponse({ ok: false });
         }
+        break;
       }
+      case 'show-generator':
+        openGeneratorPopover(detected.password || document.activeElement);
+        sendResponse({ ok: true });
+        break;
+      case 'start-field-picker':
+        startFieldPicker();
+        sendResponse({ ok: true });
+        break;
+      case 'capture-and-prompt-save':
+        captureCredentials(true);
+        sendResponse({ ok: true });
+        break;
+      case 'show-save-banner':
+        showSaveBanner(msg.payload);
+        sendResponse({ ok: true });
+        break;
+      case 'redetect':
+        autoFilledOnce = false;
+        scanPage(true);
+        sendResponse({ ok: true });
+        break;
+      case 'toast':
+        showToast(msg.message);
+        sendResponse({ ok: true });
+        break;
+      default:
+        sendResponse({ ok: false });
     }
+    return false;
   });
 })();

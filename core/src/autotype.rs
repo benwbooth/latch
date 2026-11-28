@@ -561,7 +561,7 @@ mod linux_portal {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod cross_platform {
     use super::{AutoTypeStep, SpecialKey};
-    use anyhow::Result;
+    use anyhow::{anyhow, Result};
     use enigo::{Direction, Enigo, Key, Keyboard, Settings};
     use std::time::Duration;
 

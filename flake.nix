@@ -54,7 +54,7 @@
             pname = "latch";
             version = (pkgs.lib.importTOML ./Cargo.toml).package.version;
             inherit src cargoDeps;
-            nativeBuildInputs = [ pkgs.pkg-config pkgs.qt6.wrapQtAppsHook pkgs.qt6.qtbase pkgs.rsync pkgs.makeWrapper ];
+            nativeBuildInputs = [ pkgs.pkg-config pkgs.qt6.wrapQtAppsHook pkgs.qt6.qtbase pkgs.rsync pkgs.makeWrapper pkgs.python3 ];
             buildInputs = qtFor pkgs ++ [ qtEnv pkgs.libGL ] ++ linkedFor pkgs;
             env.QMAKE = "${qtEnv}/bin/qmake";
             preBuild = ''
@@ -69,7 +69,10 @@
               for f in icons/tray/*.svg; do install -Dm644 "$f" $out/share/icons/hicolor/scalable/status/$(basename "$f"); done
               ${pkgs.gtk3}/bin/gtk-update-icon-cache -f -t $out/share/icons/hicolor
               install -Dm644 data/polkit/io.github.benwbooth.latch.policy $out/share/polkit-1/actions/io.github.benwbooth.latch.policy
-              install -Dm644 data/latch.desktop $out/share/applications/io.github.benwbooth.latch.desktop
+              python3 extension/build.py
+              mkdir -p $out/share/latch/extension
+              cp -r extension/background.js extension/content.js extension/popup.* extension/options.* extension/install.html extension/manifest.json extension/icons extension/vendor extension/dist $out/share/latch/extension/
+              install -Dm644 data/latch.desktop $out/share/applications/latch.desktop
               runHook postInstall
             '';
             doCheck = false;

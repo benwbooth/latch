@@ -1,45 +1,101 @@
 {
   "manifest_version": 3,
   "name": "Latch Browser",
-  "version": "0.1.0",
-  "description": "Autofill passwords and TOTP codes from Latch (KeePassXC-Browser protocol compatible).",
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "latch-browser@benwbooth.github.io",
-      "strict_min_version": "109.0"
-    }
-  },
+  "version": "0.2.0",
+  "description": "Autofill logins, 2FA/TOTP codes, custom fields, and generated passwords from Latch.",
   "icons": {
-    "48": "icons/latch.svg",
-    "128": "icons/latch.svg"
+    "48": "icons/latch-48.png",
+    "128": "icons/latch-128.png"
   },
   "permissions": [
     "activeTab",
+    "clipboardWrite",
+    "contextMenus",
     "nativeMessaging",
     "storage",
-    "clipboardWrite"
+    "tabs",
+    "webRequest",
+    "webRequestAuthProvider"
   ],
   "host_permissions": [
     "http://*/*",
     "https://*/*"
   ],
   "background": {
-    "service_worker": "background.js",
-    "scripts": ["vendor/nacl.min.js", "background.js"]
+    "service_worker": "background.js"
   },
   "action": {
     "default_title": "Latch",
     "default_popup": "popup.html",
     "default_icon": {
-      "48": "icons/latch.svg",
-      "128": "icons/latch.svg"
+      "48": "icons/latch-48.png",
+      "128": "icons/latch-128.png"
     }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
   },
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["content.js"],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "all_frames": true,
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "commands": {
+    "fill_username_password": {
+      "description": "Fill username and password",
+      "suggested_key": {
+        "default": "Alt+Shift+U",
+        "mac": "MacCtrl+Shift+U"
+      }
+    },
+    "fill_password": {
+      "description": "Fill password only",
+      "suggested_key": {
+        "default": "Alt+Shift+P",
+        "mac": "MacCtrl+Shift+P"
+      }
+    },
+    "fill_totp": {
+      "description": "Fill 2FA / TOTP code",
+      "suggested_key": {
+        "default": "Alt+Shift+O",
+        "mac": "MacCtrl+Shift+O"
+      }
+    },
+    "show_password_generator": {
+      "description": "Show inline password generator",
+      "suggested_key": {
+        "default": "Alt+Shift+G",
+        "mac": "MacCtrl+Shift+G"
+      }
+    },
+    "fill_username": {
+      "description": "Fill username only"
+    },
+    "choose_credential_fields": {
+      "description": "Choose custom login fields for this site"
+    },
+    "save_credentials": {
+      "description": "Save current form credentials to Latch"
+    },
+    "redetect_fields": {
+      "description": "Redetect login fields on this page"
+    },
+    "request_autotype": {
+      "description": "Open Latch Global Auto-Type picker"
+    },
+    "lock_database": {
+      "description": "Lock Latch vault"
+    }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv4VK8k41FKlUnMKgcKt+SlcvMkj3d5YRH1jOmZPDvi8mnvRD7nAgOWXnz1FCJKHleMtNoynFfQAIZBBaR989iCABGSU1QGaXnqqzH5AJcUDdsK5TiowJyzFY9fY+hD9JJ3y816ZkGqhn57rbzn44jNVq63xDe0Qf6yxTcjKAqf3V3IQ4p1T2E7ZeKvd5fi4fYKwaAaHdR1I4rV1wLWAG4A1P7dOuZ4KFOCGFCWvctYv2BgMNa+hJQOGWlaVD7sW5w6iBp8qql1yuyYNFP0YQyueVubrWtNZst1Ij3HM2pQ7kf0gwPOBpJIVLdm6tmhz7MbHHdauSvR0uw6FIMKMQ4wIDAQAB"
 }

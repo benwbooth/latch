@@ -19,6 +19,16 @@ TextField {
     rightPadding: clearable && text ? 26 : 10
     verticalAlignment: TextInput.AlignVCenter
     hoverEnabled: true
+    persistentSelection: true
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: point => fieldMenu.popup(f, point.position.x, point.position.y)
+    }
+    TextContextMenu {
+        id: fieldMenu
+        target: f
+        masked: f.echoMode !== TextInput.Normal
+    }
     background: Rectangle {
         radius: height / 2
         color: Theme.field

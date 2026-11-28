@@ -15,6 +15,7 @@ mod cli;
 mod controller;
 mod desktop;
 mod single;
+mod window_focus;
 
 use bridge::ffi;
 use cxx_qt_lib::QString;

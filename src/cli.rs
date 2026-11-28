@@ -35,6 +35,7 @@ pub const COMMANDS: &[&str] = &[
     "sync",
     "init",
     "remotes",
+    "browser-install",
     "autotype",
     "lock",
     "help",
@@ -80,6 +81,8 @@ CLI Commands:
   latch sync            Sync linked vault with Hearth Hub / rclone cloud
   latch remotes         List configured Hearth Hub / rclone cloud drives
   latch autotype [Q]    Trigger Quick Auto-Type picker in running Latch
+  latch browser-install [brave|chrome|firefox|…]
+                        Install Latch and KeePassXC-Browser desktop connections
   latch lock            Lock running Latch GUI vault
 
 Global CLI Flags (any vault command):
@@ -372,6 +375,12 @@ fn truncate(s: &str, max: usize) -> String {
 pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     let f = parse_flags(&args)?;
     match cmd {
+        "browser-install" => {
+            let browser = f.positional.first().map(String::as_str).unwrap_or("brave");
+            latch_core::browser::install_browser_manifest(browser, true, true)?;
+            println!("Installed Latch and KeePassXC-Browser connections for {browser}.");
+            Ok(())
+        }
         "help" => {
             print!("{CLI_USAGE}");
             Ok(())
@@ -450,6 +459,9 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
                 if !f.reveal {
                     for h in &mut list {
                         h.password = "••••••••".into();
+                        for field in h.fields.iter_mut().chain(h.metadata.iter_mut()) {
+                            if field.protected { field.value = "••••••••".into(); }
+                        }
                     }
                 }
                 println!("{}", serde_json::to_string_pretty(&list)?);

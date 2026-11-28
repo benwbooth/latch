@@ -342,7 +342,7 @@ mod linux_portal {
             })
             .context("spawn RemoteDesktop portal thread")?;
 
-        match ready_rx.recv_timeout(Duration::from_secs(120)) {
+        match ready_rx.recv_timeout(Duration::from_secs(65)) {
             Ok(Ok(())) => Ok(PortalClient { tx }),
             Ok(Err(e)) => Err(e),
             Err(_) => Err(anyhow!("Timed out waiting for RemoteDesktop portal permission.")),
@@ -354,7 +354,7 @@ mod linux_portal {
         ready_tx: std_mpsc::SyncSender<Result<()>>,
     ) {
         let setup = async {
-            let proxy = RemoteDesktop::new().await?;
+            let proxy = RemoteDesktop::with_connection(crate::portal::connection()?).await?;
             let session = proxy.create_session(Default::default()).await?;
             let token_path = crate::paths::portal_restore_token_path();
             let saved = std::fs::read_to_string(&token_path).ok();
@@ -368,7 +368,7 @@ mod linux_portal {
                         .set_persist_mode(PersistMode::ExplicitlyRevoked)
                         .set_restore_token(saved),
                 )
-                .await?;
+                .await?.response()?;
 
             let response = proxy
                 .start(&session, None, Default::default())
@@ -386,7 +386,9 @@ mod linux_portal {
             Ok::<_, anyhow::Error>((proxy, session))
         };
 
-        let (proxy, session) = match setup.await {
+        let setup = tokio::time::timeout(Duration::from_secs(60), setup).await
+            .unwrap_or_else(|_| Err(anyhow!("RemoteDesktop permission request timed out. Try Authorize again.")));
+        let (proxy, session) = match setup {
             Ok(pair) => {
                 let _ = ready_tx.send(Ok(()));
                 pair

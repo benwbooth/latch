@@ -20,7 +20,9 @@ use bridge::ffi;
 use cxx_qt_lib::QString;
 
 fn main() {
-    // Harden process memory before anything else (PR_SET_DUMPABLE=0, RLIMIT_CORE=0).
+    // Register the non-secret desktop identity while /proc is still readable.
+    latch_core::portal::initialize();
+    // Harden before opening any vault or reading credentials.
     latch_core::security::harden_process();
 
     let args: Vec<String> = std::env::args().skip(1).collect();

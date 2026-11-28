@@ -12,6 +12,7 @@ pub mod generator;
 pub mod hearth;
 pub mod hotkeys;
 pub mod paths;
+pub mod portal;
 pub mod security;
 pub mod totp;
 pub mod tray;

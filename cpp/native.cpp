@@ -99,7 +99,7 @@ void latch_create_app()
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Latch"));
     QGuiApplication::setApplicationVersion(QStringLiteral(LATCH_VERSION));
     QGuiApplication::setOrganizationName(QStringLiteral("latch"));
-    QGuiApplication::setDesktopFileName(QStringLiteral("latch"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("io.github.benwbooth.latch"));
     QGuiApplication::setQuitOnLastWindowClosed(false);
 
     const QString own =

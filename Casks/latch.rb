@@ -5,11 +5,11 @@
 cask "latch" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "0.1.1"
-  sha256 arm:   "1be340c64ccd672830bf17f7edb889f867ae680a5d96ac03546ee6a1d03d83fc",
-         intel: "10e54858f2cdf1b4f0f4107b5bd96365ccf5097ba099b31645fae5a6e831f249"
+  version "0.1.2"
+  sha256 arm:   "05ce6f24bfbbf0d694987b4d55909a969f89b6f0c9bae6e72e9809cdc7c3f3a1",
+         intel: "028c02734bc8c9e70db2262d70fce4878606eee0c6175c564da16879c0d3b0b8"
 
-  url "https://github.com/benwbooth/latch/releases/download/v0.1.1/Latch-#{version}-macos-#{arch}.dmg"
+  url "https://github.com/benwbooth/latch/releases/download/v0.1.2/Latch-#{version}-macos-#{arch}.dmg"
   name "Latch"
   desc "KeePass-compatible password manager with safe two-way cloud sync, browser autofill, and Auto-Type"
   homepage "https://github.com/benwbooth/latch"

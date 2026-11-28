@@ -11,6 +11,7 @@ Sheet {
     property bool lockOnScreen: true
     property bool lockOnSleep: true
     property bool quickUnlock: false
+    property bool saveInKeyring: false
     property bool closeToTray: true
     property bool minimizeToTray: true
 
@@ -25,6 +26,7 @@ Sheet {
         lockOnScreen = s.lock_on_screen_lock !== false
         lockOnSleep = s.lock_on_sleep !== false
         quickUnlock = s.quick_unlock === true
+        saveInKeyring = s.save_password_in_keyring === true
         closeToTray = s.close_to_tray !== false
         minimizeToTray = s.minimize_to_tray !== false
         open()
@@ -80,6 +82,32 @@ Sheet {
         }
     }
 
+    Column {
+        width: parent.width
+        spacing: 6
+        visible: win.stateObj.keyringSupported === true
+        Row {
+            width: parent.width
+            spacing: 8
+            GSwitch { checked: ss.saveInKeyring; onToggled: ss.saveInKeyring = checked }
+            GLabel { text: "Save vault password in login keychain"; anchors.verticalCenter: parent.verticalCenter }
+        }
+        GLabel {
+            width: parent.width
+            text: "Stores your vault password in your OS login keychain so Latch unlocks automatically when launched. Turning this off deletes saved passwords from the keychain."
+            wrapMode: Text.Wrap; elide: Text.ElideNone
+            font.pixelSize: Theme.caption; color: Theme.fgSecondary
+        }
+        GButton {
+            visible: ss.saveInKeyring
+            flat: false
+            height: 24
+            text: "Forget Saved Keychain Passwords"
+            tint: Theme.danger
+            onClicked: win.api("forget_keyring_passwords", {}, () => win.toast.show("Cleared saved vault passwords from login keychain."))
+        }
+    }
+
     Row { spacing: 8; GSwitch { checked: ss.lockOnScreen; onToggled: ss.lockOnScreen = checked } GLabel { text: "Lock vault when screen locks"; anchors.verticalCenter: parent.verticalCenter } }
     Row { spacing: 8; GSwitch { checked: ss.lockOnSleep; onToggled: ss.lockOnSleep = checked } GLabel { text: "Lock vault when system suspends"; anchors.verticalCenter: parent.verticalCenter } }
     Row { spacing: 8; GSwitch { checked: ss.closeToTray; onToggled: ss.closeToTray = checked } GLabel { text: "Close window to system tray icon"; anchors.verticalCenter: parent.verticalCenter } }
@@ -107,6 +135,7 @@ Sheet {
             primary: true
             onClicked: win.api("update_settings", {
                 quick_unlock: ss.quickUnlock,
+                save_password_in_keyring: ss.saveInKeyring,
                 appearance: ss.appearance,
                 auto_lock_secs: ss.autoLockMins * 60,
                 clipboard_clear_secs: ss.clipClearSecs,

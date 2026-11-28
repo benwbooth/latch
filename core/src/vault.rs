@@ -181,6 +181,10 @@ impl VaultCredentials {
     pub fn keyfile_path(&self) -> Option<&Path> {
         self.keyfile_path.as_deref()
     }
+
+    pub fn password_str(&self) -> Option<&str> {
+        self.password.as_deref().map(String::as_str)
+    }
 }
 
 /// An unlocked KeePass vault in memory.

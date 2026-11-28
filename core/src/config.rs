@@ -68,6 +68,8 @@ pub struct RecentVault {
 pub struct AppSettings {
     #[serde(default)]
     pub quick_unlock: bool,
+    #[serde(default)]
+    pub save_password_in_keyring: bool,
     #[serde(default = "default_appearance")]
     pub appearance: String, // "auto" | "dark" | "light"
     #[serde(default = "default_auto_lock")]
@@ -111,6 +113,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             quick_unlock: false,
+            save_password_in_keyring: false,
             appearance: default_appearance(),
             auto_lock_secs: default_auto_lock(),
             lock_on_screen_lock: true,

@@ -339,10 +339,39 @@ jobs:
           mkdir -p dist
           flatpak build-bundle "${sign[@]}" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             flatpak-repo "dist/Latch-$VERSION-x86_64.flatpak" $APP_ID stable
+      - name: Repo files for GitHub Pages
+        run: |
+          url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/flatpak"
+          site=flatpak-repo
+          {
+            echo "[Flatpak Repo]"
+            echo "Title=Latch"
+            echo "Url=$url/"
+            echo "Homepage=https://github.com/$GITHUB_REPOSITORY"
+            echo "Comment=KeePass-compatible password manager with safe two-way cloud sync"
+            echo "DefaultBranch=stable"
+            if [ -n "${GPG_ID:-}" ]; then echo "GPGKey=$(gpg --export "$GPG_ID" | base64 -w0)"; fi
+          } > "$site/latch.flatpakrepo"
+          {
+            echo "[Flatpak Ref]"
+            echo "Name=$APP_ID"
+            echo "Branch=stable"
+            echo "Title=Latch"
+            echo "Url=$url/"
+            echo "RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo"
+            echo "IsRuntime=false"
+            if [ -n "${GPG_ID:-}" ]; then echo "GPGKey=$(gpg --export "$GPG_ID" | base64 -w0)"; fi
+          } > "$site/latch.flatpakref"
       - uses: actions/upload-artifact@v4
         with:
           name: flatpak
           path: dist/*.flatpak
+      - name: Pack Flatpak repo for GitHub Pages
+        run: tar -C flatpak-repo -czf "dist/flatpak-repo.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-repo
+          path: dist/flatpak-repo.tar.gz
 
   cli-static:
     needs: version
@@ -458,6 +487,8 @@ jobs:
           ls -la dist
           (cd dist && sha256sum * > SHA256SUMS.txt)
           gh release upload "$TAG" dist/* --clobber
+          # Serve the Flatpak OSTree repo on GitHub Pages under /flatpak/.
+          gh workflow run pages.yml --ref "${{ github.event.repository.default_branch }}" || true
       - name: Update in-repo Homebrew Cask (Casks/latch.rb)
         run: |
           arm=$(sha256sum "dist/Latch-$VERSION-macos-arm64.dmg" | cut -d' ' -f1)

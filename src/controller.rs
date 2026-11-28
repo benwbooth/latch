@@ -149,6 +149,7 @@ impl SharedCore {
             let associations = v.list_browser_associations();
             let state = json!({
                 "systemAuthSupported": latch_core::auth::supported(),
+                "keyringSupported": latch_core::keyring_store::supported(),
                 "unlocked": true,
                 "sampleMode": v.sample_mode,
                 "vaultName": vname,
@@ -170,6 +171,7 @@ impl SharedCore {
         } else {
             let state = json!({
                 "systemAuthSupported": latch_core::auth::supported(),
+                "keyringSupported": latch_core::keyring_store::supported(),
                 "quickUnlockPath": quick_path,
                 "unlocked": false,
                 "sampleMode": false,
@@ -646,6 +648,69 @@ impl ffi::Latch {
             .ok();
 
         core.push_state();
+
+        // Optional startup auto-unlock from the OS Login Keychain (Secret Service /
+        // macOS Keychain / Windows Credential Manager) when opted in.
+        if std::env::var_os("LATCH_SAMPLE").is_none()
+            && std::env::var_os("LATCH_SCREENSHOT").is_none()
+        {
+            let auto_target = {
+                let st = core.settings.lock();
+                if st.save_password_in_keyring && latch_core::keyring_store::supported() {
+                    let env_path = std::env::var("LATCH_OPEN_VAULT")
+                        .ok()
+                        .filter(|s| !s.trim().is_empty());
+                    if let Some(p) = env_path {
+                        let kf = st
+                            .recent_vaults
+                            .iter()
+                            .find(|r| r.path == p)
+                            .and_then(|r| r.keyfile.clone())
+                            .filter(|s| !s.trim().is_empty())
+                            .map(PathBuf::from);
+                        Some((PathBuf::from(p), kf))
+                    } else {
+                        st.recent_vaults.first().map(|r| {
+                            let kf = r
+                                .keyfile
+                                .as_deref()
+                                .filter(|s| !s.trim().is_empty())
+                                .map(PathBuf::from);
+                            (PathBuf::from(&r.path), kf)
+                        })
+                    }
+                } else {
+                    None
+                }
+            };
+            if let Some((path, keyfile)) = auto_target {
+                let core_kr = core.clone();
+                std::thread::Builder::new()
+                    .name("latch-keyring-unlock".into())
+                    .spawn(move || {
+                        if !path.is_file() {
+                            return;
+                        }
+                        let Ok(Some(pw)) = latch_core::keyring_store::load_password(&path) else {
+                            return;
+                        };
+                        if core_kr.vault.lock().is_some() {
+                            return;
+                        }
+                        if let Ok(v) = Vault::open(path.clone(), Some(pw.as_str().to_string()), keyfile) {
+                            let path_str = path.to_string_lossy().into_owned();
+                            let has_cloud = core_kr.settings.lock().cloud_links.contains_key(&path_str);
+                            core_kr.install_vault(v);
+                            *core_kr.sync_status.lock() = "idle".into();
+                            core_kr.push_state();
+                            if has_cloud {
+                                core_kr.trigger_cloud_sync_bg();
+                            }
+                        }
+                    })
+                    .ok();
+            }
+        }
     }
 
     pub fn call(&self, key: &QString, cmd: &QString, args_json: &QString) {
@@ -716,18 +781,29 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
                 .map(PathBuf::from);
-            let v = Vault::create(path.clone(), name, password, keyfile.clone())?;
+            let v = Vault::create(path.clone(), name, password.clone(), keyfile.clone())?;
             let vname = v.name();
-            core.install_vault(v);
-            {
+            let save_kr = {
                 let mut st = core.settings.lock();
+                if let Some(flag) = args["save_in_keyring"].as_bool() {
+                    st.save_password_in_keyring = flag;
+                }
                 st.record_recent(
                     &path,
                     keyfile.as_deref().and_then(|p| p.to_str()),
                     &vname,
                 );
                 let _ = st.save();
+                st.save_password_in_keyring
+            };
+            if save_kr {
+                if let Some(pw) = password.as_deref().filter(|s| !s.is_empty()) {
+                    if let Err(e) = latch_core::keyring_store::store_password(&path, &vname, pw) {
+                        eprintln!("latch: failed to save vault password in login keychain: {e:#}");
+                    }
+                }
             }
+            core.install_vault(v);
             core.push_state();
             Ok(json!({ "name": vname, "path": path.to_string_lossy() }))
         }
@@ -744,16 +820,60 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
                 .map(PathBuf::from);
-            let v = Vault::open(path.clone(), password, keyfile.clone())?;
+            let v = Vault::open(path.clone(), password.clone(), keyfile.clone())?;
             let vname = v.name();
             let path_str = path.to_string_lossy().into_owned();
-            let has_cloud = {
+            let (has_cloud, save_kr) = {
                 let mut st = core.settings.lock();
+                if let Some(flag) = args["save_in_keyring"].as_bool() {
+                    st.save_password_in_keyring = flag;
+                }
                 st.record_recent(
                     &path,
                     keyfile.as_deref().and_then(|p| p.to_str()),
                     &vname,
                 );
+                let _ = st.save();
+                (
+                    st.cloud_links.contains_key(&path_str),
+                    st.save_password_in_keyring,
+                )
+            };
+            if save_kr {
+                if let Some(pw) = password.as_deref().filter(|s| !s.is_empty()) {
+                    if let Err(e) = latch_core::keyring_store::store_password(&path, &vname, pw) {
+                        eprintln!("latch: failed to save vault password in login keychain: {e:#}");
+                    }
+                }
+            }
+            core.install_vault(v);
+            *core.sync_status.lock() = "idle".into();
+            core.push_state();
+            if has_cloud {
+                core.trigger_cloud_sync_bg();
+            }
+            Ok(json!({ "name": vname }))
+        }
+
+        "unlock_from_keyring" => {
+            let path = PathBuf::from(
+                args["path"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| anyhow!("Select a .kdbx vault file."))?,
+            );
+            let keyfile = args["keyfile"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from);
+            let pw = latch_core::keyring_store::load_password(&path)?
+                .ok_or_else(|| anyhow!("No password for this vault is saved in the login keychain yet. Unlock once with your master password to save it."))?;
+            let v = Vault::open(path.clone(), Some(pw.as_str().to_string()), keyfile.clone())?;
+            let vname = v.name();
+            let path_str = path.to_string_lossy().into_owned();
+            let has_cloud = {
+                let mut st = core.settings.lock();
+                st.record_recent(&path, keyfile.as_deref().and_then(|p| p.to_str()), &vname);
                 let _ = st.save();
                 st.cloud_links.contains_key(&path_str)
             };
@@ -764,6 +884,19 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 core.trigger_cloud_sync_bg();
             }
             Ok(json!({ "name": vname }))
+        }
+
+        "forget_keyring_passwords" => {
+            let known: Vec<String> = core
+                .settings
+                .lock()
+                .recent_vaults
+                .iter()
+                .map(|r| r.path.clone())
+                .collect();
+            latch_core::keyring_store::delete_all_passwords(&known)?;
+            core.push_state();
+            Ok(json!({ "forgotten": true }))
         }
 
         "quick_unlock" => {
@@ -1325,10 +1458,40 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 if let Some(enabled) = args["quick_unlock"].as_bool() {
                     st.quick_unlock = enabled;
                 }
+                if let Some(enabled) = args["save_password_in_keyring"].as_bool() {
+                    st.save_password_in_keyring = enabled;
+                }
                 st.save()
             };
             if args["quick_unlock"].is_boolean() {
                 core.configure_quick_unlock();
+            }
+            if let Some(enabled) = args["save_password_in_keyring"].as_bool() {
+                if enabled {
+                    let open_info = {
+                        let vg = core.vault.lock();
+                        vg.as_ref().and_then(|v| {
+                            if v.sample_mode {
+                                return None;
+                            }
+                            let path = v.path.clone()?;
+                            let pw = v.creds.as_ref()?.password_str()?.to_string();
+                            Some((path, v.name(), Zeroizing::new(pw)))
+                        })
+                    };
+                    if let Some((path, name, pw)) = open_info {
+                        latch_core::keyring_store::store_password(&path, &name, pw.as_str())?;
+                    }
+                } else {
+                    let known: Vec<String> = core
+                        .settings
+                        .lock()
+                        .recent_vaults
+                        .iter()
+                        .map(|r| r.path.clone())
+                        .collect();
+                    let _ = latch_core::keyring_store::delete_all_passwords(&known);
+                }
             }
             saved?;
             if args["global_autotype_hotkey"].is_string() || args["global_lock_hotkey"].is_string() {

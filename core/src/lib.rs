@@ -14,6 +14,8 @@ pub mod generator;
 pub mod hearth;
 #[cfg(feature = "desktop")]
 pub mod hotkeys;
+#[cfg(feature = "desktop")]
+pub mod keyring_store;
 pub mod paths;
 #[cfg(feature = "desktop")]
 pub mod portal;

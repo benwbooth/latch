@@ -12,6 +12,7 @@ Item {
     property string error: ""
     property bool showPass: false
     property bool passwordMode: false
+    property bool rememberInKeyring: win.settings.save_password_in_keyring === true
     readonly property bool compactUnlock: quickUnlockReady && !passwordMode
     readonly property bool quickUnlockReady: !!win.stateObj.quickUnlockPath && win.stateObj.quickUnlockPath === vaultPath.trim()
 
@@ -61,7 +62,8 @@ Item {
         win.api("open_vault", {
             path: vaultPath.trim(),
             password: pwField.text,
-            keyfile: keyfilePath.trim()
+            keyfile: keyfilePath.trim(),
+            save_in_keyring: uv.rememberInKeyring
         }, () => {
             uv.busy = false
             pwField.text = ""
@@ -283,6 +285,21 @@ Item {
                     }
                 }
 
+                Row {
+                    visible: !uv.compactUnlock && win.stateObj.keyringSupported === true
+                    spacing: 8
+                    GSwitch {
+                        checked: uv.rememberInKeyring
+                        onToggled: uv.rememberInKeyring = checked
+                    }
+                    GLabel {
+                        text: "Save password in login keychain"
+                        font.pixelSize: Theme.small
+                        color: Theme.fgSecondary
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+
                 // Error line
                 GLabel {
                     visible: uv.error !== ""
@@ -305,6 +322,29 @@ Item {
                         enabled: !uv.busy && uv.vaultPath.trim() !== "" && (uv.compactUnlock || pwField.text.length > 0 || uv.keyfilePath.trim() !== "")
                         width: parent.width
                         onClicked: uv.unlock()
+                    }
+                }
+
+                GButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: !uv.compactUnlock && win.settings.save_password_in_keyring === true && win.stateObj.keyringSupported === true && uv.vaultPath.trim() !== ""
+                    enabled: !uv.busy
+                    iconName: "dialog-password|object-unlocked"
+                    text: "Unlock from Login Keychain"
+                    flat: true
+                    onClicked: {
+                        uv.busy = true
+                        uv.error = ""
+                        win.api("unlock_from_keyring", {
+                            path: uv.vaultPath.trim(),
+                            keyfile: uv.keyfilePath.trim()
+                        }, () => {
+                            uv.busy = false
+                            pwField.text = ""
+                        }, err => {
+                            uv.busy = false
+                            uv.error = err || "Could not unlock from login keychain."
+                        })
                     }
                 }
 

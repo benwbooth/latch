@@ -174,38 +174,62 @@ Rectangle {
                 x: 20; y: 18
                 spacing: 12
 
-                // Top header bar
-                Row {
+                // Title and metadata have their own full-width line above the actions.
+                Column {
                     width: parent.width
-                    spacing: 12
+                    spacing: 10
+
                     Column {
-                        width: parent.width - actionRow.width - 12
+                        id: titleCol
+                        width: parent.width
                         spacing: 3
-                        Row {
-                            spacing: 8
+
+                        Item {
+                            width: parent.width
+                            height: titleLbl.implicitHeight
                             GLabel {
+                                id: titleLbl
+                                anchors.left: parent.left
+                                anchors.right: favStar.visible ? favStar.left : parent.right
+                                anchors.rightMargin: favStar.visible ? 6 : 0
                                 text: ed.entry ? ed.entry.title : ""
                                 font.pixelSize: Theme.large
                                 font.bold: true
+                                wrapMode: Text.Wrap
+                                elide: Text.ElideNone
                             }
                             GLabel {
-                                visible: ed.entry && ed.entry.favorite
+                                id: favStar
+                                visible: ed.entry && ed.entry.favorite === true
+                                anchors.right: parent.right
+                                anchors.verticalCenter: titleLbl.verticalCenter
                                 text: "★"
                                 font.pixelSize: Theme.title
                                 color: "#ff9f0a"
-                                anchors.verticalCenter: parent.verticalCenter
                             }
                         }
                         GLabel {
-                            text: ed.entry ? (ed.entry.group_name + (ed.entry.modified ? " · Updated " + ed.entry.modified : "")) : ""
+                            width: parent.width
+                            text: {
+                                if (!ed.entry) return ""
+                                const parts = []
+                                if (ed.entry.group_name && ed.entry.group_name.trim() !== "") parts.push(ed.entry.group_name.trim())
+                                if (ed.entry.modified) parts.push("Updated " + ed.entry.modified)
+                                return parts.join(" · ")
+                            }
                             font.pixelSize: Theme.small
                             color: Theme.fgSecondary
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideNone
                         }
                     }
-                    Row {
+
+                    Flow {
                         id: actionRow
+                        width: parent.width
                         spacing: 6
-                        anchors.verticalCenter: parent.verticalCenter
+
+
                         GButton {
                             flat: false
                             iconName: "input-keyboard"

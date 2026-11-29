@@ -152,6 +152,21 @@ function stopUnlockPoll() {
   }
 }
 
+// While locked, poll status quietly and only re-render once the state changes,
+// so the unlock card doesn't blink on every poll.
+function scheduleUnlockPoll() {
+  stopUnlockPoll();
+  unlockPollTimer = setTimeout(async () => {
+    unlockPollTimer = null;
+    const st = await sendBg({ type: 'status' });
+    if (st?.ok && st.data.connected && st.data.locked) {
+      scheduleUnlockPoll();
+    } else {
+      refresh();
+    }
+  }, 500);
+}
+
 async function refresh() {
   stopUnlockPoll();
   entriesEl.innerHTML = '';
@@ -180,7 +195,7 @@ async function refresh() {
       surfacedOnce = true;
       sendBg({ type: 'request-unlock' });
     }
-    unlockPollTimer = setTimeout(refresh, 400);
+    scheduleUnlockPoll();
     return;
   }
   surfacedOnce = false;

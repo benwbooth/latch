@@ -461,16 +461,16 @@
   const SVG_CLOCK = '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 10.4 3.3 1.9-.8 1.4L11 13V7h2z"/></svg>';
 
   const attachedIcons = [];
+  let iconsSignature = null;
 
   function renderFieldIcons() {
     if (!pageCtx.settings.showFieldIcons || pageCtx.ignored) {
       if (iconsLayer) iconsLayer.innerHTML = '';
       attachedIcons.length = 0;
+      iconsSignature = null;
       return;
     }
     ensureOverlay();
-    iconsLayer.innerHTML = '';
-    attachedIcons.length = 0;
 
     const specs = [];
     if (detected.user) specs.push({ el: detected.user, kind: 'login', title: 'Latch: Fill login', svg: SVG_LOCK });
@@ -484,6 +484,20 @@
     if (detected.totp && pageCtx.settings.showTotpIcon) {
       specs.push({ el: detected.totp, kind: 'totp', title: 'Latch: Fill 2FA code', svg: SVG_CLOCK });
     }
+
+    // Skip the rebuild if the same fields already have the same icons; otherwise
+    // background polls and SPA mutations make the icons blink.
+    const same =
+      iconsSignature &&
+      iconsSignature.length === specs.length &&
+      specs.every((sp, i) => iconsSignature[i].el === sp.el && iconsSignature[i].kind === sp.kind);
+    if (same) {
+      positionIcons();
+      return;
+    }
+    iconsSignature = specs.map((sp) => ({ el: sp.el, kind: sp.kind }));
+    iconsLayer.innerHTML = '';
+    attachedIcons.length = 0;
 
     for (const sp of specs) {
       const btn = document.createElement('button');

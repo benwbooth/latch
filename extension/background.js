@@ -435,11 +435,57 @@ async function getGroups() {
   }
 }
 
-function updateBadge(tabId, text, color) {
+const ICON_PATHS = { 48: 'icons/latch-48.png', 128: 'icons/latch-128.png' };
+let dimmedIconPromise = null;
+
+// Faded, desaturated copy of the toolbar icon, used while the vault is locked.
+function dimmedIcon() {
+  if (!dimmedIconPromise) {
+    dimmedIconPromise = (async () => {
+      if (typeof OffscreenCanvas === 'undefined') return null;
+      const out = {};
+      for (const [size, path] of Object.entries(ICON_PATHS)) {
+        const blob = await (await fetch(chrome.runtime.getURL(path))).blob();
+        const bmp = await createImageBitmap(blob);
+        const s = Number(size);
+        const canvas = new OffscreenCanvas(s, s);
+        const ctx = canvas.getContext('2d');
+        ctx.filter = 'grayscale(1)';
+        ctx.globalAlpha = 0.45;
+        ctx.drawImage(bmp, 0, 0, s, s);
+        out[size] = ctx.getImageData(0, 0, s, s);
+      }
+      return out;
+    })().catch(() => null);
+  }
+  return dimmedIconPromise;
+}
+
+// Toolbar button state:
+//   locked  -> faded grey icon, no badge, tooltip says to click to unlock
+//   N logins -> normal icon with a blue count badge
+//   none    -> normal icon, no badge
+async function updateBadge(tabId, text, color) {
   if (!chrome.action || tabId == null) return;
+  const locked = text === '🔒';
   try {
-    chrome.action.setBadgeText({ tabId, text });
-    if (color) chrome.action.setBadgeBackgroundColor({ tabId, color });
+    chrome.action.setBadgeText({ tabId, text: locked ? '' : text });
+    if (color && !locked) chrome.action.setBadgeBackgroundColor({ tabId, color });
+    const n = Number(text);
+    chrome.action.setTitle({
+      tabId,
+      title: locked
+        ? 'Latch — vault locked. Click to unlock.'
+        : n > 0
+          ? `Latch — ${n} saved login${n === 1 ? '' : 's'} for this site`
+          : 'Latch',
+    });
+    if (locked) {
+      const img = await dimmedIcon();
+      if (img) chrome.action.setIcon({ tabId, imageData: img });
+    } else {
+      chrome.action.setIcon({ tabId, path: ICON_PATHS });
+    }
   } catch {}
 }
 

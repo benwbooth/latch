@@ -125,7 +125,15 @@ fn main() {
     std::env::set_var("LATCH_HEARTH", appearance);
 
     set_qt_env("QT_QUICK_CONTROLS_STYLE", "Basic");
-    if let Some(p) = option_env!("LATCH_QT_PLUGINS").filter(|p| std::path::Path::new(p).is_dir()) {
+    // The build machine's Qt paths (baked in by build.rs) are for running from
+    // the source tree. A deployed bundle carries its own Qt: also loading the
+    // build machine's plugins and QML pulls in a second Qt (Homebrew's on a
+    // Mac) and the app aborts at start.
+    let deployed = deployed_bundle();
+    if let Some(p) = option_env!("LATCH_QT_PLUGINS")
+        .filter(|_| !deployed)
+        .filter(|p| std::path::Path::new(p).is_dir())
+    {
         let old = std::env::var("QT_PLUGIN_PATH").unwrap_or_default();
         set_qt_env(
             "QT_PLUGIN_PATH",
@@ -139,6 +147,7 @@ fn main() {
 
     ffi::latch_create_app();
     let import = option_env!("LATCH_QT_QML")
+        .filter(|_| !deployed)
         .filter(|p| std::path::Path::new(p).exists())
         .unwrap_or("");
     let code = ffi::latch_run(
@@ -146,6 +155,15 @@ fn main() {
         &QString::from(import),
     );
     std::process::exit(code);
+}
+
+/// True when running from a macdeployqt/windeployqt bundle (qt.conf beside
+/// the binary, or in Contents/Resources on macOS).
+fn deployed_bundle() -> bool {
+    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) else {
+        return false;
+    };
+    dir.join("qt.conf").is_file() || dir.join("../Resources/qt.conf").is_file()
 }
 
 fn set_qt_env(name: &str, value: impl AsRef<std::ffi::OsStr>) {

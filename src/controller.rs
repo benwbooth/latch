@@ -239,8 +239,12 @@ impl SharedCore {
     }
 
     fn surface_window(&self) {
+        self.surface_window_with("{}");
+    }
+
+    fn surface_window_with(&self, req: &'static str) {
         if let Some(qt) = self.qt.lock().clone() {
-            let _ = qt.queue(|l| l.activate_requested(qs("{}")));
+            let _ = qt.queue(move |l| l.activate_requested(qs(req)));
         }
         std::thread::spawn(|| {
             let _ = crate::window_focus::focus_main_window();
@@ -251,7 +255,9 @@ impl SharedCore {
         if let Ok(Some(id)) = crate::window_focus::capture_target() {
             *self.browser_unlock_target.lock() = Some((id, Instant::now()));
         }
-        self.surface_window();
+        // The browser asked for the vault: start quick unlock right away so
+        // the user only has to touch the fingerprint reader.
+        self.surface_window_with(r#"{"quickUnlock":true}"#);
     }
 
     fn maybe_return_to_browser(&self) {

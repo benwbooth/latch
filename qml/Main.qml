@@ -40,6 +40,7 @@ ApplicationWindow {
             if (r.background) return
             if (r.open && !win.unlocked) unlockView.vaultPath = r.open
             win.bringToFront()
+            if (r.quickUnlock && !win.unlocked) Qt.callLater(unlockView.quickUnlock)
         }
         onQuickAutotypeRequested: search => {
             quickAutoType.openWith(search)

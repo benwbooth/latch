@@ -575,7 +575,9 @@ pub fn activate(latch: Pin<&mut ffi::Latch>, req: String) {
             latch.rust().core.lock_now("cli");
             return;
         }
-        if v["autotype"].as_bool() == Some(true) {
+        // With a "mode" (e.g. "pass" for password only) the QML handler
+        // takes it, since the quick auto-type signal only carries a search.
+        if v["autotype"].as_bool() == Some(true) && v.get("mode").is_none() {
             let search = v["search"].as_str().unwrap_or("");
             latch.quick_autotype_requested(qs(search));
             return;

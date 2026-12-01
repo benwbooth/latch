@@ -15,6 +15,11 @@ Window {
     property bool typing: false
     property bool targetReady: false
     property string error: ""
+    // What Enter types: "default" (user Tab password Enter) or, when the
+    // request asked for it, "pass" (password Enter only).
+    property string defaultMode: "default"
+    // Search waiting for the vault to unlock (null when none).
+    property var pendingSearch: null
     transientParent: null
 
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
@@ -36,19 +41,33 @@ Window {
         }).slice(0, 12)
     }
 
-    function openWith(initialSearch) {
+    function openWith(initialSearch, mode) {
+        if (typing) return
+        defaultMode = mode || "default"
         if (!win.unlocked) {
-            win.bringToFront()
-            win.toast.show("Unlock your vault to use Quick Auto-Type.")
+            // Remember the field to type into before Latch's own window
+            // takes focus, then unlock; resumePending opens the picker.
+            pendingSearch = initialSearch || ""
+            targetReady = false
+            win.api("autotype_capture_target", {}, () => { targetReady = true; win.quickUnlockNow() },
+                    e => { error = e; win.quickUnlockNow() })
             return
         }
-        if (typing) return
         if (visible && active) { searchField.forceActiveFocus(); return }
         targetReady = false
         win.api("autotype_capture_target", {}, () => { targetReady = true; showPicker(initialSearch) }, e => {
             showPicker(initialSearch)
             error = e
         })
+    }
+
+    function resumePending() {
+        if (pendingSearch === null) return
+        const search = pendingSearch
+        pendingSearch = null
+        const err = error
+        showPicker(search)
+        if (err) error = err
     }
 
     function showPicker(initialSearch) {
@@ -107,12 +126,14 @@ Window {
                 id: searchField
                 width: parent.width
                 iconName: "edit-find"
-                placeholderText: "Type to pick an entry… (Enter: Auto-Type, Ctrl+P: Password only, Esc: Close)"
+                placeholderText: qat.defaultMode === "pass"
+                                 ? "Type to pick an entry… (Enter: Password only, Esc: Close)"
+                                 : "Type to pick an entry… (Enter: Auto-Type, Ctrl+P: Password only, Esc: Close)"
                 onTextChanged: { qat.query = text; qat.selectedIndex = 0 }
                 Keys.onEscapePressed: qat.cancel()
                 Keys.onDownPressed: if (qat.selectedIndex + 1 < qat.matches.length) qat.selectedIndex++
                 Keys.onUpPressed: if (qat.selectedIndex > 0) qat.selectedIndex--
-                Keys.onReturnPressed: qat.runSelected("default")
+                Keys.onReturnPressed: qat.runSelected(qat.defaultMode)
                 Keys.onPressed: ev => {
                     if ((ev.modifiers & Qt.ControlModifier) && ev.key === Qt.Key_P) {
                         qat.runSelected("pass"); ev.accepted = true
@@ -182,7 +203,7 @@ Window {
                         anchors.fill: parent
                         hoverEnabled: true
                         onEntered: qat.selectedIndex = index
-                        onClicked: { qat.selectedIndex = index; qat.runSelected("default") }
+                        onClicked: { qat.selectedIndex = index; qat.runSelected(qat.defaultMode) }
                     }
                 }
             }
@@ -191,7 +212,9 @@ Window {
                 width: parent.width
                 font.pixelSize: Theme.caption
                 color: Theme.fgTertiary
-                text: "Enter: User + Pass  ·  Ctrl+U: User  ·  Ctrl+P: Password  ·  Ctrl+T: 2FA  ·  Esc: Cancel"
+                text: qat.defaultMode === "pass"
+                      ? "Enter: Password only  ·  Ctrl+U: User  ·  Ctrl+T: 2FA  ·  Esc: Cancel"
+                      : "Enter: User + Pass  ·  Ctrl+U: User  ·  Ctrl+P: Password  ·  Ctrl+T: 2FA  ·  Esc: Cancel"
             }
         }
     }

@@ -38,6 +38,7 @@ ApplicationWindow {
             let r = {}
             try { r = JSON.parse(json) || {} } catch (e) {}
             if (r.background) return
+            if (r.autotype) { quickAutoType.openWith(r.search || "", r.mode || ""); return }
             if (r.open && !win.unlocked) unlockView.vaultPath = r.open
             win.bringToFront()
             if (r.quickUnlock && !win.unlocked) Qt.callLater(unlockView.quickUnlock)
@@ -119,6 +120,7 @@ ApplicationWindow {
     readonly property var selectedEntry: entries.find(e => e.uuid === selectedUuid) || null
 
     onUnlockedChanged: {
+        if (unlocked) quickAutoType.resumePending()
         if (unlocked && !selectedUuid && filteredEntries.length > 0) {
             selectedUuid = filteredEntries[0].uuid
         }
@@ -486,5 +488,12 @@ ApplicationWindow {
     }
 
     // Floating Quick Auto-Type picker window
+    // Quick Auto-Type asked for while locked: unlock right away (fingerprint
+    // when quick unlock is set up), then the picker opens by itself.
+    function quickUnlockNow() {
+        bringToFront()
+        Qt.callLater(unlockView.quickUnlock)
+    }
+
     QuickAutoTypeWindow { id: quickAutoType; win: win }
 }

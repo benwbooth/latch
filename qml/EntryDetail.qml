@@ -615,7 +615,7 @@ Rectangle {
                             GButton {
                                 width: 28; height: 28
                                 iconName: "edit-copy"
-                                tip: "Copy URL"
+                                tip: "Copy URL (Ctrl+U)"
                                 onClicked: { win.lt.copySecret(ed.entry.url, false); win.toast.show("URL copied.") }
                             }
                         }

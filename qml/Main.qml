@@ -236,6 +236,7 @@ ApplicationWindow {
                 { separator: true },
                 { id: "copy_user", text: "Copy Username", shortcut: "Ctrl+B", icon: "edit-copy", enabled: win.unlocked && !!win.selectedEntry },
                 { id: "copy_pass", text: "Copy Password", shortcut: "Ctrl+C", icon: "edit-copy", enabled: win.unlocked && !!win.selectedEntry },
+                { id: "copy_url", text: "Copy Website URL", shortcut: "Ctrl+U", icon: "edit-copy", enabled: win.unlocked && !!win.selectedEntry && (win.selectedEntry.url || "") !== "" },
                 { id: "copy_totp", text: "Copy 2FA Code", shortcut: "Ctrl+T", icon: "clock", enabled: win.unlocked && !!win.selectedEntry && win.selectedEntry.has_totp === true },
                 { separator: true },
                 { id: "autotype_sel", text: "Perform Auto-Type", icon: "input-keyboard", enabled: win.unlocked && !!win.selectedEntry },
@@ -265,6 +266,45 @@ ApplicationWindow {
         }
     ]
 
+    // Copy a field of the selected entry (menu, Ctrl+B/C/U/T) and say so,
+    // naming the entry and when a secret leaves the clipboard.
+    function copyField(kind) {
+        const e = selectedEntry
+        if (!unlocked || !e) return
+        const name = e.title ? " for " + e.title : ""
+        const clears = (settings.clipboard_clear_secs || 0) > 0
+            ? " — clears in " + settings.clipboard_clear_secs + " s" : ""
+        if (kind === "totp") {
+            if (e.has_totp !== true) { toast.show("This entry has no 2FA code."); return }
+            api("get_totp", { uuid: e.uuid }, res => {
+                if (!res || !res.code) return
+                latch.copySecret(res.code, true)
+                toast.show("Copied 2FA code" + name + clears + ".")
+            })
+            return
+        }
+        const fields = {
+            username: { value: e.username, secret: false, label: "username" },
+            password: { value: e.password, secret: true, label: "password" },
+            url: { value: e.url, secret: false, label: "website URL" }
+        }
+        const f = fields[kind]
+        if (!f) return
+        if (!f.value) { toast.show("This entry has no " + f.label + "."); return }
+        latch.copySecret(f.value, f.secret)
+        toast.show("Copied " + f.label + name + (f.secret ? clears : "") + ".")
+    }
+    // Ctrl+B/C/U/T from a focused text field: Ctrl+C copies the field's
+    // selection when it has one, else the entry's password.
+    function copyKey(event, field) {
+        if (!(event.modifiers & Qt.ControlModifier) || (event.modifiers & (Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier))) return
+        const kind = { [Qt.Key_B]: "username", [Qt.Key_C]: "password", [Qt.Key_U]: "url", [Qt.Key_T]: "totp" }[event.key]
+        if (!kind || !selectedEntry) return
+        if (kind === "password" && field.selectedText !== "") return
+        copyField(kind)
+        event.accepted = true
+    }
+
     function menuAction(id) {
         switch (id) {
             case "settings": settingsSheet.openSheet(); break
@@ -279,9 +319,10 @@ ApplicationWindow {
             case "new_group": newGroupSheet.openFresh(); break
             case "new_entry": startNewEntry(); break
             case "edit_entry": if (selectedEntry) entryDetail.beginEdit(selectedEntry); break
-            case "copy_user": if (selectedEntry) { latch.copySecret(selectedEntry.username, false); toast.show("Username copied.") } break
-            case "copy_pass": if (selectedEntry) { latch.copySecret(selectedEntry.password, true); toast.show("Password copied.") } break
-            case "copy_totp": if (selectedEntry && selectedEntry.totp) { latch.copySecret(selectedEntry.totp.code, true); toast.show("2FA code copied.") } break
+            case "copy_user": copyField("username"); break
+            case "copy_pass": copyField("password"); break
+            case "copy_url": copyField("url"); break
+            case "copy_totp": copyField("totp"); break
             case "autotype_sel": if (selectedEntry) performAutoType(selectedEntry.uuid, "default"); break
             case "quick_at": quickAutoType.openWith(""); break
             case "toggle_sidebar": sidebarShown = !sidebarShown; break
@@ -309,7 +350,10 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+L"; onActivated: if (win.unlocked) win.api("lock_vault", {}, () => {}) }
     Shortcut { sequence: "Ctrl+G"; onActivated: generatorSheet.openStandalone() }
     Shortcut { sequence: "Ctrl+E"; onActivated: if (win.unlocked && win.selectedEntry && !win.editingEntry) entryDetail.beginEdit(win.selectedEntry) }
-    Shortcut { sequence: "Ctrl+B"; onActivated: if (win.unlocked && win.selectedEntry) { latch.copySecret(win.selectedEntry.username, false); toast.show("Username copied.") } }
+    Shortcut { sequence: "Ctrl+B"; onActivated: win.copyField("username") }
+    Shortcut { sequence: "Ctrl+C"; onActivated: win.copyField("password") }
+    Shortcut { sequence: "Ctrl+U"; onActivated: win.copyField("url") }
+    Shortcut { sequence: "Ctrl+T"; onActivated: win.copyField("totp") }
     Shortcut { sequence: "Ctrl+Shift+A"; onActivated: if (win.unlocked) quickAutoType.openWith("") }
     Shortcut { sequence: "Ctrl+,"; onActivated: settingsSheet.openSheet() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: latch.quitApp() }

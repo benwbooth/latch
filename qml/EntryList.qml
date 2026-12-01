@@ -37,6 +37,7 @@ Rectangle {
                     placeholderText: "Search vault… (Ctrl+F)"
                     text: win.searchQuery
                     onTextChanged: win.searchQuery = text
+                    Keys.onPressed: event => win.copyKey(event, searchBox)
                 }
                 GButton {
                     id: addBtn
@@ -172,7 +173,7 @@ Rectangle {
                                 iconName: "edit-copy"
                                 iconSize: 13
                                 tint: row.selected ? "#ffffff" : Theme.fg
-                                tip: "Copy Password"
+                                tip: "Copy Password (Ctrl+C)"
                                 onClicked: {
                                     win.lt.copySecret(modelData.password || "", true)
                                     win.toast.show("Password copied (auto-clears in " + (win.settings.clipboard_clear_secs || 20) + "s).")
@@ -246,6 +247,7 @@ Rectangle {
             height: visible ? implicitHeight : 0
             text: "Copy Website URL"
             icon.name: "edit-copy"
+            shortcutText: "Ctrl+U"
             onTriggered: {
                 win.lt.copySecret(entryMenu.entry.url, false)
                 win.toast.show("URL copied.")

@@ -6,6 +6,7 @@
 //!   latch <vault.kdbx>          open a specific vault file
 //!   latch --background          start hidden in the system tray
 //!   latch --autotype [QUERY]    open the Spotlight-style Quick Auto-Type picker
+//!   latch --type login|user|pass  type into the focused window (picker when several entries match)
 //!   latch --lock                immediately lock the open vault
 //!   latch --sample              launch with realistic sample data
 //!   latch --screenshot FILE     grab the window off-screen and quit
@@ -41,6 +42,8 @@ fn main() {
 
     let mut autotype = false;
     let mut autotype_query = String::new();
+    // `--type login|user|pass`: a typing shortcut's mode for the picker.
+    let mut autotype_mode: Option<&'static str> = None;
     let mut lock = false;
     let mut background = false;
     let mut open_path = String::new();
@@ -66,6 +69,19 @@ fn main() {
                     autotype_query = next.clone();
                     i += 1;
                 }
+            }
+            "--type" => {
+                autotype_mode = match args.get(i + 1).map(String::as_str) {
+                    Some("login") => Some("login"),
+                    Some("user") => Some("user_enter"),
+                    Some("pass") => Some("pass_enter"),
+                    _ => {
+                        eprintln!("latch: --type takes login, user or pass\n\n{}", cli::CLI_USAGE);
+                        std::process::exit(2);
+                    }
+                };
+                autotype = true;
+                i += 1;
             }
             "--lock" => {
                 lock = true;
@@ -104,13 +120,17 @@ fn main() {
     // screenshot copies too, unless they run on another display such as a headless test
     // session; see single.rs).
     {
-        let req = serde_json::json!({
+        let mut req = serde_json::json!({
             "autotype": autotype,
             "search": autotype_query,
             "lock": lock,
             "open": open_path,
             "background": background,
         });
+        if let Some(mode) = autotype_mode {
+            req["mode"] = mode.into();
+            req["auto"] = true.into();
+        }
         if !single::claim_or_forward(&req) {
             return;
         }

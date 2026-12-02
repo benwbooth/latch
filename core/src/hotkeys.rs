@@ -5,6 +5,70 @@
 pub enum HotkeyAction {
     QuickAutoType,
     LockVault,
+    /// Type username, Tab, password, Enter into the focused window's entry.
+    TypeLogin,
+    /// Type username, Enter.
+    TypeUser,
+    /// Type password, Enter.
+    TypePass,
+}
+
+impl HotkeyAction {
+    /// The `autotype_entry` mode a typing shortcut uses (`None`: not a typing shortcut).
+    pub fn autotype_mode(self) -> Option<&'static str> {
+        match self {
+            HotkeyAction::TypeLogin => Some("login"),
+            HotkeyAction::TypeUser => Some("user_enter"),
+            HotkeyAction::TypePass => Some("pass_enter"),
+            HotkeyAction::QuickAutoType | HotkeyAction::LockVault => None,
+        }
+    }
+}
+
+/// Every shortcut Latch registers: portal id, description (what the desktop's
+/// shortcut settings show), action. The typing shortcuts get no preferred key,
+/// so they never take one from something else; users assign them in the
+/// desktop's settings (Hearth: Settings > Keyboard Shortcuts > App shortcuts).
+pub const SHORTCUTS: [(&str, &str, HotkeyAction); 5] = [
+    ("latch-autotype", "Latch Quick Auto-Type", HotkeyAction::QuickAutoType),
+    ("latch-lock", "Lock Latch Vault", HotkeyAction::LockVault),
+    ("latch-type-login", "Latch: type username, Tab, password, Enter", HotkeyAction::TypeLogin),
+    ("latch-type-user", "Latch: type username, Enter", HotkeyAction::TypeUser),
+    ("latch-type-pass", "Latch: type password, Enter", HotkeyAction::TypePass),
+];
+
+/// A registered shortcut and the key the desktop assigned it (empty: none).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BoundShortcut {
+    pub id: String,
+    pub description: String,
+    pub trigger: String,
+}
+
+static BOUND: std::sync::Mutex<Vec<BoundShortcut>> = std::sync::Mutex::new(Vec::new());
+
+/// The shortcuts as the desktop last reported them (empty when the portal is unavailable).
+pub fn bound_shortcuts() -> Vec<BoundShortcut> {
+    BOUND.lock().map(|b| b.clone()).unwrap_or_default()
+}
+
+#[cfg(target_os = "linux")]
+fn remember(shortcuts: &[ashpd::desktop::global_shortcuts::Shortcut]) {
+    let bound = SHORTCUTS
+        .iter()
+        .map(|(id, description, _)| BoundShortcut {
+            id: (*id).to_string(),
+            description: (*description).to_string(),
+            trigger: shortcuts
+                .iter()
+                .find(|s| s.id() == *id)
+                .map(|s| s.trigger_description().to_string())
+                .unwrap_or_default(),
+        })
+        .collect();
+    if let Ok(mut b) = BOUND.lock() {
+        *b = bound;
+    }
 }
 
 /// Start listening for global hotkeys via `org.freedesktop.portal.GlobalShortcuts`
@@ -85,24 +149,38 @@ async fn run_portal_shortcuts(
 
     let trigger = to_xdg_trigger(preferred_autotype);
     let lock_trigger = to_xdg_trigger(preferred_lock);
-    let shortcuts = [
-        NewShortcut::new("latch-autotype", "Latch Quick Auto-Type")
-            .preferred_trigger(Some(trigger.as_str())),
-        NewShortcut::new("latch-lock", "Lock Latch Vault")
-            .preferred_trigger(Some(lock_trigger.as_str())),
-    ];
+    let shortcuts: Vec<NewShortcut> = SHORTCUTS
+        .iter()
+        .map(|(id, description, action)| {
+            let preferred = match action {
+                HotkeyAction::QuickAutoType => Some(trigger.as_str()),
+                HotkeyAction::LockVault => Some(lock_trigger.as_str()),
+                _ => None,
+            };
+            NewShortcut::new(*id, *description).preferred_trigger(preferred)
+        })
+        .collect();
 
-    let _ = portal
+    let bound = portal
         .bind_shortcuts(&session, &shortcuts, None, Default::default())
         .await?
         .response()?;
+    remember(bound.shortcuts());
 
-    let mut stream = portal.receive_activated().await?;
-    while let Some(ev) = stream.next().await {
-        match ev.shortcut_id() {
-            "latch-autotype" => on_action(HotkeyAction::QuickAutoType),
-            "latch-lock" => on_action(HotkeyAction::LockVault),
-            _ => {}
+    let mut activated = portal.receive_activated().await?;
+    let mut changed = portal.receive_shortcuts_changed().await?;
+    loop {
+        tokio::select! {
+            ev = activated.next() => {
+                let Some(ev) = ev else { break };
+                if let Some((_, _, action)) = SHORTCUTS.iter().find(|(id, _, _)| *id == ev.shortcut_id()) {
+                    on_action(*action);
+                }
+            }
+            ev = changed.next() => {
+                let Some(ev) = ev else { break };
+                remember(ev.shortcuts());
+            }
         }
     }
     Ok(())

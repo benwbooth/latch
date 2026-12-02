@@ -30,7 +30,14 @@ pub fn supported() -> bool {
         && (std::env::var_os("ARBOR_SOCKET").is_some() || std::env::var_os("NIRI_SOCKET").is_some())
 }
 
-pub fn capture_target() -> Result<Option<u64>> {
+/// The window Auto-Type will type into.
+pub struct Target {
+    pub id: u64,
+    pub title: String,
+    pub app_id: String,
+}
+
+pub fn capture_target() -> Result<Option<Target>> {
     if !supported() {
         return Ok(None);
     }
@@ -41,10 +48,14 @@ pub fn capture_target() -> Result<Option<u64>> {
         if window["pid"].as_u64() == Some(std::process::id().into()) {
             bail!("Focus the login field in the destination app, then press the global auto-type shortcut.");
         }
-        return window["id"]
+        let id = window["id"]
             .as_u64()
-            .map(Some)
-            .ok_or_else(|| anyhow!("No destination window is focused."));
+            .ok_or_else(|| anyhow!("No destination window is focused."))?;
+        return Ok(Some(Target {
+            id,
+            title: window["title"].as_str().unwrap_or_default().to_string(),
+            app_id: window["app_id"].as_str().unwrap_or_default().to_string(),
+        }));
     }
     #[cfg(not(target_os = "linux"))]
     Ok(None)

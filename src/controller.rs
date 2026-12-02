@@ -43,6 +43,8 @@ struct QuickUnlock {
 pub struct SharedCore {
     quick_unlock: Mutex<QuickUnlock>,
     autotype_target: Mutex<Option<u64>>,
+    /// The captured destination's title and app id, for matching entries.
+    autotype_target_window: Mutex<Option<(String, String)>>,
     browser_unlock_target: Mutex<Option<(u64, Instant)>>,
     pub vault: Mutex<Option<Vault>>,
     pub settings: Mutex<AppSettings>,
@@ -63,6 +65,7 @@ impl SharedCore {
         Arc::new(Self {
             quick_unlock: Mutex::new(QuickUnlock::default()),
             autotype_target: Mutex::new(None),
+            autotype_target_window: Mutex::new(None),
             browser_unlock_target: Mutex::new(None),
             vault: Mutex::new(None),
             settings: Mutex::new(AppSettings::load()),
@@ -252,8 +255,8 @@ impl SharedCore {
     }
 
     fn request_browser_unlock(&self) {
-        if let Ok(Some(id)) = crate::window_focus::capture_target() {
-            *self.browser_unlock_target.lock() = Some((id, Instant::now()));
+        if let Ok(Some(target)) = crate::window_focus::capture_target() {
+            *self.browser_unlock_target.lock() = Some((target.id, Instant::now()));
         }
         // The browser asked for the vault: start quick unlock right away so
         // the user only has to touch the fingerprint reader.
@@ -646,6 +649,14 @@ impl ffi::Latch {
                 }
                 HotkeyAction::LockVault => {
                     core_hk.lock_now("hotkey");
+                }
+                typing => {
+                    // The picker in that mode; it types straight away when exactly
+                    // one entry matches the focused window.
+                    let req = json!({ "autotype": true, "mode": typing.autotype_mode(), "auto": true }).to_string();
+                    if let Some(qt) = core_hk.qt.lock().clone() {
+                        let _ = qt.queue(move |l| l.activate_requested(qs(&req)));
+                    }
                 }
             });
         }
@@ -1405,10 +1416,32 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
 
         "autotype_capture_target" => {
             let target = crate::window_focus::capture_target();
-            let mut saved = core.autotype_target.lock();
-            *saved = None;
-            *saved = target?;
+            *core.autotype_target.lock() = None;
+            *core.autotype_target_window.lock() = None;
+            let target = target?;
+            *core.autotype_target.lock() = target.as_ref().map(|t| t.id);
+            *core.autotype_target_window.lock() = target.map(|t| (t.title, t.app_id));
             Ok(json!({ "captured": true }))
+        }
+        "autotype_window_matches" => {
+            // Entries for the captured window, best first; `best` counts the
+            // entries tied for the top score (1: safe to type without asking).
+            let window = core.autotype_target_window.lock().clone();
+            let vg = core.vault.lock();
+            let v = vg.as_ref().ok_or_else(|| anyhow!("Vault is locked."))?;
+            let scored = match &window {
+                Some((title, app_id)) => v.find_by_window(title, app_id),
+                None => Vec::new(),
+            };
+            let best = scored.first().map(|(top, _)| scored.iter().filter(|(s, _)| s == top).count()).unwrap_or(0);
+            let uuids: Vec<&str> = scored.iter().map(|(_, e)| e.uuid.as_str()).collect();
+            Ok(json!({ "uuids": uuids, "best": best }))
+        }
+        "global_shortcuts" => {
+            Ok(json!({ "shortcuts": hotkeys::bound_shortcuts(), "hearth": hearth::available() }))
+        }
+        "open_shortcut_settings" => {
+            Ok(json!({ "opened": hearth::open_shortcut_settings() }))
         }
         "autotype_focus_picker" => {
             crate::window_focus::focus_picker()?;
@@ -1420,7 +1453,7 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
         }
         "autotype_entry" => {
             let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
-            let mode = args["mode"].as_str().unwrap_or("default"); // default | user | pass | totp
+            let mode = args["mode"].as_str().unwrap_or("default"); // default | user | pass | totp | login | user_enter | pass_enter
             let delay_ms = args["delay_ms"].as_u64().unwrap_or(350);
 
             let (seq, ctx) = {
@@ -1433,6 +1466,9 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 let seq = match mode {
                     "user" => "{USERNAME}".to_string(),
                     "pass" => "{PASSWORD}".to_string(),
+                    "login" => "{USERNAME}{TAB}{PASSWORD}{ENTER}".to_string(),
+                    "user_enter" => "{USERNAME}{ENTER}".to_string(),
+                    "pass_enter" => "{PASSWORD}{ENTER}".to_string(),
                     "totp" => "{TOTP}".to_string(),
                     _ => {
                         if !e.autotype_sequence.is_empty() {

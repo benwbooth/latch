@@ -635,6 +635,61 @@ impl Vault {
         scored.into_iter().map(|(_, e)| e).collect()
     }
 
+    /// Entries that belong to the focused window, best first, each with its score.
+    ///
+    /// KeePass-style: an entry's Auto-Type window associations (`*` wildcards) are
+    /// the strongest match; then the entry's website host, its title, or its
+    /// site's name appearing as words in the window title. The app's own name at
+    /// the end of the title ("… — Brave") is ignored, so an entry for the browser
+    /// itself doesn't match every page.
+    pub fn find_by_window(&self, window_title: &str, app_id: &str) -> Vec<(i32, EntryDto)> {
+        let title = strip_app_suffix(window_title, app_id).to_lowercase();
+        if title.trim().is_empty() {
+            return Vec::new();
+        }
+        let mut associations = std::collections::HashMap::new();
+        collect_window_associations(&self.db.root, self.recycle_bin_uuid(), &mut associations);
+
+        let mut scored: Vec<(i32, EntryDto)> = Vec::new();
+        for dto in self.list_entries() {
+            if dto.in_recycle_bin || dto.expired || !dto.autotype_enabled {
+                continue;
+            }
+            let mut best = 0;
+            if associations.get(&dto.uuid).is_some_and(|patterns: &Vec<String>| {
+                patterns.iter().any(|p| wildcard_match(&p.to_lowercase(), &window_title.to_lowercase()))
+            }) {
+                best = 100;
+            }
+            if best == 0 {
+                if let Some(host) = entry_host(&dto.url) {
+                    if contains_words(&title, &host) {
+                        best = 80;
+                    }
+                }
+            }
+            if best == 0 {
+                let entry_title = dto.title.trim().to_lowercase();
+                if entry_title.chars().count() >= 3 && contains_words(&title, &entry_title) {
+                    best = 60;
+                }
+            }
+            if best == 0 {
+                if let Some(host) = entry_host(&dto.url) {
+                    let name = base_domain(&host).split('.').next().unwrap_or_default().to_string();
+                    if name.chars().count() >= 3 && contains_words(&title, &name) {
+                        best = 40;
+                    }
+                }
+            }
+            if best > 0 {
+                scored.push((best, dto));
+            }
+        }
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)));
+        scored
+    }
+
     pub fn search(&self, query: &str) -> Vec<EntryDto> {
         let q = query.trim().to_ascii_lowercase();
         let mut all: Vec<EntryDto> = self
@@ -1568,6 +1623,108 @@ fn base_domain(host: &str) -> String {
     }
 }
 
+/// Auto-Type window patterns per entry uuid (recycle bin left out).
+fn collect_window_associations(
+    g: &Group,
+    rb: Option<Uuid>,
+    out: &mut std::collections::HashMap<String, Vec<String>>,
+) {
+    if Some(g.uuid) == rb {
+        return;
+    }
+    for e in &g.entries {
+        let patterns: Vec<String> = e
+            .autotype
+            .iter()
+            .flat_map(|a| a.associations.iter())
+            .filter_map(|a| a.window.clone())
+            .filter(|w| !w.trim().is_empty())
+            .collect();
+        if !patterns.is_empty() {
+            out.insert(e.uuid.to_string(), patterns);
+        }
+    }
+    for sub in &g.groups {
+        collect_window_associations(sub, rb, out);
+    }
+}
+
+/// KeePass window pattern: `*` matches anything, the rest literally (callers lowercase).
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('*').collect();
+    if parts.len() == 1 {
+        return pattern == text;
+    }
+    let mut rest = text;
+    for (i, part) in parts.iter().enumerate() {
+        if part.is_empty() {
+            continue;
+        }
+        if i == 0 {
+            match rest.strip_prefix(part) {
+                Some(r) => rest = r,
+                None => return false,
+            }
+        } else if i == parts.len() - 1 {
+            return rest.ends_with(part);
+        } else {
+            match rest.find(part) {
+                Some(at) => rest = &rest[at + part.len()..],
+                None => return false,
+            }
+        }
+    }
+    true
+}
+
+/// `needle` appears in `hay` with no letter or digit right before or after it.
+fn contains_words(hay: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let mut start = 0;
+    while let Some(at) = hay[start..].find(needle) {
+        let begin = start + at;
+        let end = begin + needle.len();
+        let before = hay[..begin].chars().next_back();
+        let after = hay[end..].chars().next();
+        if !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric) {
+            return true;
+        }
+        start = begin + needle.chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+/// The entry URL's host without `www.`, lowercase.
+fn entry_host(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let normalized = if trimmed.contains("://") { trimmed.to_string() } else { format!("https://{trimmed}") };
+    let host = Url::parse(&normalized).ok()?.host_str()?.to_ascii_lowercase();
+    Some(host.strip_prefix("www.").map(str::to_string).unwrap_or(host))
+}
+
+/// Drops a trailing " - App" / " — App" naming the window's own app.
+fn strip_app_suffix<'a>(title: &'a str, app_id: &str) -> &'a str {
+    let app = app_id.to_lowercase();
+    if app.is_empty() {
+        return title;
+    }
+    for sep in [" — ", " - ", " – "] {
+        if let Some(at) = title.rfind(sep) {
+            let tail = title[at + sep.len()..].trim().to_lowercase();
+            let first = tail.split_whitespace().next().unwrap_or_default();
+            if !first.is_empty() && app.contains(first) {
+                return &title[..at];
+            }
+        }
+    }
+    title
+}
+
 fn url_match_score(target_host: &str, target_base: &str, target_path: &str, entry_url: &str) -> i32 {
     let trimmed = entry_url.trim();
     if trimmed.is_empty() {
@@ -1608,6 +1765,45 @@ fn url_match_score(target_host: &str, target_base: &str, target_path: &str, entr
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    fn window_titles(vault: &Vault, title: &str, app_id: &str) -> Vec<(i32, String)> {
+        vault.find_by_window(title, app_id).into_iter().map(|(s, e)| (s, e.title)).collect()
+    }
+
+    #[test]
+    fn focused_window_matches_entries() {
+        let vault = Vault::sample();
+        // Sample entries carry a `*Title*` window association.
+        assert_eq!(window_titles(&vault, "Sign in to GitHub · GitHub — Brave", "brave-browser"), vec![(100, "GitHub".into())]);
+        // Site name in the title only (no association): word match on the host's name.
+        let mut plain = Vault::sample();
+        let input = EntryInput {
+            title: "Work mail".into(), username: "me".into(), password: "pw".into(),
+            url: "https://outlook.office.com".into(), autotype_enabled: true, ..EntryInput::default()
+        };
+        plain.create_entry(input).unwrap();
+        assert_eq!(window_titles(&plain, "Mail - Outlook - Brave", "brave-browser"), vec![(40, "Work mail".into())]);
+        assert!(window_titles(&plain, "Outlooks", "").is_empty());
+        // Nothing in the window: no matches.
+        assert!(window_titles(&vault, "Terminal", "tessera").is_empty());
+        assert!(window_titles(&vault, "", "").is_empty());
+    }
+
+    #[test]
+    fn window_matching_helpers() {
+        assert!(wildcard_match("*github*", "sign in to github - brave"));
+        assert!(wildcard_match("login*", "login page"));
+        assert!(!wildcard_match("login*", "the login page"));
+        assert!(wildcard_match("*page", "the login page"));
+        assert!(wildcard_match("a*b*c", "a--b--c"));
+        assert!(!wildcard_match("a*b*c", "a--c--b"));
+        assert!(contains_words("sign in to github", "github"));
+        assert!(!contains_words("githubber", "github"));
+        assert!(contains_words("dash.cloudflare.com - login", "dash.cloudflare.com"));
+        assert_eq!(strip_app_suffix("Brave Sync — Brave", "brave-browser"), "Brave Sync");
+        assert_eq!(strip_app_suffix("Mail - Outlook - Brave", "com.brave.Browser"), "Mail - Outlook");
+        assert_eq!(strip_app_suffix("Mail - Outlook", "brave-browser"), "Mail - Outlook");
+    }
 
     #[test]
     fn history_retains_every_field_and_metadata_for_inspection_and_restore() {

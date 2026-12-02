@@ -9,8 +9,9 @@ Sheet {
     property bool busy: false
     property string error: ""
     property string seqDraft: ""
-    property string hotkeyDraft: ""
-    property string lockHotkeyDraft: ""
+    // Latch's global shortcuts as the desktop assigned them ([{id, description, trigger}]).
+    property var shortcuts: []
+    property bool hearth: false
 
     title: "Global Hotkeys & Auto-Type"
     width: Math.min(parent ? parent.width - 40 : 560, Math.round(520 * Theme.pt))
@@ -18,10 +19,16 @@ Sheet {
     function openSheet() {
         error = ""
         seqDraft = win.settings.default_autotype_sequence || "{USERNAME}{TAB}{PASSWORD}{ENTER}"
-        hotkeyDraft = win.settings.global_autotype_hotkey || "Super+P"
-        lockHotkeyDraft = win.settings.global_lock_hotkey || "Super+K"
+        loadShortcuts()
         open()
     }
+
+    function loadShortcuts() {
+        win.api("global_shortcuts", {}, r => { shortcuts = r.shortcuts || []; hearth = r.hearth === true }, () => {})
+    }
+
+    // The desktop may change a key while the sheet is open (Hearth's settings).
+    Timer { interval: 2000; repeat: true; running: ats.visible; onTriggered: ats.loadShortcuts() }
 
     GLabel {
         width: parent.width
@@ -98,30 +105,44 @@ Sheet {
 
     Column {
         width: parent.width; spacing: 4
-        GLabel { text: "Global Auto-Type Shortcut"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
-        GField {
-            width: parent.width
-            text: ats.hotkeyDraft
-            onTextChanged: ats.hotkeyDraft = text
-            placeholderText: "Super+P"
+        GLabel { text: "Global Shortcuts"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
+        Repeater {
+            model: ats.shortcuts
+            delegate: Row {
+                required property var modelData
+                width: parent.width
+                spacing: 8
+                GLabel {
+                    width: parent.width - keyLabel.width - 8
+                    text: modelData.description.replace(/^Latch: /, "").replace(/^(.)/, c => c.toUpperCase())
+                }
+                GLabel {
+                    id: keyLabel
+                    text: modelData.trigger || "Not set"
+                    color: modelData.trigger ? Theme.fg : Theme.fgTertiary
+                    font.family: modelData.trigger ? Theme.mono : font.family
+                }
+            }
         }
         GLabel {
             width: parent.width
             font.pixelSize: Theme.caption
             color: Theme.fgTertiary
             wrapMode: Text.Wrap; elide: Text.ElideNone
-            text: "Compositor bind (arbor / Hyprland): bind your key to `latch --autotype` and `latch --lock`."
+            text: (ats.shortcuts.length === 0
+                   ? "This desktop doesn't offer global shortcuts to apps. "
+                   : "The typing shortcuts fill in the entry that matches the focused window; when more than one matches, the picker opens to choose. ")
+                  + (ats.hearth
+                     ? "Assign keys in Hearth Settings › Keyboard Shortcuts › App shortcuts."
+                     : "Assign keys in your desktop's keyboard shortcut settings, or bind keys to `latch --autotype`, `latch --type login|user|pass` and `latch --lock`.")
         }
-    }
-
-    Column {
-        width: parent.width; spacing: 4
-        GLabel { text: "Global Lock Shortcut"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
-        GField {
-            width: parent.width
-            text: ats.lockHotkeyDraft
-            onTextChanged: ats.lockHotkeyDraft = text
-            placeholderText: "Super+K"
+        PushButton {
+            visible: ats.hearth
+            text: "Change Shortcuts…"
+            tip: "Open Hearth Settings › Keyboard Shortcuts"
+            onClicked: win.api("open_shortcut_settings", {}, r => {
+                if (!r.opened) ats.error = "Hearth Settings could not be opened."
+            }, e => { ats.error = e })
         }
     }
 
@@ -140,9 +161,7 @@ Sheet {
             text: "Save"
             primary: true
             onClicked: win.api("update_settings", {
-                default_autotype_sequence: ats.seqDraft,
-                global_autotype_hotkey: ats.hotkeyDraft,
-                global_lock_hotkey: ats.lockHotkeyDraft
+                default_autotype_sequence: ats.seqDraft
             }, () => { win.toast.show("Auto-Type settings saved."); ats.close() })
         }
     ]

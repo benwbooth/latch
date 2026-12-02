@@ -230,6 +230,28 @@ pub fn open_settings(arg: &str) -> bool {
     }
 }
 
+/// Open Hearth Settings › Keyboard Shortcuts, where Latch's global shortcuts are
+/// assigned (App shortcuts). Returns `true` if Hearth's shell took the request.
+pub fn open_shortcut_settings() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("LATCH_NO_HEARTH").is_some() {
+            return false;
+        }
+        std::process::Command::new("hearth-ipc")
+            .args(["call", "settings", "openPane", "shortcuts"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 pub fn open_cloud_drives() -> bool {
     open_settings("clouddrives")
 }

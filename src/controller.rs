@@ -651,9 +651,8 @@ impl ffi::Latch {
                     core_hk.lock_now("hotkey");
                 }
                 typing => {
-                    // The picker in that mode; it types straight away when exactly
-                    // one entry matches the focused window.
-                    let req = json!({ "autotype": true, "mode": typing.autotype_mode(), "auto": true }).to_string();
+                    // The picker in that mode, with the best entry for the window preselected.
+                    let req = json!({ "autotype": true, "mode": typing.autotype_mode() }).to_string();
                     if let Some(qt) = core_hk.qt.lock().clone() {
                         let _ = qt.queue(move |l| l.activate_requested(qs(&req)));
                     }
@@ -1424,18 +1423,33 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
             Ok(json!({ "captured": true }))
         }
         "autotype_window_matches" => {
-            // Entries for the captured window, best first; `best` counts the
-            // entries tied for the top score (1: safe to type without asking).
+            // The picker's suggestions for the captured window, best first: the
+            // entry last typed into this window, the entries matching it, then
+            // the most recently auto-typed entries.
             let window = core.autotype_target_window.lock().clone();
+            let history = latch_core::autotype_history::History::load();
             let vg = core.vault.lock();
             let v = vg.as_ref().ok_or_else(|| anyhow!("Vault is locked."))?;
-            let scored = match &window {
-                Some((title, app_id)) => v.find_by_window(title, app_id),
-                None => Vec::new(),
+            let mut uuids: Vec<String> = Vec::new();
+            let mut push = |u: &str| {
+                if !uuids.iter().any(|x| x == u) && v.get_entry(u).is_some_and(|e| !e.in_recycle_bin) {
+                    uuids.push(u.to_string());
+                }
             };
-            let best = scored.first().map(|(top, _)| scored.iter().filter(|(s, _)| s == top).count()).unwrap_or(0);
-            let uuids: Vec<&str> = scored.iter().map(|(_, e)| e.uuid.as_str()).collect();
-            Ok(json!({ "uuids": uuids, "best": best }))
+            if let Some((title, app_id)) = &window {
+                if let Some(u) = history.last_pick(title, app_id) {
+                    push(u);
+                }
+                for (_, e) in v.find_by_window(title, app_id) {
+                    push(&e.uuid);
+                }
+            }
+            let mut recent: Vec<(&str, i64)> = history.last_used().into_iter().collect();
+            recent.sort_by_key(|(_, used)| std::cmp::Reverse(*used));
+            for (u, _) in recent.into_iter().take(8) {
+                push(u);
+            }
+            Ok(json!({ "uuids": uuids }))
         }
         "global_shortcuts" => {
             Ok(json!({ "shortcuts": hotkeys::bound_shortcuts(), "hearth": hearth::available() }))
@@ -1506,6 +1520,16 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 crate::window_focus::verify_target(*core.autotype_target.lock())?;
             }
             autotype::perform_autotype(&seq, &ctx, 0)?;
+            if args["require_target"].as_bool().unwrap_or(false) {
+                // Remember the pick for this window (the picker preselects it next time).
+                if let Some((title, app_id)) = core.autotype_target_window.lock().clone() {
+                    let mut history = latch_core::autotype_history::History::load();
+                    history.record(&title, &app_id, uuid, chrono::Utc::now().timestamp());
+                    if let Err(e) = history.save() {
+                        eprintln!("latch: auto-type history not saved: {e:#}");
+                    }
+                }
+            }
             core.push_state();
             Ok(json!({ "typed": true }))
         }

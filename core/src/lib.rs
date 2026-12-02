@@ -6,6 +6,7 @@
 pub mod auth;
 #[cfg(feature = "desktop")]
 pub mod autotype;
+pub mod autotype_history;
 pub mod browser;
 pub mod cloud_sync;
 pub mod config;

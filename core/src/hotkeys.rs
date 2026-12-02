@@ -25,10 +25,16 @@ impl HotkeyAction {
     }
 }
 
+/// The typing shortcuts' suggested keys. The desktop only uses a suggestion
+/// while the shortcut has no key and nothing else has that key; users change
+/// them in the desktop's settings (Hearth: Settings > Keyboard Shortcuts >
+/// App shortcuts).
+const LOGIN_KEY: &str = "Super+Shift+L";
+const USER_KEY: &str = "Super+Shift+U";
+const PASS_KEY: &str = "Super+Shift+P";
+
 /// Every shortcut Latch registers: portal id, description (what the desktop's
-/// shortcut settings show), action. The typing shortcuts get no preferred key,
-/// so they never take one from something else; users assign them in the
-/// desktop's settings (Hearth: Settings > Keyboard Shortcuts > App shortcuts).
+/// shortcut settings show), action.
 pub const SHORTCUTS: [(&str, &str, HotkeyAction); 5] = [
     ("latch-autotype", "Latch Quick Auto-Type", HotkeyAction::QuickAutoType),
     ("latch-lock", "Lock Latch Vault", HotkeyAction::LockVault),
@@ -149,13 +155,18 @@ async fn run_portal_shortcuts(
 
     let trigger = to_xdg_trigger(preferred_autotype);
     let lock_trigger = to_xdg_trigger(preferred_lock);
+    let login_trigger = to_xdg_trigger(LOGIN_KEY);
+    let user_trigger = to_xdg_trigger(USER_KEY);
+    let pass_trigger = to_xdg_trigger(PASS_KEY);
     let shortcuts: Vec<NewShortcut> = SHORTCUTS
         .iter()
         .map(|(id, description, action)| {
             let preferred = match action {
                 HotkeyAction::QuickAutoType => Some(trigger.as_str()),
                 HotkeyAction::LockVault => Some(lock_trigger.as_str()),
-                _ => None,
+                HotkeyAction::TypeLogin => Some(login_trigger.as_str()),
+                HotkeyAction::TypeUser => Some(user_trigger.as_str()),
+                HotkeyAction::TypePass => Some(pass_trigger.as_str()),
             };
             NewShortcut::new(*id, *description).preferred_trigger(preferred)
         })
@@ -207,5 +218,6 @@ mod tests {
     fn two_handed_super_shortcuts_use_portal_logo_modifier() {
         assert_eq!(super::to_xdg_trigger("Super+P"), "LOGO+p");
         assert_eq!(super::to_xdg_trigger("Super+K"), "LOGO+k");
+        assert_eq!(super::to_xdg_trigger(super::LOGIN_KEY), "LOGO+SHIFT+l");
     }
 }

@@ -1708,7 +1708,7 @@ fn entry_host(url: &str) -> Option<String> {
 }
 
 /// Drops a trailing " - App" / " — App" naming the window's own app.
-fn strip_app_suffix<'a>(title: &'a str, app_id: &str) -> &'a str {
+pub fn strip_app_suffix<'a>(title: &'a str, app_id: &str) -> &'a str {
     let app = app_id.to_lowercase();
     if app.is_empty() {
         return title;

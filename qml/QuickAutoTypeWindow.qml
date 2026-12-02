@@ -8,11 +8,11 @@ import QtQuick.Window
 // previously focused app via Linux xdg-desktop-portal RemoteDesktop API
 // (or native OS typing on macOS / Windows).
 //
-// Entries matching the focused window (its title against each entry's
-// Auto-Type window, website and title) are listed first. The typing
-// shortcuts (user Tab pass Enter, user Enter, pass Enter) open it with
-// `auto`: when exactly one entry is the best match, it is typed without
-// showing the picker.
+// Suggestions are listed first and the best is preselected: the entry last
+// typed into this window, then entries matching the window (its title against
+// each entry's Auto-Type window, website and title), then recently typed
+// entries. The typing shortcuts (user Tab pass Enter, user Enter, pass Enter)
+// open it in that mode; Enter types it.
 Window {
     id: qat
     property var win
@@ -25,9 +25,7 @@ Window {
     // Enter unless changed), "pass" (password only), or a typing shortcut's
     // "login" / "user_enter" / "pass_enter".
     property string defaultMode: "default"
-    // Type without asking when one entry is the best match for the window.
-    property bool autoPick: false
-    // Entries matching the captured window, best first.
+    // Suggested entries for the captured window, best first.
     property var windowUuids: []
     readonly property var modeLabels: ({
         "default": "Auto-Type", "pass": "Password only", "login": "User + Pass + Enter",
@@ -59,10 +57,9 @@ Window {
         }).slice(0, 12)
     }
 
-    function openWith(initialSearch, mode, auto) {
+    function openWith(initialSearch, mode) {
         if (typing) return
         defaultMode = mode || "default"
-        autoPick = auto === true && !initialSearch
         windowUuids = []
         if (!win.unlocked) {
             // Remember the field to type into before Latch's own window
@@ -81,13 +78,12 @@ Window {
         })
     }
 
-    // Look up the captured window's entries, then type the one best match
-    // (autoPick) or show the picker with the matches first.
+    // Look up the suggestions for the captured window, then show the picker
+    // with them first (the best one selected).
     function matchWindow(initialSearch) {
         win.api("autotype_window_matches", {}, r => {
             windowUuids = r.uuids || []
-            if (autoPick && r.best === 1) typeEntry(windowUuids[0], defaultMode)
-            else showPicker(initialSearch)
+            showPicker(initialSearch)
         }, () => showPicker(initialSearch))
     }
 

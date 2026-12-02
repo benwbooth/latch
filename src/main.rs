@@ -6,7 +6,7 @@
 //!   latch <vault.kdbx>          open a specific vault file
 //!   latch --background          start hidden in the system tray
 //!   latch --autotype [QUERY]    open the Spotlight-style Quick Auto-Type picker
-//!   latch --type login|user|pass  type into the focused window (picker when several entries match)
+//!   latch --type login|user|pass  Quick Auto-Type picker that types user Tab pass Enter, user Enter or pass Enter
 //!   latch --lock                immediately lock the open vault
 //!   latch --sample              launch with realistic sample data
 //!   latch --screenshot FILE     grab the window off-screen and quit
@@ -129,7 +129,6 @@ fn main() {
         });
         if let Some(mode) = autotype_mode {
             req["mode"] = mode.into();
-            req["auto"] = true.into();
         }
         if !single::claim_or_forward(&req) {
             return;

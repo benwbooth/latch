@@ -49,9 +49,8 @@ GUI Usage:
     --background          Start hidden in the system tray
     --autotype [QUERY]    Open the Quick Auto-Type picker
     --type login|user|pass
-                          Type username Tab password Enter, username Enter, or
-                          password Enter for the focused window's entry (picker
-                          when several match)
+                          Open the Quick Auto-Type picker to type username Tab
+                          password Enter, username Enter, or password Enter
     --lock                Lock the open vault immediately
     --sample              Open with built-in sample vault
     --screenshot FILE     Render window off-screen and save PNG

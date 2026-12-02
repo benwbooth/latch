@@ -131,7 +131,7 @@ Sheet {
             wrapMode: Text.Wrap; elide: Text.ElideNone
             text: (ats.shortcuts.length === 0
                    ? "This desktop doesn't offer global shortcuts to apps. "
-                   : "The typing shortcuts fill in the entry that matches the focused window; when more than one matches, the picker opens to choose. ")
+                   : "Each shortcut opens the picker with the best entry for the focused window already selected (the one you used there last, or one matching the page); press Enter to type it. ")
                   + (ats.hearth
                      ? "Assign keys in Hearth Settings › Keyboard Shortcuts › App shortcuts."
                      : "Assign keys in your desktop's keyboard shortcut settings, or bind keys to `latch --autotype`, `latch --type login|user|pass` and `latch --lock`.")

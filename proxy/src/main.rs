@@ -60,22 +60,75 @@ fn socket_candidates() -> Vec<PathBuf> {
 }
 
 #[cfg(unix)]
-fn run() -> Result<()> {
-    use std::os::unix::net::UnixStream;
+fn connect_latch() -> Option<std::os::unix::net::UnixStream> {
+    socket_candidates()
+        .into_iter()
+        .find_map(|path| std::os::unix::net::UnixStream::connect(path).ok())
+}
 
-    let mut stream = None;
-    for path in socket_candidates() {
-        if let Ok(s) = UnixStream::connect(&path) {
-            stream = Some(s);
+/// Relay Latch's replies to the browser. Replies are raw JSON frames on the
+/// socket, and one reply can arrive split over several reads, so partial
+/// frames are kept until the rest arrives (dropping them lost the reply and
+/// left every later request in the extension waiting forever).
+#[cfg(unix)]
+fn relay_replies(mut sock_read: std::os::unix::net::UnixStream) {
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut pending: Vec<u8> = Vec::new();
+    loop {
+        let n = match sock_read.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        pending.extend_from_slice(&buf[..n]);
+        let mut consumed = 0usize;
+        {
+            let mut des = serde_json::Deserializer::from_slice(&pending).into_iter::<serde_json::Value>();
+            while let Some(item) = des.next() {
+                match item {
+                    Ok(val) => {
+                        consumed = des.byte_offset();
+                        let Ok(bytes) = serde_json::to_vec(&val) else { continue };
+                        if write_native_message(&mut io::stdout().lock(), &bytes).is_err() {
+                            std::process::exit(0);
+                        }
+                    }
+                    Err(e) if e.is_eof() => break,
+                    Err(_) => {
+                        consumed = pending.len();
+                        break;
+                    }
+                }
+            }
+        }
+        pending.drain(..consumed);
+        if pending.len() > 2 * MAX_MSG_LEN {
             break;
         }
     }
-    let Some(mut sock_write) = stream else {
-        // Tell browser cleanly that Latch is not running (KeePassXC errorCode 5).
-        let mut stdin = io::stdin().lock();
-        let mut stdout = io::stdout().lock();
-        while let Ok(Some(msg)) = read_native_message(&mut stdin) {
-            let action = serde_json::from_slice::<serde_json::Value>(&msg)
+    // Latch quit or restarted: end the proxy so the browser sees the port
+    // disconnect and reconnects to the new Latch on its next request.
+    std::process::exit(0);
+}
+
+#[cfg(unix)]
+fn run() -> Result<()> {
+    use std::os::unix::net::UnixStream;
+
+    let mut stdin = io::stdin().lock();
+    let mut sock: Option<UnixStream> = None;
+    while let Some(payload) = read_native_message(&mut stdin)? {
+        // Latch may not be running when the browser starts us; try again on
+        // every message instead of answering "not running" forever.
+        if sock.is_none() {
+            if let Some(s) = connect_latch() {
+                let reader = s.try_clone()?;
+                std::thread::spawn(move || relay_replies(reader));
+                sock = Some(s);
+            }
+        }
+        let Some(s) = sock.as_mut() else {
+            // Tell browser cleanly that Latch is not running (KeePassXC errorCode 5).
+            let action = serde_json::from_slice::<serde_json::Value>(&payload)
                 .ok()
                 .and_then(|v| v["action"].as_str().map(str::to_string))
                 .unwrap_or_default();
@@ -84,44 +137,16 @@ fn run() -> Result<()> {
                 "errorCode": "5",
                 "error": "Latch is not running or browser integration is disabled."
             });
-            let _ = write_native_message(&mut stdout, err.to_string().as_bytes());
-        }
-        return Ok(());
-    };
-
-    let mut sock_read = sock_write.try_clone()?;
-
-    // Reader thread: socket -> stdout (length-prefixed JSON).
-    let reader = std::thread::spawn(move || {
-        let mut stdout = io::stdout().lock();
-        let mut buf = vec![0u8; MAX_MSG_LEN];
-        loop {
-            let n = match sock_read.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            let des = serde_json::Deserializer::from_slice(&buf[..n])
-                .into_iter::<serde_json::Value>();
-            for item in des {
-                let Ok(val) = item else { break };
-                if let Ok(bytes) = serde_json::to_vec(&val) {
-                    if write_native_message(&mut stdout, &bytes).is_err() {
-                        return;
-                    }
-                }
-            }
-        }
-    });
-
-    // Main thread: stdin -> socket.
-    let mut stdin = io::stdin().lock();
-    while let Some(payload) = read_native_message(&mut stdin)? {
-        if sock_write.write_all(&payload).is_err() || sock_write.flush().is_err() {
+            write_native_message(&mut io::stdout().lock(), err.to_string().as_bytes())?;
+            continue;
+        };
+        if s.write_all(&payload).is_err() || s.flush().is_err() {
             break;
         }
     }
-    let _ = sock_write.shutdown(std::net::Shutdown::Write);
-    let _ = reader.join();
+    if let Some(s) = sock {
+        let _ = s.shutdown(std::net::Shutdown::Write);
+    }
     Ok(())
 }
 

@@ -119,12 +119,17 @@ async function setCustomFields(host, mapping) {
 }
 
 function resetConnection() {
-  if (port) {
+  const old = port;
+  port = null;
+  if (old) {
     try {
-      port.disconnect();
+      old.disconnect();
     } catch {}
   }
-  port = null;
+  // Requests sent on the old port will never be answered on a new one.
+  const err = new Error('Reconnecting to Latch');
+  while (pending.length) pending.shift().reject(err);
+  armReplyTimer();
   connectedHost = null;
   hostPublicKey = null;
   clientKeyPair = null;
@@ -135,24 +140,35 @@ function resetConnection() {
 function connectPort(hostName) {
   return new Promise((resolve, reject) => {
     try {
+      if (port) {
+        const old = port;
+        port = null;
+        try {
+          old.disconnect();
+        } catch {}
+        while (pending.length) pending.shift().reject(new Error('Reconnecting to Latch'));
+        armReplyTimer();
+      }
       const p = chrome.runtime.connectNative(hostName);
       let settled = false;
       p.onDisconnect.addListener(() => {
         const err = chrome.runtime.lastError?.message || 'Disconnected from Latch';
-        if (port === p) {
-          port = null;
-          hostPublicKey = null;
-        }
+        if (port !== p) return;
+        port = null;
+        hostPublicKey = null;
         while (pending.length) {
           pending.shift().reject(new Error(err));
         }
+        armReplyTimer();
         if (!settled) {
           settled = true;
           reject(new Error(err));
         }
       });
       p.onMessage.addListener((msg) => {
+        if (port !== p) return;
         const next = pending.shift();
+        armReplyTimer();
         if (next) next.resolve(msg);
       });
       port = p;
@@ -165,14 +181,41 @@ function connectPort(hostName) {
   });
 }
 
+// Latch answers each request in order on one connection. If a reply never
+// arrives (Latch restarted, a frame was lost), every later request would wait
+// forever behind it, so give each one a deadline and reconnect when it passes.
+// A request can't be answered before the ones queued ahead of it, so its
+// deadline is never earlier than theirs (associate waits on the user).
+const REPLY_TIMEOUT_MS = 15_000;
+const ASSOCIATE_TIMEOUT_MS = 120_000;
+let replyTimer = null;
+
+function armReplyTimer() {
+  if (replyTimer) clearTimeout(replyTimer);
+  replyTimer = null;
+  if (!pending.length) return;
+  const wait = Math.max(0, pending[0].deadline - Date.now());
+  replyTimer = setTimeout(() => {
+    replyTimer = null;
+    if (!pending.length || pending[0].deadline > Date.now()) return armReplyTimer();
+    const err = new Error('Latch did not answer; reconnecting');
+    while (pending.length) pending.shift().reject(err);
+    resetConnection();
+  }, wait);
+}
+
 function sendRaw(msg) {
   return new Promise((resolve, reject) => {
     if (!port) return reject(new Error('Not connected to Latch'));
-    pending.push({ resolve, reject });
+    const own = Date.now() + (msg.action === 'associate' ? ASSOCIATE_TIMEOUT_MS : REPLY_TIMEOUT_MS);
+    const last = pending.length ? pending[pending.length - 1].deadline : 0;
+    pending.push({ resolve, reject, deadline: Math.max(own, last) });
+    armReplyTimer();
     try {
       port.postMessage(msg);
     } catch (e) {
       pending.pop();
+      armReplyTimer();
       reject(e);
     }
   });

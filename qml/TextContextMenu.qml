@@ -66,7 +66,17 @@ MacMenu {
         icon.name: "edit-cut"
         shortcutText: "Ctrl+X"
         enabled: !menu.masked && !!menu.target && (menu.target.selectedText || "") !== ""
-        onTriggered: if (menu.target) menu.target.cut()
+        onTriggered: {
+            if (!menu.target) return
+            if (menu.win && menu.win.lt) {
+                // Through Latch, so it stays out of clipboard history.
+                const start = menu.target.selectionStart, end = menu.target.selectionEnd
+                menu.copyText(menu.target.selectedText || "", "")
+                menu.target.remove(start, end)
+            } else {
+                menu.target.cut()
+            }
+        }
     }
     MacMenuItem {
         text: "Copy"

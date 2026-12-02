@@ -1778,12 +1778,13 @@ mod tests {
         // Site name in the title only (no association): word match on the host's name.
         let mut plain = Vault::sample();
         let input = EntryInput {
-            title: "Work mail".into(), username: "me".into(), password: "pw".into(),
-            url: "https://outlook.office.com".into(), autotype_enabled: true, ..EntryInput::default()
+            title: "Budget".into(), username: "me".into(), password: "pw".into(),
+            url: "https://app.ynab.com".into(), autotype_enabled: true, ..EntryInput::default()
         };
         plain.create_entry(input).unwrap();
-        assert_eq!(window_titles(&plain, "Mail - Outlook - Brave", "brave-browser"), vec![(40, "Work mail".into())]);
-        assert!(window_titles(&plain, "Outlooks", "").is_empty());
+        // The site name is the domain's ("ynab" for app.ynab.com).
+        assert_eq!(window_titles(&plain, "Accounts · YNAB - Brave", "brave-browser"), vec![(40, "Budget".into())]);
+        assert!(window_titles(&plain, "YNABs", "").is_empty());
         // Nothing in the window: no matches.
         assert!(window_titles(&vault, "Terminal", "tessera").is_empty());
         assert!(window_titles(&vault, "", "").is_empty());

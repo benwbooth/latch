@@ -356,6 +356,8 @@ Rectangle {
                             selectionColor: Theme.accent
                             selectedTextColor: Theme.accentText
                             text: !ed.entry ? "" : ed.showPassword ? ed.entry.password : "••••••••••••••••"
+                            // Ctrl+C copies through Latch (auto-clear), not the app-wide copy filter.
+                            property bool ownsCopyKey: true
                             Keys.onPressed: ev => {
                                 if (ed.showPassword && (ev.modifiers & Qt.ControlModifier) && ev.key === Qt.Key_C) {
                                     const chunk = selectedText !== "" ? selectedText : text
@@ -650,6 +652,7 @@ Rectangle {
                             color: Theme.fg
                             selectionColor: Theme.accent
                             selectedTextColor: Theme.accentText
+                            property bool ownsCopyKey: true
                             Keys.onPressed: ev => {
                                 if ((ev.modifiers & Qt.ControlModifier) && ev.key === Qt.Key_C) {
                                     const chunk = selectedText !== "" ? selectedText : text

@@ -29,8 +29,11 @@ impl HotkeyAction {
 /// while the shortcut has no key and nothing else has that key; users change
 /// them in the desktop's settings (Hearth: Settings > Keyboard Shortcuts >
 /// App shortcuts).
+#[cfg(target_os = "linux")]
 const LOGIN_KEY: &str = "Super+Shift+L";
+#[cfg(target_os = "linux")]
 const USER_KEY: &str = "Super+Shift+U";
+#[cfg(target_os = "linux")]
 const PASS_KEY: &str = "Super+Shift+P";
 
 /// Every shortcut Latch registers: portal id, description (what the desktop's

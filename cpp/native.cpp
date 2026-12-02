@@ -8,6 +8,8 @@
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
 #include <QtGui/QClipboard>
+#include <QtGui/QKeyEvent>
+#include <QtGui/QKeySequence>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QIcon>
@@ -86,6 +88,45 @@ void restoreLaunchEnv()
     }
 }
 
+// Every Latch copy carries the password-manager hint, so clipboard history
+// (Hearth, cliphist, Klipper) never keeps usernames, passwords or anything
+// else from the vault. Qt's own Ctrl+C / Ctrl+X in text fields copy plain
+// text, so this filter does those copies itself. A field that handles its
+// own copy key sets `property bool ownsCopyKey: true` (the password and notes
+// views, which copy through Latch with auto-clear).
+class HintedCopyFilter : public QObject {
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() != QEvent::KeyPress) return false;
+        QObject* item = QGuiApplication::focusObject();
+        if (!item || watched != item) return false;
+        auto* key = static_cast<QKeyEvent*>(event);
+        const bool copy = key->matches(QKeySequence::Copy);
+        const bool cut = key->matches(QKeySequence::Cut);
+        if (!copy && !cut) return false;
+        const QMetaObject* meta = item->metaObject();
+        if (meta->indexOfProperty("selectedText") < 0 || meta->indexOfProperty("selectionStart") < 0)
+            return false;
+        if (item->property("ownsCopyKey").toBool()) return false;
+        // Qt never copies from a masked field: leave those alone.
+        if (meta->indexOfProperty("echoMode") >= 0 && item->property("echoMode").toInt() != 0)
+            return false;
+        const QString text = item->property("selectedText").toString();
+        if (text.isEmpty()) return false;
+        latch_copy_text(text, true);
+        if (cut && !item->property("readOnly").toBool()) {
+            QMetaObject::invokeMethod(item, "remove",
+                                      Q_ARG(int, item->property("selectionStart").toInt()),
+                                      Q_ARG(int, item->property("selectionEnd").toInt()));
+        }
+        return true;
+    }
+};
+
 }  // namespace
 
 void latch_create_app()
@@ -101,6 +142,7 @@ void latch_create_app()
     QGuiApplication::setOrganizationName(QStringLiteral("latch"));
     QGuiApplication::setDesktopFileName(QStringLiteral("latch"));
     QGuiApplication::setQuitOnLastWindowClosed(false);
+    qApp->installEventFilter(new HintedCopyFilter(qApp));
 
     QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/latch/icon.svg")));
 
@@ -178,18 +220,17 @@ void latch_grab_windows(const QString& path)
 
 void latch_copy_text(const QString& text, bool is_secret)
 {
+    // `is_secret` only decides auto-clear (in Rust): everything Latch copies
+    // comes from the vault, so all of it stays out of clipboard history.
+    Q_UNUSED(is_secret);
     auto* cb = QGuiApplication::clipboard();
     if (!cb) return;
-    if (is_secret) {
-        auto* mime = new QMimeData;
-        mime->setText(text);
-        // Standard freedesktop / KDE / Hearth clipboard-history exclusion hint
-        // so cliphist, hearth-clipboard, and Klipper never persist passwords.
-        mime->setData(QStringLiteral("x-kde-passwordManagerHint"), QByteArrayLiteral("secret"));
-        cb->setMimeData(mime);
-    } else {
-        cb->setText(text);
-    }
+    auto* mime = new QMimeData;
+    mime->setText(text);
+    // Standard freedesktop / KDE / Hearth clipboard-history exclusion hint
+    // so cliphist, hearth-clipboard, and Klipper never keep it.
+    mime->setData(QStringLiteral("x-kde-passwordManagerHint"), QByteArrayLiteral("secret"));
+    cb->setMimeData(mime);
 }
 
 void latch_clear_clipboard_if_matches(const QString& expected)

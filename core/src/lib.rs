@@ -9,6 +9,7 @@ pub mod autotype;
 pub mod autotype_history;
 pub mod browser;
 pub mod cloud_sync;
+pub mod email_codes;
 pub mod config;
 pub mod gdrive;
 #[cfg(unix)]

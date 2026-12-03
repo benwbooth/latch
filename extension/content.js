@@ -1227,7 +1227,7 @@
 
   // ---- Submitting (auto-login) ----
 
-  const SUBMIT_WORDS = /^\s*(sign\s*in|log\s*in|login|log\s*on|sign\s*on|continue|next|submit|go|enter|anmelden|connexion|iniciar sesi[oó]n|entrar)\s*(→|›|>)?\s*$/i;
+  const SUBMIT_WORDS = /^\s*(sign\s*in|log\s*in|login|log\s*on|sign\s*on|continue|next|submit|go|enter|verify|verify\s+code|confirm|done|ok|proceed|authenticate|unlock|anmelden|connexion|iniciar sesi[oó]n|entrar)\s*(→|›|>)?\s*$/i;
 
   function isVisibleEl(el) {
     if (!el) return false;
@@ -1266,6 +1266,8 @@
   }
 
   function submitLogin(anchor) {
+    noteLoginStarted();
+    rescanAfterSubmit();
     const btn = findSubmitButton(anchor);
     if (btn) {
       btn.click();
@@ -1319,6 +1321,101 @@
     return null;
   }
 
+  // ---- Sign-in codes sent by email (found by Almanac through Latch) ----
+
+  const EMAIL_CODE_WORDS = /((sent|emailed|e-mailed|mailed)\b.{0,80}\b(code|pin|passcode)|\b(code|pin|passcode)\b.{0,80}\b(sent to|emailed|to your e-?mail|in your inbox)|check your (e-?mail|inbox)|[a-z0-9][*•]{2,}[^\s]*@)/i;
+  const LOGIN_STARTED_KEY = '__latch_login_started';
+  let emailCodeTried = false;
+
+  function noteLoginStarted() {
+    try {
+      sessionStorage.setItem(LOGIN_STARTED_KEY, String(Date.now()));
+    } catch {}
+  }
+  function loginStartedAt() {
+    try {
+      const t = Number(sessionStorage.getItem(LOGIN_STARTED_KEY) || 0);
+      if (t && Date.now() - t < 30 * 60_000) return t;
+    } catch {}
+    return Date.now() - 10 * 60_000;
+  }
+
+  // The field a site wants an emailed code in, when the page says it emailed one.
+  function emailCodeField() {
+    detectFields();
+    const field = detected.totp || (detected.otpGroup || [])[0] || null;
+    if (!field || !isVisibleEl(field)) return null;
+    const text = (document.body?.innerText || '').slice(0, 6000);
+    return EMAIL_CODE_WORDS.test(text) ? field : null;
+  }
+
+  // Asks Latch (which asks Almanac) for the code, waiting for the mail.
+  async function fillEmailCode(submit) {
+    const field = emailCodeField();
+    if (!field) return { filled: false, reason: 'no code field' };
+    showToast('Waiting for the code in your email…');
+    const r = await sendBg({ type: 'get-email-code', host: HOST_NAME, since: loginStartedAt() - 60_000 });
+    const data = r?.ok ? r.data : null;
+    if (!data?.code) {
+      showToast(data?.error || 'No code arrived in your email.');
+      return { filled: false, reason: data?.error || 'no code' };
+    }
+    fillTotp(data.code, field);
+    showToast('Filled the code from ' + (data.from || 'your email') + '.');
+    if (submit) setTimeout(() => submitLogin(field), 300);
+    return { filled: true };
+  }
+
+  // Signing in by hand: offer to fetch the code instead of switching to mail.
+  let emailOfferShown = false;
+  function offerEmailCode() {
+    if (emailOfferShown || !isTopFrame) return;
+    emailOfferShown = true;
+    ensureOverlay();
+    const el = document.createElement('div');
+    el.className = 'glass toast';
+    el.style.display = 'flex';
+    el.style.gap = '10px';
+    el.style.alignItems = 'center';
+    const label = document.createElement('span');
+    label.textContent = 'Latch: this site emailed you a code.';
+    const fill = document.createElement('button');
+    fill.className = 'btn';
+    fill.textContent = 'Fill Code from Email';
+    fill.title = 'Finds the code in your new mail (Almanac) and fills it in';
+    const close = document.createElement('button');
+    close.className = 'btn btn-sec';
+    close.textContent = '×';
+    close.title = 'Dismiss';
+    el.append(label, fill, close);
+    toastLayer.innerHTML = '';
+    toastLayer.appendChild(el);
+    fill.addEventListener('click', () => {
+      toastLayer.innerHTML = '';
+      fillEmailCode(true);
+    });
+    close.addEventListener('click', () => {
+      toastLayer.innerHTML = '';
+    });
+  }
+
+  // On each scan: right after Latch signed in for you, fill the emailed code
+  // by itself; otherwise offer it.
+  function handleEmailCodePage() {
+    if (pageCtx.checkMode || pageCtx.ignored || emailCodeTried || !emailCodeField()) return;
+    let autoSignedIn = false;
+    try {
+      const last = JSON.parse(sessionStorage.getItem(AUTO_SUBMIT_KEY) || 'null');
+      autoSignedIn = Boolean(last && Date.now() - last.t < 5 * 60_000);
+    } catch {}
+    if (autoSignedIn) {
+      emailCodeTried = true;
+      fillEmailCode(true);
+    } else {
+      offerEmailCode();
+    }
+  }
+
   // ---- Check Logins (run by the background from Latch) ----
 
   const ERROR_WORDS = /(incorrect|invalid|wrong|doesn.?t match|did not match|not recognized|couldn.?t find|could not find|no account|isn.?t right|try again|unable to (sign|log)|failed to (sign|log)|locked|too many|suspended|disabled)/i;
@@ -1349,6 +1446,7 @@
       otp: Boolean(detected.totp || (detected.otpGroup || []).length) || OTP_WORDS.test(body.slice(0, 5000)),
       captcha,
       error: visibleErrorText(),
+      emailCode: Boolean(emailCodeField()),
     };
   }
 
@@ -1397,9 +1495,27 @@
     'submit',
     () => {
       captureCredentials(false);
+      rescanAfterSubmit();
     },
     true
   );
+
+  // Many logins show their next step (a code field) by un-hiding it, which
+  // the page-change watcher (added or removed elements) doesn't see: look
+  // again a few times after a sign-in is sent.
+  document.addEventListener(
+    'click',
+    (e) => {
+      const b = e.target?.closest?.('button, [role="button"], input[type="submit"], input[type="button"]');
+      if (b && SUBMIT_WORDS.test(buttonText(b))) rescanAfterSubmit();
+    },
+    true
+  );
+  let rescanTimers = [];
+  function rescanAfterSubmit() {
+    for (const t of rescanTimers) clearTimeout(t);
+    rescanTimers = [1000, 2500, 5000, 9000].map((ms) => setTimeout(() => scanPage(false), ms));
+  }
 
   document.addEventListener(
     'keydown',
@@ -1476,6 +1592,7 @@
       if (submit) noteAutoSubmit(stage);
       fillCredentials(autoEntry.login, autoEntry.password, 'both', submit);
     }
+    handleEmailCodePage();
     schedulePassiveUnlockPoll();
   }
 
@@ -1548,6 +1665,18 @@
         if (!isTopFrame) return false;
         sendResponse({ ok: true, ...checkStep(msg.login || '', msg.password || '') });
         break;
+      case 'latch-check-fill-code': {
+        if (!isTopFrame) return false;
+        const field = emailCodeField();
+        if (field && msg.code) {
+          fillTotp(msg.code, field);
+          setTimeout(() => submitLogin(field), 300);
+          sendResponse({ ok: true, filled: true });
+        } else {
+          sendResponse({ ok: true, filled: false });
+        }
+        break;
+      }
       case 'latch-check-evaluate':
         if (!isTopFrame) return false;
         sendResponse({ ok: true, evaluation: checkEvaluate() });

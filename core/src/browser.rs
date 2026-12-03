@@ -435,6 +435,37 @@ impl<H: BrowserHost> BrowserProtocol<H> {
 
             // Latch's own actions for Check Logins. Jobs carry passwords, so
             // only an associated extension gets them, as with get-logins.
+            // A sign-in code a site emailed, found by Almanac in new mail.
+            "latch-email-code" => {
+                let keys = payload["keys"].as_array().cloned().unwrap_or_default();
+                let authorized = self.host.with_vault(|v| {
+                    keys.iter().any(|k| {
+                        v.verify_browser_association(
+                            k["id"].as_str().unwrap_or(""),
+                            k["key"].as_str().unwrap_or(""),
+                        )
+                    })
+                });
+                match authorized {
+                    None => return error_reply(action, ERR_DATABASE_NOT_OPENED, request_id),
+                    Some(false) => return error_reply(action, ERR_ASSOCIATION_FAILED, request_id),
+                    Some(true) => {}
+                }
+                let host = payload["host"].as_str().unwrap_or("").to_string();
+                let since = payload["since"].as_i64().unwrap_or(0);
+                let mut inner = json!({
+                    "version": PROTOCOL_VERSION,
+                    "success": "true",
+                    "nonce": nonce_out_b64,
+                    "almanac": crate::email_codes::available(),
+                });
+                if let Some(found) = crate::email_codes::recent_code(&host, since) {
+                    inner["code"] = found["code"].clone();
+                    inner["from"] = found["from"].clone();
+                }
+                self.encrypt_reply(action, &client_id, &nonce_out, &inner, request_id)
+            }
+
             "latch-login-check-next" | "latch-login-check-result" => {
                 let keys = payload["keys"].as_array().cloned().unwrap_or_default();
                 let authorized = self.host.with_vault(|v| {

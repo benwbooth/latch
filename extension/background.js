@@ -849,6 +849,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case 'get-logins':
         return await getLogins(msg.url || sender.tab?.url || '', tabId);
+      case 'get-email-code':
+        return await getEmailCode(msg.host || hostFromUrl(sender.tab?.url || ''), msg.since || Date.now() - 10 * 60_000);
       case 'get-totp':
         return await sendEncrypted('get-totp', { uuid: msg.uuid });
       case 'get-groups':
@@ -1010,12 +1012,29 @@ let checkRun = null; // { windowId, tabs: Set<tabId>, httpStatus: Map<tabId, cod
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Any scheme: Brave upgrades http:// navigations to https:// before the
+// request starts. Tabs opening it count too, should the request never start.
+const CHECK_HOST = 'latch-login-check.invalid';
 chrome.webRequest.onBeforeRequest.addListener(
   (d) => {
     if (d.type === 'main_frame') startLoginCheck(d.tabId);
   },
-  { urls: [CHECK_TRIGGER + '*'] }
+  { urls: ['*://' + CHECK_HOST + '/*'] }
 );
+function isCheckTrigger(url) {
+  try {
+    return new URL(url).hostname === CHECK_HOST;
+  } catch {
+    return false;
+  }
+}
+chrome.tabs.onCreated.addListener((tab) => {
+  if (isCheckTrigger(tab.pendingUrl || tab.url || '')) startLoginCheck(tab.id);
+});
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.url && isCheckTrigger(info.url)) startLoginCheck(tabId);
+  else if (!info.url && tab && isCheckTrigger(tab.pendingUrl || '')) startLoginCheck(tabId);
+});
 
 chrome.webRequest.onCompleted.addListener(
   (d) => {
@@ -1032,6 +1051,21 @@ chrome.webRequest.onErrorOccurred.addListener(
   },
   { urls: ['http://*/*', 'https://*/*'] }
 );
+
+// A sign-in code a site emailed: Latch asks Almanac, which reads new mail.
+// Polls until the mail arrives (most come within seconds).
+async function getEmailCode(host, sinceMs, waitMs = 75_000) {
+  const keys = await checkKeys();
+  if (!keys.length) return { error: 'Not paired with Latch' };
+  const end = Date.now() + waitMs;
+  while (true) {
+    const r = await sendEncrypted('latch-email-code', { keys, host, since: Math.floor(sinceMs / 1000) });
+    if (r.code) return { code: r.code, from: r.from || '' };
+    if (r.almanac === false) return { error: 'Almanac is not running, so Latch cannot read the emailed code.' };
+    if (Date.now() > end) return { error: 'No code arrived in your email yet.' };
+    await sleep(3000);
+  }
+}
 
 async function checkKeys() {
   const keys = await getStoredKeys();
@@ -1107,6 +1141,7 @@ function judge(firstStep, steps, ev) {
 }
 
 async function runLoginCheckJob(job) {
+  const startedAt = Date.now();
   const tab = await chrome.tabs.create({ windowId: checkRun.windowId, url: job.url, active: true });
   checkRun.tabs.add(tab.id);
   try {
@@ -1135,8 +1170,23 @@ async function runLoginCheckJob(job) {
       await waitAfterSubmit(tab.id);
       if (r.step === 'pass') break;
     }
-    const ev = (await tabMessage(tab.id, { type: 'latch-check-evaluate' }))?.evaluation;
+    let ev = (await tabMessage(tab.id, { type: 'latch-check-evaluate' }))?.evaluation;
+    let viaEmail = false;
+    if (ev && ev.emailCode && !ev.captcha && !ev.error) {
+      const got = await getEmailCode(hostFromUrl(ev.url || job.url), startedAt - 60_000);
+      if (got.code) {
+        const r = await tabMessage(tab.id, { type: 'latch-check-fill-code', code: got.code });
+        if (r?.filled) {
+          viaEmail = true;
+          await waitAfterSubmit(tab.id);
+          ev = (await tabMessage(tab.id, { type: 'latch-check-evaluate' }))?.evaluation;
+        }
+      } else if (got.error) {
+        return { status: 'needs-2fa', detail: 'Emailed a code: ' + got.error, finalUrl: ev.url || '' };
+      }
+    }
     const verdict = judge(first, steps, ev);
+    if (viaEmail && verdict.status === 'ok') verdict.detail = 'Signed in with the code from email: ' + verdict.detail.replace(/^Signed in: /, '');
     verdict.finalUrl = ev?.url || '';
     return verdict;
   } finally {

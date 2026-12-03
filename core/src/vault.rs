@@ -210,6 +210,23 @@ impl VaultCredentials {
     pub fn password_str(&self) -> Option<&str> {
         self.password.as_deref().map(String::as_str)
     }
+
+    /// The raw secrets, for handing the unlocked vault to a restarted Latch
+    /// (see `handoff`).
+    pub fn keyfile_bytes(&self) -> Option<&[u8]> {
+        self.keyfile_bytes.as_deref().map(Vec::as_slice)
+    }
+
+    pub fn from_parts(
+        password: Option<Zeroizing<String>>,
+        keyfile_bytes: Option<Zeroizing<Vec<u8>>>,
+        keyfile_path: Option<PathBuf>,
+    ) -> Result<Self> {
+        if password.is_none() && keyfile_bytes.is_none() {
+            bail!("Provide a master password, a key file, or both.");
+        }
+        Ok(Self { password, keyfile_bytes, keyfile_path })
+    }
 }
 
 /// OWASP/KeePassXC-strength Argon2id (64 MiB, 3 passes, 2 lanes).

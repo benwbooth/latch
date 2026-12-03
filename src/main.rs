@@ -26,6 +26,13 @@ fn main() {
     latch_core::portal::initialize();
     // Harden before opening any vault or reading credentials.
     latch_core::security::harden_process();
+    // A Latch that restarted itself in place (`latch --restart`) may have
+    // handed this image its unlocked vault: take it before anything else.
+    #[cfg(target_os = "linux")]
+    {
+        controller::set_startup_handoff(latch_core::handoff::take());
+        std::env::remove_var(latch_core::handoff::ENV_FD);
+    }
 
     let args: Vec<String> = std::env::args().skip(1).collect();
 
@@ -45,6 +52,7 @@ fn main() {
     // `--type login|user|pass`: a typing shortcut's mode for the picker.
     let mut autotype_mode: Option<&'static str> = None;
     let mut lock = false;
+    let mut restart = false;
     let mut background = false;
     let mut open_path = String::new();
 
@@ -85,6 +93,9 @@ fn main() {
             }
             "--lock" => {
                 lock = true;
+            }
+            "--restart" => {
+                restart = true;
             }
             "--sample" => {
                 std::env::set_var("LATCH_SAMPLE", "1");
@@ -127,12 +138,27 @@ fn main() {
             "open": open_path,
             "background": background,
         });
+        if restart {
+            // The running Latch restarts as this binary (the update that asked).
+            req = serde_json::json!({
+                "restart": true,
+                // How this binary was started (Nix's wrapper passes its own path
+                // as argv[0]), so the restart runs the wrapper with its Qt
+                // environment rather than the bare executable.
+                "exe": restart_exe(),
+            });
+        }
         if let Some(mode) = autotype_mode {
             req["mode"] = mode.into();
         }
         if !single::claim_or_forward(&req) {
             return;
         }
+        if restart {
+            eprintln!("latch: no running Latch to restart");
+            std::process::exit(1);
+        }
+        std::env::remove_var("LATCH_RESTARTED");
         if lock {
             // No running Latch instance to lock.
             return;
@@ -177,6 +203,22 @@ fn main() {
     // Background saves (deleting entries) must reach the disk before exit.
     controller::flush_before_exit();
     std::process::exit(code);
+}
+
+/// The executable `latch --restart` asks the running Latch to become.
+fn restart_exe() -> String {
+    let argv0 = std::env::args().next().unwrap_or_default();
+    let found = if argv0.contains('/') {
+        Some(std::path::PathBuf::from(&argv0))
+    } else {
+        std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths).map(|d| d.join(&argv0)).find(|p| p.is_file())
+        })
+    };
+    found
+        .or_else(|| std::env::current_exe().ok())
+        .map(|p| std::path::absolute(&p).unwrap_or(p).to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// True when running from a macdeployqt/windeployqt bundle (qt.conf beside

@@ -128,6 +128,19 @@ mod linux_single {
             }
             return true;
         }
+        // Restarted in place: the old image's connection closed at exec, but
+        // the bus may not have dropped its name yet. Wait for it briefly.
+        if std::env::var_os("LATCH_RESTARTED").is_some() {
+            for _ in 0..25 {
+                match c.request_name_with_flags(NAME, RequestNameFlags::DoNotQueue.into()) {
+                    Ok(RequestNameReply::PrimaryOwner) | Ok(RequestNameReply::AlreadyOwner) => {
+                        let _ = CONN.set(c);
+                        return true;
+                    }
+                    _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+                }
+            }
+        }
         match c.request_name_with_flags(NAME, RequestNameFlags::DoNotQueue.into()) {
             Ok(RequestNameReply::PrimaryOwner) | Ok(RequestNameReply::AlreadyOwner) => {
                 let _ = CONN.set(c);
@@ -138,6 +151,27 @@ mod linux_single {
                     // The Latch that has the name is on another display (a test session):
                     // run here without the name.
                     return true;
+                }
+                if request["restart"].as_bool() == Some(true) {
+                    // `latch --restart`: succeed only once the restarted image
+                    // holds the name (a new connection), so callers like
+                    // devloop can fall back to stopping and starting it.
+                    let owner = |c: &zbus::blocking::Connection| {
+                        zbus::blocking::fdo::DBusProxy::new(c).ok().and_then(|d| {
+                            d.get_name_owner(zbus::names::BusName::try_from(NAME).ok()?).ok()
+                        })
+                    };
+                    let before = owner(&c);
+                    forward(&c, request);
+                    for _ in 0..150 {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        match owner(&c) {
+                            Some(now) if Some(&now) != before.as_ref() => std::process::exit(0),
+                            _ => {}
+                        }
+                    }
+                    eprintln!("latch: the running Latch didn't restart");
+                    std::process::exit(1);
                 }
                 forward(&c, request);
                 false

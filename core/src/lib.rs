@@ -11,6 +11,8 @@ pub mod browser;
 pub mod cloud_sync;
 pub mod config;
 pub mod gdrive;
+#[cfg(unix)]
+pub mod handoff;
 pub mod generator;
 pub mod hearth;
 #[cfg(feature = "desktop")]

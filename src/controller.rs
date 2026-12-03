@@ -123,6 +123,16 @@ pub fn quit_on_signals() {
     }
 }
 
+/// The unlocked vault a restarted Latch was handed (see latch_core::handoff),
+/// opened once the controller exists.
+#[cfg(target_os = "linux")]
+static STARTUP_HANDOFF: Mutex<Option<latch_core::handoff::Handoff>> = parking_lot::const_mutex(None);
+
+#[cfg(target_os = "linux")]
+pub fn set_startup_handoff(h: Option<latch_core::handoff::Handoff>) {
+    *STARTUP_HANDOFF.lock() = h;
+}
+
 /// Writes any changes still waiting to be saved. Called by main when the Qt
 /// event loop ends, before the process exits.
 pub fn flush_before_exit() {
@@ -198,6 +208,28 @@ impl SharedCore {
                 core.saver_idle.notify_all();
                 return;
             }
+        });
+    }
+
+    /// Restarts Latch in place as `exe` (a newer build): saves, then replaces
+    /// this process, handing the new image the vault if it's unlocked. A
+    /// locked vault stays locked.
+    #[cfg(target_os = "linux")]
+    fn restart_in_place(self: &Arc<Self>, exe: PathBuf) {
+        let core = self.clone();
+        std::thread::spawn(move || {
+            core.flush_saves();
+            let handoff = core.vault.lock().as_ref().and_then(|v| {
+                if v.sample_mode {
+                    return None;
+                }
+                Some(latch_core::handoff::Handoff { vault_path: v.path.clone()?, creds: v.creds.clone()? })
+            });
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            let err = latch_core::handoff::exec_restart(&exe, &args, handoff.as_ref());
+            drop(handoff);
+            eprintln!("latch: restart failed: {err:#}");
+            core.emit_event(json!({ "type": "toast", "message": format!("Couldn't restart Latch: {err:#}") }));
         });
     }
 
@@ -719,6 +751,18 @@ pub fn activate(latch: Pin<&mut ffi::Latch>, req: String) {
             latch.rust().core.lock_now("cli");
             return;
         }
+        #[cfg(target_os = "linux")]
+        if v["restart"].as_bool() == Some(true) {
+            let exe = v["exe"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| std::env::current_exe().ok());
+            if let Some(exe) = exe {
+                latch.rust().core.restart_in_place(exe);
+            }
+            return;
+        }
         // With a "mode" (e.g. "pass" for password only) the QML handler
         // takes it, since the quick auto-type signal only carries a search.
         if v["autotype"].as_bool() == Some(true) && v.get("mode").is_none() {
@@ -854,7 +898,39 @@ impl ffi::Latch {
 
         // Optional startup auto-unlock from the OS Login Keychain (Secret Service /
         // macOS Keychain / Windows Credential Manager) when opted in.
-        if std::env::var_os("LATCH_SAMPLE").is_none()
+        // A Latch restarted in place opens the vault it was handed instead.
+        #[cfg(target_os = "linux")]
+        let handed_off = STARTUP_HANDOFF.lock().take();
+        #[cfg(not(target_os = "linux"))]
+        let handed_off: Option<()> = None;
+        #[cfg(target_os = "linux")]
+        if let Some(h) = handed_off.as_ref().map(|h| (h.vault_path.clone(), h.creds.clone())) {
+            let core_h = core.clone();
+            std::thread::Builder::new()
+                .name("latch-handoff-open".into())
+                .spawn(move || {
+                    let (path, creds) = h;
+                    match Vault::open_with_credentials(path.clone(), creds) {
+                        Ok(v) => {
+                            core_h.install_vault(v);
+                            *core_h.sync_status.lock() = "idle".into();
+                            core_h.push_state();
+                            let synced = core_h
+                                .settings
+                                .lock()
+                                .cloud_links
+                                .contains_key(&path.to_string_lossy().into_owned());
+                            if synced {
+                                core_h.trigger_cloud_sync_bg();
+                            }
+                        }
+                        Err(e) => eprintln!("latch: couldn't reopen the vault after restarting: {e:#}"),
+                    }
+                })
+                .ok();
+        }
+        if handed_off.is_none()
+            && std::env::var_os("LATCH_SAMPLE").is_none()
             && std::env::var_os("LATCH_SCREENSHOT").is_none()
         {
             let auto_target = {

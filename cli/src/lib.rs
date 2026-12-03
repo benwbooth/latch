@@ -52,6 +52,8 @@ GUI Usage:
                           Open the Quick Auto-Type picker to type username Tab
                           password Enter, username Enter, or password Enter
     --lock                Lock the open vault immediately
+    --restart             Restart the running Latch as this binary (an update),
+                          keeping the vault unlocked if it is
     --sample              Open with built-in sample vault
     --screenshot FILE     Render window off-screen and save PNG
 

@@ -72,7 +72,7 @@ Rectangle {
                 spacing: 3
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: GScrollBar {}
-                model: win.filteredEntries
+                model: el.shownEntries
                 activeFocusOnTab: true
                 keyNavigationEnabled: false   // navKey moves the selection, not currentIndex
                 Keys.onPressed: event => el.navKey(event, true)
@@ -235,7 +235,31 @@ Rectangle {
         target: win
         function onUnlockedChanged() { if (win.unlocked) Qt.callLater(() => list.forceActiveFocus()) }
     }
-    Component.onCompleted: if (win.unlocked) Qt.callLater(() => list.forceActiveFocus())
+    Component.onCompleted: {
+        shownEntries = win.filteredEntries
+        if (win.unlocked) Qt.callLater(() => list.forceActiveFocus())
+    }
+
+    // Every state update brings a new entries array, and a ListView given a
+    // new model scrolls back to the top. Keep the scroll position unless the
+    // search or filter changed (then the top is the right place).
+    property var shownEntries: []
+    property string shownFilter: ""
+    Connections {
+        target: win
+        function onFilteredEntriesChanged() {
+            const filter = [win.searchQuery, win.filterKind, win.filterGroupUuid].join("\u0001")
+            const keep = filter === el.shownFilter
+            const y = list.contentY
+            el.shownFilter = filter
+            el.shownEntries = win.filteredEntries
+            if (!keep) return
+            list.forceLayout()
+            list.contentY = Math.max(list.originY, Math.min(y, list.originY + list.contentHeight - list.height))
+            const i = (el.shownEntries || []).findIndex(e => e.uuid === win.selectedUuid)
+            if (i >= 0) list.positionViewAtIndex(i, ListView.Contain)
+        }
+    }
 
     function focusSearch() {
         searchBox.forceActiveFocus()

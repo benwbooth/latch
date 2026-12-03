@@ -58,7 +58,7 @@ GUI Usage:
 CLI Commands:
   latch init <VAULT.kdbx> [--name NAME] [--keyfile FILE]
                         Create a new KDBX 4 (Argon2id + ChaCha20) vault
-  latch ls [--group NAME] [--json]
+  latch ls [--group NAME] [--dates] [--json]
                         List entries in your vault
   latch find <QUERY> [--json]
                         Search entries by title, username, URL, or tag
@@ -115,6 +115,7 @@ struct CliFlags {
     length: Option<usize>,
     words: Option<usize>,
     json: bool,
+    dates: bool,
     reveal: bool,
     permanent: bool,
     generate: bool,
@@ -159,6 +160,7 @@ fn parse_flags(args: &[String]) -> Result<CliFlags> {
                 f.words = Some(next(&mut i, a)?.parse().context("invalid --words")?)
             }
             "--json" => f.json = true,
+            "--dates" => f.dates = true,
             "--reveal" => f.reveal = true,
             "--permanent" => f.permanent = true,
             "--generate" => f.generate = true,
@@ -365,6 +367,28 @@ fn print_entries_table(entries: &[EntryDto]) {
     }
 }
 
+fn print_entries_dates_table(entries: &[EntryDto]) {
+    if entries.is_empty() {
+        println!("(no entries)");
+        return;
+    }
+    println!("{:<28} {:<24} {:<10} {:<10} {:<12} {}", "TITLE", "USERNAME", "CREATED", "MODIFIED", "EXPIRES", "URL");
+    println!("{}", "-".repeat(100));
+    for e in entries {
+        let t = truncate(&e.title, 26);
+        let u = truncate(&e.username, 22);
+        let day = |s: &str| s.get(..10).unwrap_or(s).to_string();
+        let exp = if !e.expires {
+            "-".to_string()
+        } else if e.expired {
+            format!("{} !", day(&e.expiry))
+        } else {
+            day(&e.expiry)
+        };
+        println!("{t:<28} {u:<24} {:<10} {:<10} {exp:<12} {}", day(&e.created), day(&e.modified), e.url);
+    }
+}
+
 fn truncate(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_string()
@@ -561,7 +585,7 @@ pub fn run_with_forward(
                 let safe: Vec<serde_json::Value> = entries
                     .iter()
                     .map(|e| {
-                        serde_json::json!({
+                        let mut v = serde_json::json!({
                             "uuid": e.uuid,
                             "title": e.title,
                             "username": e.username,
@@ -570,10 +594,20 @@ pub fn run_with_forward(
                             "tags": e.tags,
                             "favorite": e.favorite,
                             "has_totp": e.has_totp,
-                        })
+                        });
+                        if f.dates {
+                            v["created"] = e.created.clone().into();
+                            v["modified"] = e.modified.clone().into();
+                            v["expires"] = e.expires.into();
+                            v["expiry"] = e.expiry.clone().into();
+                            v["expired"] = e.expired.into();
+                        }
+                        v
                     })
                     .collect();
                 println!("{}", serde_json::to_string_pretty(&safe)?);
+            } else if f.dates {
+                print_entries_dates_table(&entries);
             } else {
                 print_entries_table(&entries);
             }

@@ -299,6 +299,8 @@
       .btn-sec { background: rgba(0, 0, 0, 0.06) !important; color: #1d1d1f !important; }
       .select { background: rgba(0, 0, 0, 0.05) !important; color: #1d1d1f !important; border-color: rgba(0,0,0,0.14) !important; }
       .input { background: rgba(0, 0, 0, 0.05) !important; border-color: rgba(0,0,0,0.14) !important; }
+      .select { color-scheme: light !important; }
+      .select option { background: #ffffff !important; color: #1d1d1f !important; }
       .mono-box { background: rgba(0, 0, 0, 0.05) !important; }
     }
     .dropdown {
@@ -401,6 +403,10 @@
     .input:focus { border-color: #0a84ff; }
     .input.mono { font-family: "SF Mono", "JetBrains Mono", ui-monospace, monospace; }
     .banner .select { margin: 0; }
+    /* The open list is drawn by the browser: give options solid colors that
+       match the theme, or they get light text on a white popup. */
+    .select { color-scheme: dark; }
+    .select option { background: #2c2c2e; color: #f5f5f7; }
     .btn:disabled { opacity: 0.5; cursor: default; }
     .toast {
       position: fixed;

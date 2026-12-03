@@ -628,6 +628,8 @@ impl BrowserHost for AppBrowserHost {
     }
 
     fn login_check_next(&self) -> Option<Value> {
+        // A run in progress counts as use: auto-lock would cut a long run off.
+        self.core.touch();
         loop {
             let next = self.core.login_check.lock().next();
             let Some((id, uuid)) = next else {

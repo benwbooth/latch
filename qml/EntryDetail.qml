@@ -836,13 +836,13 @@ Rectangle {
                 Column {
                     width: parent.width; spacing: 4
                     GLabel { text: "Title"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
-                    GField { width: parent.width; text: ed.draftTitle; onTextChanged: ed.draftTitle = text; placeholderText: "e.g. GitHub, Fastmail, Bank" }
+                    GField { width: parent.width; onAccepted: ed.saveEdit(); text: ed.draftTitle; onTextChanged: ed.draftTitle = text; placeholderText: "e.g. GitHub, Fastmail, Bank" }
                 }
 
                 Column {
                     width: parent.width; spacing: 4
                     GLabel { text: "Username or Email"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
-                    GField { width: parent.width; text: ed.draftUsername; onTextChanged: ed.draftUsername = text; placeholderText: "user@example.com" }
+                    GField { width: parent.width; onAccepted: ed.saveEdit(); text: ed.draftUsername; onTextChanged: ed.draftUsername = text; placeholderText: "user@example.com" }
                 }
 
                 Column {
@@ -851,6 +851,7 @@ Rectangle {
                     Row {
                         width: parent.width; spacing: 6
                         GField {
+                            onAccepted: ed.saveEdit()
                             width: parent.width - genInlineBtn.width - revealDraftBtn.width - 12
                             font.family: Theme.mono
                             text: ed.draftPassword
@@ -881,19 +882,19 @@ Rectangle {
                 Column {
                     width: parent.width; spacing: 4
                     GLabel { text: "Website URL"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
-                    GField { width: parent.width; text: ed.draftUrl; onTextChanged: ed.draftUrl = text; placeholderText: "https://example.com/login" }
+                    GField { width: parent.width; onAccepted: ed.saveEdit(); text: ed.draftUrl; onTextChanged: ed.draftUrl = text; placeholderText: "https://example.com/login" }
                 }
 
                 Column {
                     width: parent.width; spacing: 4
                     GLabel { text: "2FA / TOTP Secret or otpauth:// URI"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
-                    GField { width: parent.width; font.family: Theme.mono; text: ed.draftTotpUri; onTextChanged: ed.draftTotpUri = text; placeholderText: "otpauth://totp/... or Base32 secret" }
+                    GField { width: parent.width; onAccepted: ed.saveEdit(); font.family: Theme.mono; text: ed.draftTotpUri; onTextChanged: ed.draftTotpUri = text; placeholderText: "otpauth://totp/... or Base32 secret" }
                 }
 
                 Column {
                     width: parent.width; spacing: 4
                     GLabel { text: "Tags (comma-separated)"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
-                    GField { width: parent.width; text: ed.draftTagsText; onTextChanged: ed.draftTagsText = text; placeholderText: "dev, 2fa, work" }
+                    GField { width: parent.width; onAccepted: ed.saveEdit(); text: ed.draftTagsText; onTextChanged: ed.draftTagsText = text; placeholderText: "dev, 2fa, work" }
                 }
 
                 Row {
@@ -913,7 +914,7 @@ Rectangle {
                 Column {
                     width: parent.width; spacing: 4
                     GLabel { text: "Custom Auto-Type Sequence (blank = default {USERNAME}{TAB}{PASSWORD}{ENTER})"; font.pixelSize: Theme.small; color: Theme.fgSecondary }
-                    GField { width: parent.width; font.family: Theme.mono; text: ed.draftAutoTypeSeq; onTextChanged: ed.draftAutoTypeSeq = text; placeholderText: "{USERNAME}{TAB}{PASSWORD}{ENTER}" }
+                    GField { width: parent.width; onAccepted: ed.saveEdit(); font.family: Theme.mono; text: ed.draftAutoTypeSeq; onTextChanged: ed.draftAutoTypeSeq = text; placeholderText: "{USERNAME}{TAB}{PASSWORD}{ENTER}" }
                 }
 
                 Column {
@@ -939,6 +940,13 @@ Rectangle {
                             persistentSelection: true
                             wrapMode: TextEdit.Wrap
                             background: null
+                            // Enter is a new line in notes; Ctrl+Enter saves like Enter elsewhere.
+                            Keys.onPressed: ev => {
+                                if ((ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) && (ev.modifiers & Qt.ControlModifier)) {
+                                    ed.saveEdit()
+                                    ev.accepted = true
+                                }
+                            }
                             TapHandler {
                                 acceptedButtons: Qt.RightButton
                                 onTapped: point => editNotesMenu.popup(editNotesArea, point.position.x, point.position.y)

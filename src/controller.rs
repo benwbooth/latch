@@ -18,7 +18,7 @@ use latch_core::hearth;
 use latch_core::hotkeys::{self, HotkeyAction};
 use latch_core::tray::{self, TrayCallbacks, TrayFavorite, TrayHandle, TrayState};
 use latch_core::vault::{EntryInput, Vault, VaultCredentials};
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -58,6 +58,77 @@ pub struct SharedCore {
     pub qt: Mutex<Option<Qt>>,
     /// Pending browser association confirmation channels keyed by token.
     pub pending_assocs: Mutex<HashMap<String, mpsc::Sender<Option<String>>>>,
+    /// Background saving (see `save_in_background`): whether the saver thread
+    /// runs, whether another save was asked for meanwhile, and a wake-up for
+    /// `flush_saves`.
+    saver_running: Mutex<bool>,
+    save_requested: AtomicBool,
+    saver_idle: Condvar,
+}
+
+/// The one core, for flushing unsaved changes when the app exits.
+static CORE: std::sync::OnceLock<std::sync::Weak<SharedCore>> = std::sync::OnceLock::new();
+
+/// SIGTERM (devloop restarts, logout), SIGINT and SIGHUP end the Qt event
+/// loop like Quit does, so main still flushes unsaved changes. The handler
+/// only writes a byte to a pipe; a thread turns that into a quit.
+#[cfg(target_os = "linux")]
+static QUIT_PIPE_WRITE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+#[cfg(target_os = "linux")]
+extern "C" fn on_quit_signal(_sig: libc::c_int) {
+    let fd = QUIT_PIPE_WRITE.load(Ordering::Relaxed);
+    if fd >= 0 {
+        let b = 1u8;
+        unsafe { libc::write(fd, (&b as *const u8).cast(), 1) };
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn quit_on_signals() {}
+
+#[cfg(target_os = "linux")]
+pub fn quit_on_signals() {
+    let mut fds = [0 as libc::c_int; 2];
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+        return;
+    }
+    QUIT_PIPE_WRITE.store(fds[1], Ordering::Relaxed);
+    let read_fd = fds[0];
+    std::thread::spawn(move || {
+        let mut b = 0u8;
+        loop {
+            let n = unsafe { libc::read(read_fd, (&mut b as *mut u8).cast(), 1) };
+            if n == 1 {
+                break;
+            }
+            if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return;
+        }
+        let qt = CORE.get().and_then(|w| w.upgrade()).and_then(|c| c.qt.lock().clone());
+        match qt {
+            Some(qt) => {
+                let _ = qt.queue(|_| ffi::latch_quit());
+            }
+            None => {
+                flush_before_exit();
+                std::process::exit(0);
+            }
+        }
+    });
+    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        unsafe { libc::signal(sig, on_quit_signal as libc::sighandler_t) };
+    }
+}
+
+/// Writes any changes still waiting to be saved. Called by main when the Qt
+/// event loop ends, before the process exits.
+pub fn flush_before_exit() {
+    if let Some(core) = CORE.get().and_then(|w| w.upgrade()) {
+        core.flush_saves();
+    }
 }
 
 impl SharedCore {
@@ -78,7 +149,74 @@ impl SharedCore {
             tray_state: Mutex::new(TrayState::default()),
             qt: Mutex::new(None),
             pending_assocs: Mutex::new(HashMap::new()),
+            saver_running: Mutex::new(false),
+            save_requested: AtomicBool::new(false),
+            saver_idle: Condvar::new(),
         })
+    }
+
+    /// Saves the vault on a background thread: the change is already in
+    /// memory and on screen, and the save (a second of key derivation) doesn't
+    /// hold the vault. Saves asked for while one runs fold into one more.
+    fn save_in_background(self: &Arc<Self>) {
+        self.save_requested.store(true, Ordering::SeqCst);
+        let mut running = self.saver_running.lock();
+        if *running {
+            return;
+        }
+        *running = true;
+        drop(running);
+        let core = self.clone();
+        std::thread::spawn(move || loop {
+            core.save_requested.store(false, Ordering::SeqCst);
+            let (pending, sync) = {
+                let mut vg = core.vault.lock();
+                match vg.as_mut() {
+                    Some(v) => {
+                        let path = v.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+                        let sync = core.settings.lock().cloud_links.get(&path).is_some_and(|l| l.sync_on_save);
+                        (v.take_pending_save(), sync)
+                    }
+                    None => (None, false),
+                }
+            };
+            if let Some(pending) = pending {
+                match pending.write() {
+                    Ok(()) if sync => core.trigger_cloud_sync_bg(),
+                    Ok(()) => {}
+                    Err(e) => {
+                        if let Some(v) = core.vault.lock().as_mut() {
+                            v.dirty = true;
+                        }
+                        core.emit_event(json!({ "type": "toast", "message": format!("Couldn't save the vault: {e:#}") }));
+                    }
+                }
+            }
+            let mut running = core.saver_running.lock();
+            if !core.save_requested.load(Ordering::SeqCst) {
+                *running = false;
+                core.saver_idle.notify_all();
+                return;
+            }
+        });
+    }
+
+    /// Waits for a background save to finish, then writes anything still
+    /// unsaved. Before the vault is locked, replaced, or the app exits.
+    fn flush_saves(&self) {
+        {
+            let mut running = self.saver_running.lock();
+            while *running {
+                self.saver_idle.wait(&mut running);
+            }
+        }
+        if let Some(v) = self.vault.lock().as_mut() {
+            if v.dirty {
+                if let Err(e) = v.save() {
+                    eprintln!("latch: failed to save the vault: {e:#}");
+                }
+            }
+        }
     }
 
     fn should_cache_quick_unlock(st: &AppSettings) -> bool {
@@ -87,6 +225,7 @@ impl SharedCore {
     }
 
     fn install_vault(&self, vault: Vault) {
+        self.flush_saves();
         let mut current = self.vault.lock();
         let mut quick = self.quick_unlock.lock();
         quick.generation = quick.generation.wrapping_add(1);
@@ -279,6 +418,7 @@ impl SharedCore {
     }
 
     fn lock_now(self: &Arc<Self>, reason: &str) {
+        self.flush_saves();
         let was_open = {
             let mut vault = self.vault.lock();
             let mut quick = self.quick_unlock.lock();
@@ -561,6 +701,7 @@ pub struct LatchRust {
 impl Default for LatchRust {
     fn default() -> Self {
         let core = SharedCore::new();
+        let _ = CORE.set(Arc::downgrade(&core));
         Self {
             state_json: qs("{}"),
             unlocked: false,
@@ -1102,26 +1243,13 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
         "delete_entry" => {
             let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
             let permanent = args["permanent"].as_bool().unwrap_or(false);
-            let should_sync = {
+            {
                 let mut vg = core.vault.lock();
                 let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
                 v.delete_entry(uuid, permanent)?;
-                v.save()?;
-                let p = v
-                    .path
-                    .as_ref()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                core.settings
-                    .lock()
-                    .cloud_links
-                    .get(&p)
-                    .is_some_and(|l| l.sync_on_save)
-            };
-            core.push_state();
-            if should_sync {
-                core.trigger_cloud_sync_bg();
             }
+            core.push_state();
+            core.save_in_background();
             Ok(json!({ "deleted": true }))
         }
 
@@ -1131,9 +1259,9 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 let mut vg = core.vault.lock();
                 let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
                 v.restore_entry(uuid)?;
-                v.save()?;
             }
             core.push_state();
+            core.save_in_background();
             Ok(json!({ "restored": true }))
         }
 

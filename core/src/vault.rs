@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use url::Url;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -359,14 +360,39 @@ impl Vault {
             .creds
             .as_ref()
             .ok_or_else(|| anyhow!("vault has no master credentials"))?;
+        let seq = SAVE_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
         let key = creds.build_database_key()?;
         let mut buf = Vec::new();
         self.db
             .save(&mut buf, key)
             .map_err(|e| anyhow!("encrypt vault: {e}"))?;
-        crate::security::write_atomic_private(path, &buf)?;
+        write_in_order(path, seq, &buf)?;
         self.dirty = false;
         Ok(())
+    }
+
+    /// A copy of the vault to encrypt and write on another thread, so the
+    /// caller doesn't hold the vault for the key derivation (about a second).
+    /// None when there's nothing to write. Clears `dirty`; the caller sets it
+    /// again if the write fails.
+    pub fn take_pending_save(&mut self) -> Option<PendingSave> {
+        if self.sample_mode {
+            self.dirty = false;
+            return None;
+        }
+        if !self.dirty {
+            return None;
+        }
+        let (Some(path), Some(creds)) = (self.path.clone(), self.creds.clone()) else {
+            return None;
+        };
+        self.dirty = false;
+        Some(PendingSave {
+            path,
+            db: self.db.clone(),
+            creds,
+            seq: SAVE_SEQ.fetch_add(1, Ordering::SeqCst) + 1,
+        })
     }
 
     /// Vault display name.
@@ -1596,6 +1622,44 @@ fn find_entry_parent_uuid(g: &Group, uuid: Uuid) -> Option<Uuid> {
         }
     }
     None
+}
+
+/// Numbers every save in the order its contents were taken (always while the
+/// vault is held), so a slow background write never lands over a newer one.
+static SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+static WRITTEN: std::sync::Mutex<Vec<(PathBuf, u64)>> = std::sync::Mutex::new(Vec::new());
+
+fn write_in_order(path: &Path, seq: u64, buf: &[u8]) -> Result<()> {
+    let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    let last = written.iter_mut().find(|(p, _)| p == path);
+    if last.as_ref().is_some_and(|(_, s)| *s > seq) {
+        return Ok(()); // a newer save of this vault is already on disk
+    }
+    crate::security::write_atomic_private(path, buf)?;
+    match last {
+        Some((_, s)) => *s = seq,
+        None => written.push((path.to_path_buf(), seq)),
+    }
+    Ok(())
+}
+
+/// See [`Vault::take_pending_save`].
+pub struct PendingSave {
+    path: PathBuf,
+    db: Database,
+    creds: VaultCredentials,
+    seq: u64,
+}
+
+impl PendingSave {
+    pub fn write(self) -> Result<()> {
+        let key = self.creds.build_database_key()?;
+        let mut buf = Vec::new();
+        self.db
+            .save(&mut buf, key)
+            .map_err(|e| anyhow!("encrypt vault: {e}"))?;
+        write_in_order(&self.path, self.seq, &buf)
+    }
 }
 
 fn find_entry_parent(g: &Group, uuid: Uuid) -> Option<Uuid> {

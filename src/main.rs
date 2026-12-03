@@ -169,10 +169,13 @@ fn main() {
         .filter(|_| !deployed)
         .filter(|p| std::path::Path::new(p).exists())
         .unwrap_or("");
+    controller::quit_on_signals();
     let code = ffi::latch_run(
         &QString::from("qrc:/qt/qml/Latch/qml/Main.qml"),
         &QString::from(import),
     );
+    // Background saves (deleting entries) must reach the disk before exit.
+    controller::flush_before_exit();
     std::process::exit(code);
 }
 

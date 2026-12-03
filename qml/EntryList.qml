@@ -37,7 +37,11 @@ Rectangle {
                     placeholderText: "Search vault… (Ctrl+F)"
                     text: win.searchQuery
                     onTextChanged: win.searchQuery = text
-                    Keys.onPressed: event => win.copyKey(event, searchBox)
+                    // Up/Down/Page keys move through the results while you keep typing.
+                    Keys.onPressed: event => {
+                        win.copyKey(event, searchBox)
+                        if (!event.accepted) el.navKey(event, false)
+                    }
                 }
                 GButton {
                     id: addBtn
@@ -69,6 +73,9 @@ Rectangle {
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: GScrollBar {}
                 model: win.filteredEntries
+                activeFocusOnTab: true
+                keyNavigationEnabled: false   // navKey moves the selection, not currentIndex
+                Keys.onPressed: event => el.navKey(event, true)
 
                 delegate: Rectangle {
                     id: row
@@ -195,6 +202,40 @@ Rectangle {
             }
         }
     }
+
+    // Arrow-key navigation, shared by the list and the search box. Home/End
+    // only in the list: in the search box they move the text cursor.
+    function step(delta) {
+        const list_ = win.filteredEntries || []
+        if (list_.length === 0) return
+        let i = list_.findIndex(e => e.uuid === win.selectedUuid)
+        i = i < 0 ? (delta > 0 ? 0 : list_.length - 1)
+                  : Math.max(0, Math.min(list_.length - 1, i + delta))
+        win.editingEntry = false
+        win.selectedUuid = list_[i].uuid
+        list.positionViewAtIndex(i, ListView.Contain)
+    }
+    function navKey(event, inList) {
+        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+        const page = Math.max(1, Math.floor(list.height / Math.round(55 * Theme.pt)) - 1)
+        const n = (win.filteredEntries || []).length
+        switch (event.key) {
+            case Qt.Key_Up: step(-1); break
+            case Qt.Key_Down: step(1); break
+            case Qt.Key_PageUp: step(-page); break
+            case Qt.Key_PageDown: step(page); break
+            case Qt.Key_Home: if (!inList) return; step(-n); break
+            case Qt.Key_End: if (!inList) return; step(n); break
+            default: return
+        }
+        event.accepted = true
+    }
+    // The list has the keyboard once the vault opens, so arrows work at once.
+    Connections {
+        target: win
+        function onUnlockedChanged() { if (win.unlocked) Qt.callLater(() => list.forceActiveFocus()) }
+    }
+    Component.onCompleted: if (win.unlocked) Qt.callLater(() => list.forceActiveFocus())
 
     function focusSearch() {
         searchBox.forceActiveFocus()

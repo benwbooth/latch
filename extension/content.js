@@ -298,6 +298,7 @@
       .sep { background: rgba(0, 0, 0, 0.09) !important; }
       .btn-sec { background: rgba(0, 0, 0, 0.06) !important; color: #1d1d1f !important; }
       .select { background: rgba(0, 0, 0, 0.05) !important; color: #1d1d1f !important; border-color: rgba(0,0,0,0.14) !important; }
+      .input { background: rgba(0, 0, 0, 0.05) !important; border-color: rgba(0,0,0,0.14) !important; }
       .mono-box { background: rgba(0, 0, 0, 0.05) !important; }
     }
     .dropdown {
@@ -384,6 +385,23 @@
       color: #f5f5f7;
       font-size: 12px;
     }
+    .lbl { display: block; font-size: 11px; font-weight: 600; margin: 8px 0 3px; opacity: 0.7; }
+    .input {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: inherit;
+      font: inherit;
+      font-size: 12.5px;
+      outline: none;
+    }
+    .input:focus { border-color: #0a84ff; }
+    .input.mono { font-family: "SF Mono", "JetBrains Mono", ui-monospace, monospace; }
+    .banner .select { margin: 0; }
+    .btn:disabled { opacity: 0.5; cursor: default; }
     .toast {
       position: fixed;
       bottom: 20px;
@@ -768,11 +786,20 @@
     });
     box.querySelector('#fill').addEventListener('click', () => {
       if (!currentPw) return;
-      const pwTarget = detected.password || (target?.tagName === 'INPUT' ? target : null);
+      // The field the generator was opened on wins: a page can hold several
+      // password forms (change password, add user, ...).
+      const isPw = (el) => el?.tagName === 'INPUT' && (el.type || '').toLowerCase() === 'password';
+      const pwTarget = isPw(target) ? target : detected.password || (target?.tagName === 'INPUT' ? target : null);
       if (pwTarget) setNativeValue(pwTarget, currentPw);
-      if (detected.confirmPassword) setNativeValue(detected.confirmPassword, currentPw);
+      const confirm = detected.confirmPassword && detected.confirmPassword.form === pwTarget?.form
+        ? detected.confirmPassword
+        : pwTarget?.form
+          ? Array.from(pwTarget.form.querySelectorAll('input[type="password"]')).find((el) => el !== pwTarget && isNewPasswordField(el))
+          : null;
+      if (confirm) setNativeValue(confirm, currentPw);
       closePopups();
-      showToast('Filled generated password.');
+      lastGenerated = { el: pwTarget, password: currentPw };
+      offerSaveGenerated(pwTarget, currentPw);
     });
 
     popupLayer.appendChild(box);
@@ -892,6 +919,84 @@
 
   // ---- Save / Update Credentials Banner ----
 
+  let lastGenerated = null; // { el, password } — the last password the generator filled
+
+  const GENERIC_HOST_LABELS = new Set([
+    'www', 'web', 'login', 'signin', 'auth', 'account', 'accounts', 'app', 'apps', 'my', 'secure', 'id', 'sso', 'portal', 'm',
+  ]);
+
+  // A name for the new entry: the site's own name if it declares one, else the
+  // first meaningful host label ("avistream.example.org" → "Avistream").
+  function guessTitle() {
+    const meta = document.querySelector('meta[property="og:site_name"], meta[name="application-name"], meta[name="apple-mobile-web-app-title"]');
+    const declared = meta?.content?.trim();
+    if (declared && declared.length <= 40) return declared;
+    const labels = HOST_NAME.split('.').filter(Boolean);
+    if (/^[\d.]+$/.test(HOST_NAME) || labels.length < 2) return HOST_NAME;
+    const pick = labels.slice(0, -1).find((l) => !GENERIC_HOST_LABELS.has(l)) || labels[0];
+    return pick.charAt(0).toUpperCase() + pick.slice(1);
+  }
+
+  // The URL to store: the site root, or the app's folder when it lives under a
+  // path on a shared host (host/matinee/login → host/matinee/).
+  function guessSaveUrl() {
+    const segs = location.pathname.split('/').filter(Boolean);
+    const generic = /^(login|signin|sign-in|signup|sign-up|register|account|accounts|settings|user|users|auth|profile|password|reset|index\.\w+)$/i;
+    if (segs.length >= 2 && !generic.test(segs[0])) return `${location.origin}/${segs[0]}/`;
+    return `${location.origin}/`;
+  }
+
+  // Usernames the page shows: a filled username field anywhere (hidden ones too,
+  // which password managers rely on), the last one typed, and "Signed in as X".
+  function pageLoginCandidates() {
+    const out = [];
+    const add = (v) => {
+      v = (v || '').trim();
+      if (v && v.length <= 120 && !out.includes(v)) out.push(v);
+    };
+    add(detected.user?.value);
+    for (const el of document.querySelectorAll('input[autocomplete~="username"], input[autocomplete~="email"]')) add(el.value);
+    add(lastTypedUsername);
+    const text = (document.body?.innerText || '').slice(0, 20000);
+    const m = text.match(/\b(?:signed|logged)\s+in\s+as[:\s]+([^\s,·|()]+)/i);
+    if (m) add(m[1]);
+    return out;
+  }
+
+  // A password field whose form has no other text input is a change-password form.
+  function isChangePasswordForm(el) {
+    const scope = el?.form || el?.closest?.('form');
+    if (!scope) return false;
+    return !Array.from(scope.querySelectorAll('input')).some((i) => {
+      const t = (i.type || 'text').toLowerCase();
+      return ['text', 'email', 'tel'].includes(t) && isVisibleInput(i) && !isTotpCandidate(i);
+    });
+  }
+
+  async function offerSaveGenerated(field, password) {
+    const resp = await sendBg({
+      type: 'record-generated-login',
+      url: location.href,
+      login: (field?.form ? detectedUserIn(field.form) : '') || '',
+      password,
+      title: guessTitle(),
+      saveUrl: guessSaveUrl(),
+      loginCandidates: pageLoginCandidates(),
+      changePassword: isChangePasswordForm(field),
+    });
+    if (!resp?.ok) showToast('Filled generated password — copy it somewhere, Latch couldn’t offer to save it.');
+    else if (resp.data?.payload) showSaveBanner(resp.data.payload);
+  }
+
+  function detectedUserIn(form) {
+    const u = detected.user;
+    if (u && form.contains(u) && u.value.trim()) return u.value.trim();
+    const c = Array.from(form.querySelectorAll('input')).find(
+      (i) => isVisibleInput(i) && isUsernameCandidate(i) && i.value.trim()
+    );
+    return c ? c.value.trim() : '';
+  }
+
   function flattenGroups(groups, prefix = '', out = []) {
     for (const g of groups || []) {
       const label = prefix ? `${prefix} / ${g.name}` : g.name;
@@ -901,76 +1006,166 @@
     return out;
   }
 
+  let bannerKey = '';
+
+  // One form for every save: a login just submitted, or a password the generator
+  // filled. Title, username and URL come pre-guessed and stay editable; when the
+  // site already has entries, "Save as" picks a new entry or which one to update.
   function showSaveBanner(payload) {
     if (!isTopFrame || !payload) return;
+    const key = `${payload.host}\n${payload.password}`;
+    if (bannerKey === key && bannerLayer?.firstChild) return; // already up; keep what's typed
     ensureOverlay();
     bannerLayer.innerHTML = '';
+    bannerKey = key;
 
-    const isUpdate = Boolean(payload.existingUuid);
+    const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const existing = payload.existing || (payload.existingUuid ? [{ uuid: payload.existingUuid, name: payload.existingTitle, login: payload.login }] : []);
+    const flat = flattenGroups(payload.groups || []);
+    const candidates = payload.loginCandidates || [];
+
     const card = document.createElement('div');
     card.className = 'glass banner';
-
-    const flat = flattenGroups(payload.groups || []);
-    const groupSelectHtml = !isUpdate && flat.length
-      ? `<select class="select" id="grp">${flat.map((g) => `<option value="${g.uuid}">${g.label.replace(/</g, '&lt;')}</option>`).join('')}</select>`
-      : '';
-
     card.innerHTML = `
       <div class="banner-title">
-        <span>${isUpdate ? 'Update password in Latch?' : 'Save login to Latch?'}</span>
-        <button class="btn btn-sec" id="close" style="padding:2px 7px;">✕</button>
+        <span id="heading"></span>
+        <button class="btn btn-sec" id="close" style="padding:2px 7px;" title="Not now">✕</button>
       </div>
       <div class="muted" id="sub"></div>
-      ${groupSelectHtml}
+      ${existing.length ? `
+        <label class="lbl">Save as</label>
+        <select class="select" id="target">
+          <option value="">New entry</option>
+          ${existing.map((e) => `<option value="${esc(e.uuid)}">Update “${esc(e.name || payload.host)}”${e.login ? ` (${esc(e.login)})` : ''}</option>`).join('')}
+        </select>` : ''}
+      <label class="lbl">Title</label>
+      <input class="input" id="title" spellcheck="false">
+      <label class="lbl">Username</label>
+      <input class="input" id="login" spellcheck="false" autocomplete="off" list="latch-logins" placeholder="(none)">
+      <datalist id="latch-logins">${candidates.map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist>
+      <label class="lbl">Password</label>
+      <div class="row">
+        <input class="input mono" id="pw" type="password" readonly style="flex:1;">
+        <button class="btn btn-sec" id="reveal" title="Show password">Show</button>
+      </div>
+      <label class="lbl">Website</label>
+      <input class="input" id="url" spellcheck="false">
+      ${flat.length ? `<div id="grp-wrap"><label class="lbl">Group</label>
+        <select class="select" id="grp">${flat.map((g) => `<option value="${esc(g.uuid)}">${esc(g.label)}</option>`).join('')}</select></div>` : ''}
       <div class="row" style="margin-top:10px;justify-content:flex-end;">
-        <button class="btn btn-sec" id="never">Never</button>
-        ${isUpdate ? '<button class="btn btn-sec" id="save-new">Save as New</button>' : ''}
-        <button class="btn btn-pri" id="save">${isUpdate ? 'Update' : 'Save'}</button>
+        ${payload.generated ? '' : '<button class="btn btn-sec" id="never" title="Never offer to save logins on this site">Never</button>'}
+        <button class="btn btn-sec" id="later">Not now</button>
+        <button class="btn btn-pri" id="save">Save</button>
       </div>
     `;
-    card.querySelector('#sub').textContent = `${payload.host} · ${payload.login || '(no username)'}`;
 
-    const dismiss = async () => {
+    const $ = (sel) => card.querySelector(sel);
+    const titleEl = $('#title');
+    const loginEl = $('#login');
+    const urlEl = $('#url');
+    const targetEl = $('#target');
+    const grpWrap = $('#grp-wrap');
+    $('#pw').value = payload.password;
+    $('#sub').textContent = payload.generated
+      ? 'Latch made this password and filled it in. Save it now so it isn’t lost.'
+      : payload.host;
+
+    const newTitle = payload.title || payload.host;
+    const newLogin = payload.login || candidates[0] || '';
+    const newUrl = payload.saveUrl || payload.url;
+    let edited = {};
+    for (const [el, k] of [[titleEl, 'title'], [loginEl, 'login'], [urlEl, 'url']]) {
+      el.addEventListener('input', () => { edited[k] = true; });
+    }
+
+    // Switching between "new" and an existing entry swaps in that entry's details,
+    // except fields the user already changed.
+    const applyTarget = () => {
+      const uuid = targetEl?.value || '';
+      const e = existing.find((x) => x.uuid === uuid);
+      $('#heading').textContent = e
+        ? 'Update password in Latch?'
+        : payload.generated ? 'Save generated password to Latch?' : 'Save login to Latch?';
+      $('#save').textContent = e ? 'Update' : 'Save';
+      if (!edited.title) titleEl.value = e ? e.name || newTitle : newTitle;
+      if (!edited.login) loginEl.value = e ? e.login || newLogin : newLogin;
+      if (!edited.url) urlEl.value = e ? '' : newUrl;
+      urlEl.placeholder = e ? 'Keep the saved website' : '';
+      if (grpWrap) grpWrap.style.display = e ? 'none' : '';
+    };
+    if (targetEl) {
+      targetEl.value = payload.existingUuid || '';
+      targetEl.addEventListener('change', applyTarget);
+    }
+    applyTarget();
+
+    $('#reveal').addEventListener('click', () => {
+      const pw = $('#pw');
+      const show = pw.type === 'password';
+      pw.type = show ? 'text' : 'password';
+      $('#reveal').textContent = show ? 'Hide' : 'Show';
+    });
+
+    const close = () => {
       bannerLayer.innerHTML = '';
+      bannerKey = '';
+    };
+    const dismiss = async () => {
+      close();
       await sendBg({ type: 'dismiss-pending-save' });
     };
 
-    card.querySelector('#close').addEventListener('click', dismiss);
-    card.querySelector('#never').addEventListener('click', async () => {
+    $('#close').addEventListener('click', dismiss);
+    $('#later').addEventListener('click', dismiss);
+    $('#never')?.addEventListener('click', async () => {
       await sendBg({ type: 'set-site-pref', host: payload.host, patch: { neverSave: true } });
       await dismiss();
       showToast(`Latch won’t offer to save logins on ${payload.host}.`);
     });
 
-    const doSave = async (asNew) => {
-      const grpEl = card.querySelector('#grp');
+    const doSave = async () => {
+      const uuid = targetEl?.value || '';
+      const saveBtn = $('#save');
+      saveBtn.disabled = true;
       const res = await sendBg({
         type: 'set-login',
-        url: payload.url,
-        login: payload.login,
+        url: urlEl.value.trim(),
+        login: loginEl.value.trim(),
         password: payload.password,
-        uuid: asNew ? '' : payload.existingUuid,
-        groupUuid: grpEl ? grpEl.value : '',
+        title: titleEl.value.trim(),
+        uuid,
+        groupUuid: !uuid ? $('#grp')?.value || '' : '',
       });
-      bannerLayer.innerHTML = '';
-      if (res?.ok) {
-        showToast(asNew || !isUpdate ? 'Saved login to Latch.' : 'Updated password in Latch.');
+      if (res?.ok && !res.data?.error) {
+        close();
+        if (lastGenerated?.password === payload.password) lastGenerated = null;
+        showToast(uuid ? 'Updated password in Latch.' : `Saved “${titleEl.value.trim() || payload.host}” to Latch.`);
       } else {
-        showToast(res?.error || 'Could not save login.');
+        saveBtn.disabled = false;
+        showToast(res?.error || res?.data?.error || 'Could not save login — is Latch unlocked?');
       }
     };
 
-    card.querySelector('#save').addEventListener('click', () => doSave(false));
-    const saveNewBtn = card.querySelector('#save-new');
-    if (saveNewBtn) saveNewBtn.addEventListener('click', () => doSave(true));
+    $('#save').addEventListener('click', doSave);
+    card.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && ev.target?.tagName === 'INPUT') {
+        ev.preventDefault();
+        doSave();
+      } else if (ev.key === 'Escape') {
+        dismiss();
+      }
+      ev.stopPropagation(); // keep page shortcuts from eating keys typed here
+    });
 
     bannerLayer.appendChild(card);
+    if (payload.generated) titleEl.focus();
   }
 
   async function captureCredentials(forceShow = false) {
     detectFields();
     const userVal = detected.user?.value?.trim() || lastTypedUsername;
-    const pwVal = detected.password?.value || '';
+    let pwVal = detected.password?.value || '';
+    if (!pwVal && lastGenerated?.el?.value) pwVal = lastGenerated.el.value;
     if (userVal) {
       lastTypedUsername = userVal;
       try {
@@ -986,6 +1181,9 @@
       url: location.href,
       login: userVal,
       password: pwVal,
+      title: guessTitle(),
+      saveUrl: guessSaveUrl(),
+      loginCandidates: pageLoginCandidates(),
     });
     if (resp?.ok && resp.data?.prompt && resp.data.payload) {
       showSaveBanner(resp.data.payload);

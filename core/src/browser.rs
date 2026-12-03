@@ -447,10 +447,16 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                 let password = payload["password"].as_str().unwrap_or("").to_string();
                 let existing_uuid = payload["uuid"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
                 let group_uuid = payload["groupUuid"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
-                let title = url::Url::parse(&url)
-                    .ok()
-                    .and_then(|u| u.host_str().map(str::to_string))
-                    .unwrap_or_else(|| "Browser Login".into());
+                // Latch's extension sends a title (and notes) from its save form; other
+                // KeePassXC-protocol clients don't, so fall back to the host.
+                let given_title = payload["title"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+                let given_notes = payload["notes"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+                let title = given_title.clone().unwrap_or_else(|| {
+                    url::Url::parse(&url)
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_string))
+                        .unwrap_or_else(|| "Browser Login".into())
+                });
 
                 let res = self.host.with_vault(|v| {
                     if let Some(u) = existing_uuid {
@@ -458,11 +464,11 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                             let input = EntryInput {
                                 uuid: Some(u),
                                 group_uuid: Some(old.group_uuid),
-                                title: old.title,
+                                title: given_title.unwrap_or(old.title),
                                 username: login,
                                 password,
                                 url: if url.is_empty() { old.url } else { url },
-                                notes: old.notes,
+                                notes: given_notes.unwrap_or(old.notes),
                                 tags: old.tags,
                                 icon_id: Some(old.icon_id),
                                 favorite: old.favorite,
@@ -481,6 +487,7 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                         username: login,
                         password,
                         url,
+                        notes: given_notes.unwrap_or_default(),
                         ..Default::default()
                     };
                     v.create_entry(input)?;

@@ -65,6 +65,16 @@ function incrementNonce(nonce) {
   return out;
 }
 
+// Username suggestions: what the page offered first, then logins already saved for the site.
+function mergeLogins(fromPage, existing) {
+  const out = [];
+  for (const l of [...(fromPage || []), ...(existing || []).map((e) => e.login)]) {
+    const v = (l || '').trim();
+    if (v && !out.some((o) => o.toLowerCase() === v.toLowerCase())) out.push(v);
+  }
+  return out.slice(0, 8);
+}
+
 function hostFromUrl(url) {
   try {
     return new URL(url).hostname.toLowerCase();
@@ -871,6 +881,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           password: msg.password,
           uuid: msg.uuid || '',
           groupUuid: msg.groupUuid || '',
+          title: msg.title || '',
         });
         if (tabId != null) {
           pendingSaves.delete(tabId);
@@ -895,6 +906,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           (e) => (e.login || '') === (msg.login || '') && e.password === msg.password
         );
         if (exactMatch) return { prompt: false };
+        // Submitting a form Latch filled with a generated password: keep that offer
+        // (its title and update choice) rather than starting a fresh one.
+        const staged = tabId != null ? pendingSaves.get(tabId) : null;
+        if (staged?.generated && staged.password === msg.password && Date.now() <= staged.expiresAt) {
+          if (msg.login && !staged.login) staged.login = msg.login;
+          return { prompt: true, payload: staged };
+        }
         const sameUser = existing.find(
           (e) => (e.login || '').toLowerCase() === (msg.login || '').toLowerCase() && msg.login
         );
@@ -904,12 +922,55 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           host,
           login: msg.login || '',
           password: msg.password,
+          title: msg.title || '',
+          saveUrl: msg.saveUrl || '',
+          loginCandidates: mergeLogins(msg.loginCandidates, existing),
+          existing: existing.map((e) => ({ uuid: e.uuid, name: e.name || '', login: e.login || '' })),
           existingUuid: sameUser?.uuid || '',
           existingTitle: sameUser?.name || '',
           groups,
           expiresAt: Date.now() + 90_000,
         };
         if (tabId != null) pendingSaves.set(tabId, payload);
+        return { prompt: true, payload };
+      }
+      case 'record-generated-login': {
+        // A password Latch just generated and filled. It exists nowhere else yet,
+        // so offer to store it right away (even with "offer to save" off) and keep
+        // the offer alive across page loads until it's saved or dismissed.
+        if (!msg.password) return { prompt: false };
+        const url = msg.url || sender.tab?.url || '';
+        const host = hostFromUrl(url);
+        let existing = [];
+        try {
+          existing = (await getLogins(url, tabId)).entries || [];
+        } catch {}
+        const groups = await getGroups().catch(() => []);
+        const sameUser = msg.login
+          ? existing.find((e) => (e.login || '').toLowerCase() === msg.login.toLowerCase())
+          : null;
+        // A change-password form (no username field next to it) updates the
+        // site's entry; a sign-up / add-user form makes a new one.
+        const updateTarget = sameUser || (msg.changePassword && existing.length === 1 ? existing[0] : null);
+        const payload = {
+          url,
+          host,
+          generated: true,
+          login: msg.login || updateTarget?.login || '',
+          password: msg.password,
+          title: msg.title || '',
+          saveUrl: msg.saveUrl || '',
+          loginCandidates: mergeLogins(msg.loginCandidates, existing),
+          existing: existing.map((e) => ({ uuid: e.uuid, name: e.name || '', login: e.login || '' })),
+          existingUuid: updateTarget?.uuid || '',
+          existingTitle: updateTarget?.name || '',
+          groups,
+          expiresAt: Date.now() + 15 * 60_000,
+        };
+        if (tabId != null) {
+          pendingSaves.set(tabId, payload);
+          chrome.tabs.sendMessage(tabId, { type: 'show-save-banner', payload }).catch(() => {});
+        }
         return { prompt: true, payload };
       }
       case 'dismiss-pending-save':

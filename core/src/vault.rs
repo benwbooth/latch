@@ -100,7 +100,7 @@ pub struct EntryDto {
 }
 
 /// Input payload when creating or updating an entry from UI or browser.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EntryInput {
     pub uuid: Option<String>,
     pub group_uuid: Option<String>,
@@ -123,6 +123,30 @@ pub struct EntryInput {
     pub autotype_sequence: String,
     #[serde(default)]
     pub custom_fields: Vec<CustomFieldDto>,
+}
+
+/// Auto-Type on by default, as in KeePass: KeePassium's iOS AutoFill hides
+/// entries with it off, so browser-saved logins (built from this default)
+/// never showed up there.
+impl Default for EntryInput {
+    fn default() -> Self {
+        EntryInput {
+            uuid: None,
+            group_uuid: None,
+            title: String::new(),
+            username: String::new(),
+            password: String::new(),
+            url: String::new(),
+            notes: String::new(),
+            tags: Vec::new(),
+            icon_id: None,
+            favorite: false,
+            totp_uri: String::new(),
+            autotype_enabled: true,
+            autotype_sequence: String::new(),
+            custom_fields: Vec::new(),
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -1804,6 +1828,15 @@ mod tests {
         assert_eq!(strip_app_suffix("Brave Sync — Brave", "brave-browser"), "Brave Sync");
         assert_eq!(strip_app_suffix("Mail - Outlook - Brave", "com.brave.Browser"), "Mail - Outlook");
         assert_eq!(strip_app_suffix("Mail - Outlook", "brave-browser"), "Mail - Outlook");
+    }
+
+    #[test]
+    fn new_entries_have_auto_type_on() {
+        // KeePassium's AutoFill hides entries with Auto-Type off; browser saves
+        // build their input from the default.
+        assert!(EntryInput::default().autotype_enabled);
+        let parsed: EntryInput = serde_json::from_str(r#"{"title":"t","username":"","password":"","url":"","notes":""}"#).unwrap();
+        assert!(parsed.autotype_enabled);
     }
 
     #[test]

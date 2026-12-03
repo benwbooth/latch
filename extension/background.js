@@ -811,7 +811,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'set-custom-fields':
         return { customFields: await setCustomFields(msg.host, msg.mapping) };
       case 'get-page-context': {
-        const url = msg.url || sender.tab?.url || '';
+        // A login form in an iframe (a sign-in provider's) belongs to the
+        // site in the address bar: look logins up by the tab's address.
+        const url = (sender.frameId > 0 && sender.tab?.url) || msg.url || sender.tab?.url || '';
         const host = hostFromUrl(url);
         const settings = await getSettings();
         const sitePrefs = await getSitePrefs();
@@ -1113,10 +1115,10 @@ async function waitAfterSubmit(tabId) {
   await sleep(2500);
 }
 
-async function tabMessage(tabId, msg) {
+async function tabMessage(tabId, msg, allFrames = false) {
   for (let i = 0; i < 6; i++) {
     try {
-      const r = await chrome.tabs.sendMessage(tabId, msg, { frameId: 0 });
+      const r = allFrames ? await chrome.tabs.sendMessage(tabId, msg) : await chrome.tabs.sendMessage(tabId, msg, { frameId: 0 });
       if (r) return r;
     } catch {}
     await sleep(700);
@@ -1124,59 +1126,121 @@ async function tabMessage(tabId, msg) {
   return null;
 }
 
-function judge(firstStep, steps, ev) {
+function judge(firstStep, steps, ev, httpStatus) {
   const where = ev?.url || '';
   if (!ev) return { status: 'unclear', detail: 'The page stopped answering.' };
   if (ev.captcha) return { status: 'captcha', detail: 'The site wants a CAPTCHA solved.' };
   if (firstStep === 'none') {
-    return { status: 'no-form', detail: 'No login form on the page (signed in already, or the login page moved).' };
+    if (ev.signedIn) return { status: 'ok', detail: 'Signed in already (the site shows Sign out).' };
+    if (httpStatus === 403 || httpStatus === 429 || httpStatus === 503)
+      return { status: 'captcha', detail: 'The site blocked automated access (HTTP ' + httpStatus + ').' };
+    return { status: 'no-form', detail: 'No login form found, not even behind a Sign in link.' };
   }
   if (ev.error) return { status: 'rejected', detail: ev.error };
   if (ev.otp) return { status: 'needs-2fa', detail: 'Asked for a verification code: the password was accepted.' };
   if (ev.hasPassword) return { status: 'unclear', detail: 'The login form was still there afterwards.' };
-  if (steps.at(-1) === 'user') return { status: 'unclear', detail: 'Took the username, but no password field came up.' };
+  if (steps.at(-1) === 'user' || steps.at(-1) === 'waiting') return { status: 'unclear', detail: 'Took the username, but no password field came up.' };
   let path = where;
   try { const u = new URL(where); path = u.host + u.pathname; } catch {}
   return { status: 'ok', detail: 'Signed in: ' + path };
 }
 
+// Opens `url` in the run's tab and waits for it; the HTTP status it got.
+async function loadInTab(tabId, url) {
+  checkRun.httpStatus.delete(tabId);
+  checkRun.loadError.delete(tabId);
+  await chrome.tabs.update(tabId, { url });
+  await new Promise((r) => setTimeout(r, 300));
+  await waitTabLoaded(tabId, 30000);
+  await sleep(1800);
+  return checkRun.httpStatus.get(tabId) || 0;
+}
+
+// A login form on the page (any frame), waiting up to `ms` for one drawn
+// late. Fills and submits it when there: the first step's answer.
+async function findAndStep(tabId, job, ms) {
+  const end = Date.now() + ms;
+  let r = null;
+  do {
+    r = await tabMessage(tabId, { type: 'latch-check-step', login: job.login, password: job.password }, true);
+    if (r && r.step !== 'none') return r;
+    if (Date.now() >= end) break;
+    await sleep(1200);
+  } while (true);
+  return r;
+}
+
+const COMMON_LOGIN_PATHS = ['/login', '/signin', '/account/login', '/users/sign_in', '/user/login'];
+
 async function runLoginCheckJob(job) {
   const startedAt = Date.now();
-  const tab = await chrome.tabs.create({ windowId: checkRun.windowId, url: job.url, active: true });
+  const tab = await chrome.tabs.create({ windowId: checkRun.windowId, url: 'about:blank', active: true });
   checkRun.tabs.add(tab.id);
   try {
-    await waitTabLoaded(tab.id, 30000);
-    await sleep(2000);
-    const status = checkRun.httpStatus.get(tab.id);
+    let status = await loadInTab(tab.id, job.url);
     if (checkRun.loadError.has(tab.id)) {
       return { status: 'unreachable', detail: 'The page did not load: ' + (checkRun.lastError || 'network error') };
     }
-    if (status >= 400) return { status: 'unreachable', detail: 'The site answered HTTP ' + status + '.' };
-
-    const steps = [];
-    let first = null;
-    for (let i = 0; i < 3; i++) {
-      const r = await tabMessage(tab.id, { type: 'latch-check-step', login: job.login, password: job.password });
-      if (!r) {
-        if (i === 0) return { status: 'unreachable', detail: 'The page did not load (or the extension cannot run on it).' };
-        break;
-      }
-      if (first === null) first = r.step;
-      if (r.step === 'none') {
-        if (i === 0) return judge('none', steps, r.evaluation);
-        break;
-      }
-      steps.push(r.step);
-      await waitAfterSubmit(tab.id);
-      if (r.step === 'pass') break;
+    let origin = '';
+    try { origin = new URL(job.url).origin; } catch {}
+    // An old login address that's gone: start again from the site's front page.
+    if ((status === 404 || status === 410) && origin && new URL(job.url).pathname !== '/') {
+      status = await loadInTab(tab.id, origin + '/');
+      if (checkRun.loadError.has(tab.id)) return { status: 'unreachable', detail: 'The page did not load: ' + (checkRun.lastError || 'network error') };
     }
+
+    let r = await findAndStep(tab.id, job, 5000);
+    if (!r) return { status: 'unreachable', detail: 'The page did not load (or the extension cannot run on it).' };
+
+    // No form here: signed in already? Else follow a Sign in link (twice at
+    // most), then try the usual login addresses.
+    if (r.step === 'none' && !r.evaluation?.signedIn && !r.evaluation?.captcha) {
+      for (let hop = 0; hop < 2 && r.step === 'none'; hop++) {
+        const link = await tabMessage(tab.id, { type: 'latch-check-find-login' });
+        if (!link?.found) break;
+        if (link.href) status = await loadInTab(tab.id, link.href);
+        else await waitAfterSubmit(tab.id);
+        r = (await findAndStep(tab.id, job, 4000)) || r;
+      }
+      if (r.step === 'none' && origin && !r.evaluation?.signedIn) {
+        for (const p of COMMON_LOGIN_PATHS) {
+          const st = await loadInTab(tab.id, origin + p);
+          if (checkRun.loadError.has(tab.id) || st >= 400) continue;
+          const tried = await findAndStep(tab.id, job, 2500);
+          if (tried && tried.step !== 'none') {
+            r = tried;
+            status = st;
+            break;
+          }
+        }
+      }
+    }
+    if (r.step === 'none') return judge('none', [], r.evaluation, status);
+
+    // Signed in steps: after a username step, wait for its password step
+    // (some draw it seconds later) instead of sending the username again.
+    const steps = [r.step];
+    await waitAfterSubmit(tab.id);
+    for (let i = 0; i < 8 && steps.at(-1) !== 'pass'; i++) {
+      const ev = (await tabMessage(tab.id, { type: 'latch-check-evaluate' }))?.evaluation;
+      if (ev && (ev.error || ev.captcha || ev.otp || ev.emailCode)) break;
+      const next = await tabMessage(tab.id, { type: 'latch-check-step', login: job.login, password: job.password }, true);
+      if (!next || next.step === 'none') break;
+      if (next.step === 'waiting') {
+        await sleep(1500);
+        continue;
+      }
+      steps.push(next.step);
+      await waitAfterSubmit(tab.id);
+    }
+
     let ev = (await tabMessage(tab.id, { type: 'latch-check-evaluate' }))?.evaluation;
     let viaEmail = false;
     if (ev && ev.emailCode && !ev.captcha && !ev.error) {
       const got = await getEmailCode(hostFromUrl(ev.url || job.url), startedAt - 60_000);
       if (got.code) {
-        const r = await tabMessage(tab.id, { type: 'latch-check-fill-code', code: got.code });
-        if (r?.filled) {
+        const fr = await tabMessage(tab.id, { type: 'latch-check-fill-code', code: got.code });
+        if (fr?.filled) {
           viaEmail = true;
           await waitAfterSubmit(tab.id);
           ev = (await tabMessage(tab.id, { type: 'latch-check-evaluate' }))?.evaluation;
@@ -1185,7 +1249,7 @@ async function runLoginCheckJob(job) {
         return { status: 'needs-2fa', detail: 'Emailed a code: ' + got.error, finalUrl: ev.url || '' };
       }
     }
-    const verdict = judge(first, steps, ev);
+    const verdict = judge(steps[0], steps, ev, status);
     if (viaEmail && verdict.status === 'ok') verdict.detail = 'Signed in with the code from email: ' + verdict.detail.replace(/^Signed in: /, '');
     verdict.finalUrl = ev?.url || '';
     return verdict;
@@ -1214,7 +1278,7 @@ async function startLoginCheck(triggerTabId) {
       try {
         verdict = await Promise.race([
           runLoginCheckJob(job),
-          sleep(90000).then(() => ({ status: 'unclear', detail: 'Gave up after 90 seconds.' })),
+          sleep(150000).then(() => ({ status: 'unclear', detail: 'Gave up after 150 seconds.' })),
         ]);
       } catch (e) {
         verdict = { status: 'unclear', detail: 'Check failed: ' + (e.message || e) };

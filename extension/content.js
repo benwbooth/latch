@@ -162,6 +162,23 @@
     }
   }
 
+  // Whether a lone email/username field is the first step of a sign-in, not
+  // a newsletter, search, order-tracking or sign-up box on some home page.
+  const LOGIN_CONTEXT = /\b(sign\s*in|log\s*in|login|log\s*on|sign\s*on|password|continue with|forgot|keep me signed|remember me|authenticat)/i;
+  const NOT_LOGIN_CONTEXT = /\b(newsletter|subscribe|sign up for|join our|mailing list|latest (news|deals|offers)|exclusive (deals|offers)|promo|coupon|track (your )?order|gift card|search)\b/i;
+  function looksLikeLoginStep(el) {
+    if ((el.autocomplete || '').toLowerCase() === 'username') return true;
+    let scope = el.closest('form, [role="dialog"], dialog');
+    if (!scope) {
+      scope = el.parentElement;
+      for (let i = 0; i < 4 && scope?.parentElement && (scope.innerText || '').length < 400; i++) scope = scope.parentElement;
+    }
+    const text = ((scope?.innerText || '') + ' ' + fieldHints(el)).slice(0, 3000);
+    const where = (location.pathname + ' ' + document.title).toLowerCase();
+    const loginish = LOGIN_CONTEXT.test(text) || /log.?in|sign.?in|auth|sso|account/.test(where);
+    return loginish && !(NOT_LOGIN_CONTEXT.test(text) && !/password/i.test(text));
+  }
+
   function detectFields() {
     const inputs = collectInputs().filter(isVisibleInput);
     const custom = pageCtx.customMapping || {};
@@ -206,8 +223,9 @@
           }
         }
       } else if (userMatches.length) {
-        // Multi-step login (step 1: username/email only, no password field yet)
-        user = userMatches[0];
+        // Multi-step login (step 1: username/email only, no password field yet),
+        // never a newsletter, search or sign-up box.
+        user = userMatches.find(looksLikeLoginStep) || null;
       }
     }
 
@@ -1445,26 +1463,96 @@
       hasUser: Boolean(detected.user && isVisibleEl(detected.user)),
       otp: Boolean(detected.totp || (detected.otpGroup || []).length) || OTP_WORDS.test(body.slice(0, 5000)),
       captcha,
-      error: visibleErrorText(),
+      error: visibleErrorText() || (pw && isVisibleEl(pw) ? newErrorText() : ''),
       emailCode: Boolean(emailCodeField()),
+      signedIn: signedInHere(),
     };
   }
 
   // One step of a check: fill what the page asks for and submit it.
+  let userStepAt = 0;
+  const PRE_SUBMIT_KEY = '__latch_presubmit_text';
+  function pageLines() {
+    return (document.body?.innerText || '').split('\n').map((l) => l.trim()).filter((l) => l.length > 2 && l.length < 300);
+  }
+  function rememberPageText() {
+    try {
+      sessionStorage.setItem(PRE_SUBMIT_KEY, JSON.stringify(pageLines().slice(0, 400)));
+    } catch {}
+  }
+  // An error the page shows since the login was sent: any new line of text
+  // that reads like one (sites mark them up every which way).
+  function newErrorText() {
+    let before = [];
+    try {
+      before = JSON.parse(sessionStorage.getItem(PRE_SUBMIT_KEY) || '[]');
+    } catch {}
+    const seen = new Set(before);
+    for (const l of pageLines()) {
+      if (!seen.has(l) && ERROR_WORDS.test(l) && !/forgot|reset your|remember me/i.test(l)) return l.slice(0, 200);
+    }
+    return '';
+  }
+
   function checkStep(login, password) {
     detectFields();
     if (detected.password) {
       if (detected.user && login && detected.user.value !== login) setNativeValue(detected.user, login);
       setNativeValue(detected.password, password);
+      rememberPageText();
       submitLogin(detected.password);
       return { step: 'pass' };
     }
     if (detected.user && login) {
+      // Sent already and still waiting for the password step: don't send it again.
+      if (detected.user.value === login && Date.now() - userStepAt < 20_000) return { step: 'waiting' };
       setNativeValue(detected.user, login);
+      rememberPageText();
+      userStepAt = Date.now();
       submitLogin(detected.user);
       return { step: 'user' };
     }
     return { step: 'none', evaluation: checkEvaluate() };
+  }
+
+  // Signed in already: a visible Sign out / Log out.
+  function signedInHere() {
+    const els = document.querySelectorAll('a, button, [role="button"], [role="menuitem"]');
+    for (const el of els) {
+      const t = buttonText(el);
+      const href = (el.getAttribute('href') || '').toLowerCase();
+      if ((/^(sign|log)\s*out$|^logout$/i.test(t) || /logout|log_out|signout|sign_out|sign-out|log-out/.test(href)) && (isVisibleEl(el) || href)) return true;
+    }
+    return false;
+  }
+
+  // The link or button that leads to the login form (from a home page).
+  const LOGIN_LINK = /^\s*(sign\s*in|log\s*in|login|log\s*on|sign\s*on|my account|account|member login|customer login|(sign|log)\s*in\s*(\/|or|&)\s*(register|join|sign\s*up|create (an )?account)|(register|sign\s*up)\s*(\/|or|&)\s*(sign|log)\s*in)\s*$/i;
+  function findLoginLink() {
+    const els = [...document.querySelectorAll('a, button, [role="button"]')].filter(isVisibleEl);
+    const score = (el) => {
+      const t = buttonText(el);
+      const href = (el.getAttribute('href') || '').toLowerCase();
+      let s = 0;
+      if (LOGIN_LINK.test(t)) s += 3;
+      if (/(^|\/)(login|signin|sign-in|sign_in|log-in|account\/login|users\/sign_in|auth\/login|session\/new)([/?#]|$)/.test(href)) s += 2;
+      if (/sign\s*up|register|join/i.test(t) && !/sign\s*in|log\s*in/i.test(t)) s -= 5;
+      return s;
+    };
+    let best = null;
+    let bestScore = 0;
+    for (const el of els) {
+      const sc = score(el);
+      if (sc > bestScore) {
+        best = el;
+        bestScore = sc;
+      }
+    }
+    if (!best) return { found: false };
+    const href = best.tagName === 'A' ? best.href : '';
+    if (href && /^https?:/.test(href) && !href.includes('#')) return { found: true, href };
+    best.click();
+    return { found: true, clicked: true };
   }
 
   function fillTotp(code, preferredEl = null) {
@@ -1661,9 +1749,22 @@
         showToast(msg.message);
         sendResponse({ ok: true });
         break;
-      case 'latch-check-step':
+      case 'latch-check-step': {
+        // Sent to every frame: one with the login form (often an iframe from
+        // the sign-in provider) answers at once; the page itself answers
+        // "none" only after a moment, so a frame's form wins.
+        detectFields();
+        if (detected.password || detected.user) {
+          sendResponse({ ok: true, frame: isTopFrame ? 'top' : 'sub', ...checkStep(msg.login || '', msg.password || '') });
+          return false;
+        }
         if (!isTopFrame) return false;
-        sendResponse({ ok: true, ...checkStep(msg.login || '', msg.password || '') });
+        setTimeout(() => sendResponse({ ok: true, ...checkStep(msg.login || '', msg.password || '') }), 600);
+        return true;
+      }
+      case 'latch-check-find-login':
+        if (!isTopFrame) return false;
+        sendResponse({ ok: true, ...findLoginLink() });
         break;
       case 'latch-check-fill-code': {
         if (!isTopFrame) return false;

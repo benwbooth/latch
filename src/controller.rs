@@ -1497,6 +1497,37 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
             Ok(json!({ "deleted": true }))
         }
 
+        // Several entries to the Recycle Bin at once (Check Logins' bulk
+        // action), and back. One save for all of them.
+        "delete_entries" | "restore_entries" => {
+            let uuids: Vec<String> = args["uuids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
+            let restore = cmd == "restore_entries";
+            let mut moved = Vec::new();
+            {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                for u in &uuids {
+                    let Some(e) = v.get_entry(u) else { continue };
+                    let ok = if restore {
+                        e.in_recycle_bin && v.restore_entry(u).is_ok()
+                    } else {
+                        !e.in_recycle_bin && v.delete_entry(u, false).is_ok()
+                    };
+                    if ok {
+                        moved.push(u.clone());
+                    }
+                }
+            }
+            core.push_state();
+            core.save_in_background();
+            Ok(json!({ "moved": moved }))
+        }
+
         "restore_entry" => {
             let uuid = args["uuid"].as_str().ok_or_else(|| anyhow!("missing uuid"))?;
             {

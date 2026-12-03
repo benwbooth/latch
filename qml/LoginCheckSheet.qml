@@ -11,9 +11,11 @@ Popup {
     property int scope: 0          // 0: entries in the list, 1: all entries
     property bool includeSensitive: false
     property bool onlyUnchecked: false
-    property int filter: 1         // 0: all, 1: problems, 2: worked
+    // "all", "problems", "worked", or one result ("rejected", "unreachable", …)
+    property string resultFilter: "problems"
     property real startedAt: 0
-    property var sensitive: ({})   // uuid -> true: banking, finance, government
+    property var sensitive: ({})
+    property var lastMoved: []     // the last bulk move, for Undo here (the toast is behind this sheet)   // uuid -> true: banking, finance, government
 
     readonly property var labels: ({
         "ok": "Signed in",
@@ -42,8 +44,46 @@ Popup {
         if (s === "skipped") return Theme.fgTertiary
         return "#ff9f0a"
     }
-    readonly property var shown: (state.results || []).filter(r =>
-        filter === 0 ? true : filter === 1 ? !good(r.status) : good(r.status))
+    // Results for entries still in the vault (not moved to the Recycle Bin since).
+    readonly property var live: {
+        const present = {}
+        for (const e of (win.entries || [])) if (!e.in_recycle_bin) present[e.uuid] = true
+        return (state.results || []).filter(r => present[r.uuid])
+    }
+    function matches(r, key) {
+        return key === "all" ? true : key === "problems" ? !good(r.status) : key === "worked" ? good(r.status) : r.status === key
+    }
+    readonly property var shown: live.filter(r => matches(r, resultFilter))
+    readonly property var filterOptions: {
+        const out = []
+        const add = (key, text) => {
+            const n = live.filter(r => matches(r, key)).length
+            if (n > 0 || key === "all" || key === resultFilter) out.push({ key: key, text: text + " (" + n + ")" })
+        }
+        add("all", "All results")
+        add("problems", "All problems")
+        add("worked", "All that worked")
+        for (const k of ["rejected", "unreachable", "no-form", "unclear", "captcha", "skipped", "needs-2fa", "ok"])
+            add(k, labels[k])
+        return out
+    }
+    function moveShownToBin() {
+        const list = shown.slice()
+        if (!list.length) return
+        const names = list.slice(0, 5).map(r => r.title || r.url).join(", ")
+        const more = list.length > 5 ? " and " + (list.length - 5) + " more" : ""
+        win.confirmSheet(
+            "Move " + list.length + (list.length === 1 ? " entry" : " entries") + " to the Recycle Bin?",
+            names + more + ". You can restore them from the Recycle Bin.",
+            "Move to Recycle Bin",
+            () => win.api("delete_entries", { uuids: list.map(r => r.uuid) }, res => {
+                const moved = res.moved || []
+                lc.lastMoved = moved
+                win.toast.show("Moved " + moved.length + (moved.length === 1 ? " entry" : " entries") + " to the Recycle Bin.",
+                    [{ text: "Undo", tip: "Put them all back where they were",
+                       run: () => win.api("restore_entries", { uuids: moved }, () => {}) }])
+            }, err => win.toast.show("Couldn't move them: " + err, [], true)))
+    }
     readonly property var checkedUuids: {
         const m = {}
         for (const r of (state.results || [])) m[r.uuid] = true
@@ -74,6 +114,7 @@ Popup {
     closePolicy: Popup.CloseOnEscape
     background: GlassPanel { tint: Theme.glassMenu; radius: Theme.windowRadius }
 
+    onClosed: lastMoved = []
     function openSheet() {
         win.api("login_check_state", {}, s => { lc.state = s })
         win.api("login_check_sensitive", {}, r => {
@@ -145,15 +186,13 @@ Popup {
             Item { width: 1; height: 4 }
             Row {
                 spacing: 12
-                Segmented {
-                    model: [{ text: "All" }, { text: "Problems" }, { text: "Worked" }]
-                    current: lc.filter
-                    onPicked: i => lc.filter = i
-                }
-                GLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.fgSecondary
-                    text: lc.shown.length + (lc.shown.length === 1 ? " result" : " results")
+                GLabel { anchors.verticalCenter: parent.verticalCenter; text: "Show:" }
+                GCombo {
+                    width: 260
+                    tip: "Pick one kind of result, for example Site unreachable, to review or remove just those."
+                    model: lc.filterOptions.map(o => o.text)
+                    currentIndex: Math.max(0, lc.filterOptions.findIndex(o => o.key === lc.resultFilter))
+                    onActivated: i => lc.resultFilter = lc.filterOptions[i].key
                 }
             }
         }
@@ -213,11 +252,29 @@ Popup {
                 visible: lc.shown.length === 0
                 width: parent.width * 0.7
                 icon: "dialog-password"
-                title: (lc.state.results || []).length === 0 ? "No logins checked yet" : lc.filter === 1 ? "No problems found" : "Nothing here"
+                title: (lc.state.results || []).length === 0 ? "No logins checked yet" : lc.resultFilter === "problems" ? "No problems found" : "Nothing here"
                 detail: (lc.state.results || []).length === 0 ? "Choose which entries to check, then press Check." : ""
             }
         }
 
+        PushButton {
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            visible: !lc.state.running && lc.shown.length > 0
+            destructive: true
+            text: "Move " + lc.shown.length + (lc.shown.length === 1 ? " Entry" : " Entries") + " to Recycle Bin…"
+            tip: "Moves every entry listed above to the Recycle Bin (you can restore them). Careful with \"No login form\": that includes sites you're simply signed in to already."
+            onClicked: lc.moveShownToBin()
+        }
+        PushButton {
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            visible: !lc.state.running && lc.shown.length === 0 && lc.lastMoved.length > 0
+            text: "Undo Move (" + lc.lastMoved.length + ")"
+            tip: "Put the entries you just moved back where they were."
+            onClicked: lc.win.api("restore_entries", { uuids: lc.lastMoved }, () => { lc.lastMoved = [] },
+                                  err => lc.win.toast.show("Couldn't restore them: " + err, [], true))
+        }
         Row {
             id: footer
             anchors.bottom: parent.bottom

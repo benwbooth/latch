@@ -15,7 +15,22 @@ Popup {
     property string resultFilter: "problems"
     property real startedAt: 0
     property var sensitive: ({})
-    property var lastMoved: []     // the last bulk move, for Undo here (the toast is behind this sheet)   // uuid -> true: banking, finance, government
+    property var lastMoved: []
+    // Results unticked for the bulk move (uuid -> true); a new filter starts all ticked.
+    property var excluded: ({})
+    onResultFilterChanged: excluded = ({})
+    readonly property var picked: shown.filter(r => !excluded[r.uuid])
+    function toggle(uuid) {
+        const m = Object.assign({}, excluded)
+        if (m[uuid]) delete m[uuid]
+        else m[uuid] = true
+        excluded = m
+    }
+    function setAll(on) {
+        const m = {}
+        if (!on) for (const r of shown) m[r.uuid] = true
+        excluded = m
+    }     // the last bulk move, for Undo here (the toast is behind this sheet)   // uuid -> true: banking, finance, government
 
     readonly property var labels: ({
         "ok": "Signed in",
@@ -68,7 +83,7 @@ Popup {
         return out
     }
     function moveShownToBin() {
-        const list = shown.slice()
+        const list = picked.slice()
         if (!list.length) return
         const names = list.slice(0, 5).map(r => r.title || r.url).join(", ")
         const more = list.length > 5 ? " and " + (list.length - 5) + " more" : ""
@@ -194,6 +209,26 @@ Popup {
                     currentIndex: Math.max(0, lc.filterOptions.findIndex(o => o.key === lc.resultFilter))
                     onActivated: i => lc.resultFilter = lc.filterOptions[i].key
                 }
+                GLabel {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: lc.shown.length > 0
+                    color: Theme.fgSecondary
+                    text: lc.picked.length + " of " + lc.shown.length + " ticked"
+                }
+                GButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: lc.shown.length > 0
+                    text: "Tick All"
+                    tip: "Tick every result listed"
+                    onClicked: lc.setAll(true)
+                }
+                GButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: lc.shown.length > 0
+                    text: "Untick All"
+                    tip: "Untick every result, then tick just the ones to remove"
+                    onClicked: lc.setAll(false)
+                }
             }
         }
 
@@ -214,18 +249,40 @@ Popup {
                 height: Math.round(46 * Theme.pt)
                 radius: Theme.radius
                 color: rma.containsMouse ? Theme.hover : index % 2 ? Theme.rowAlt : "transparent"
+                GCheck {
+                    id: tick
+                    x: 6; anchors.verticalCenter: parent.verticalCenter
+                    z: 2
+                    checked: !lc.excluded[rowItem.modelData.uuid]
+                    onToggled: lc.toggle(rowItem.modelData.uuid)
+                }
                 Rectangle {
                     id: dot
-                    x: 10; anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: tick.right; anchors.leftMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
                     width: 9; height: 9; radius: 4.5
                     color: lc.color(rowItem.modelData.status)
                 }
                 Column {
                     anchors.left: dot.right; anchors.leftMargin: 10
-                    anchors.right: statusLabel.left; anchors.rightMargin: 10
+                    anchors.right: showBtn.left; anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     GLabel { width: parent.width; text: rowItem.modelData.title || rowItem.modelData.url; font.weight: Font.DemiBold }
                     GLabel { width: parent.width; text: rowItem.modelData.detail || rowItem.modelData.url; color: Theme.fgSecondary; font.pixelSize: Theme.small }
+                }
+                GButton {
+                    id: showBtn
+                    z: 2
+                    anchors.right: statusLabel.left; anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: rma.containsMouse || hovered
+                    text: "Show"
+                    tip: "Show this entry in the main list"
+                    onClicked: {
+                        lc.win.filterKind = "all"; lc.win.filterGroupUuid = ""; lc.win.searchQuery = ""
+                        lc.win.selectedUuid = rowItem.modelData.uuid
+                        lc.close()
+                    }
                 }
                 GLabel {
                     id: statusLabel
@@ -239,13 +296,9 @@ Popup {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        lc.win.filterKind = "all"; lc.win.filterGroupUuid = ""; lc.win.searchQuery = ""
-                        lc.win.selectedUuid = rowItem.modelData.uuid
-                        lc.close()
-                    }
+                    onClicked: lc.toggle(rowItem.modelData.uuid)
                 }
-                GTip { visible: rma.containsMouse; text: (lc.tips[rowItem.modelData.status] || "") + "  Click to show this entry." }
+                GTip { visible: rma.containsMouse && !showBtn.hovered; text: (lc.tips[rowItem.modelData.status] || "") + "  Click to tick or untick." }
             }
             EmptyState {
                 anchors.centerIn: parent
@@ -258,18 +311,21 @@ Popup {
         }
 
         PushButton {
+            id: bulkBtn
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             visible: !lc.state.running && lc.shown.length > 0
+            enabled: lc.picked.length > 0
             destructive: true
-            text: "Move " + lc.shown.length + (lc.shown.length === 1 ? " Entry" : " Entries") + " to Recycle Bin…"
-            tip: "Moves every entry listed above to the Recycle Bin (you can restore them). Careful with \"No login form\": that includes sites you're simply signed in to already."
+            text: "Move " + lc.picked.length + " Ticked " + (lc.picked.length === 1 ? "Entry" : "Entries") + " to Recycle Bin…"
+            tip: "Moves the ticked entries to the Recycle Bin (you can restore them). Careful with \"No login form\": that includes sites you're simply signed in to already."
             onClicked: lc.moveShownToBin()
         }
         PushButton {
             anchors.bottom: parent.bottom
             anchors.left: parent.left
-            visible: !lc.state.running && lc.shown.length === 0 && lc.lastMoved.length > 0
+            anchors.leftMargin: bulkBtn.visible ? bulkBtn.width + 10 : 0
+            visible: !lc.state.running && lc.lastMoved.length > 0
             text: "Undo Move (" + lc.lastMoved.length + ")"
             tip: "Put the entries you just moved back where they were."
             onClicked: lc.win.api("restore_entries", { uuids: lc.lastMoved }, () => { lc.lastMoved = [] },

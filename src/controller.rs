@@ -183,6 +183,8 @@ impl SharedCore {
             "total": run.total,
             "done": run.done,
             "current": run.current.as_ref().map(|(_, _, t)| t.clone()),
+            "error": run.error.clone(),
+            "waitingSecs": run.started.map(|t| t.elapsed().as_secs()).unwrap_or(0),
             "results": list,
         })
     }
@@ -672,6 +674,11 @@ impl BrowserHost for AppBrowserHost {
                 "password": e.password,
             }));
         }
+    }
+
+    fn login_check_error(&self, detail: &str) {
+        self.core.login_check.lock().error = Some(detail.chars().take(300).collect());
+        self.core.push_login_check();
     }
 
     fn login_check_report(&self, result: &Value) {
@@ -1300,6 +1307,15 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
         }
 
         "login_check_state" => Ok(core.login_check_state()),
+
+        // The extension didn't pick the run up (not reloaded, browser closed):
+        // open the start address again.
+        "login_check_retrigger" => {
+            core.login_check.lock().error = None;
+            core.push_login_check();
+            desktop::open_url(login_check::TRIGGER_URL);
+            Ok(json!({ "ok": true }))
+        }
 
         "login_check_sensitive" => {
             let uuids: Vec<String> = {

@@ -1230,7 +1230,11 @@ async function startLoginCheck(triggerTabId) {
       await sleep(1500);
     }
   } catch (e) {
-    console.warn('Latch: Check Logins stopped:', e);
+    console.error('Latch: Check Logins stopped:', e);
+    // Tell Latch why, so its Check Logins sheet can say so.
+    try {
+      await sendEncrypted('latch-login-check-error', { keys: await checkKeys(), detail: String(e?.message || e) });
+    } catch {}
   } finally {
     const windowId = checkRun?.windowId;
     checkRun = null;

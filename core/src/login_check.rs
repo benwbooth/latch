@@ -39,6 +39,10 @@ pub struct LoginCheckRun {
     pub current: Option<(u64, String, String)>,
     next_id: u64,
     pub running: bool,
+    /// Why the extension couldn't run it, when it said so.
+    pub error: Option<String>,
+    /// When the run started, to tell a run nobody picked up.
+    pub started: Option<std::time::Instant>,
 }
 
 impl LoginCheckRun {
@@ -48,6 +52,8 @@ impl LoginCheckRun {
         self.done = 0;
         self.current = None;
         self.running = self.total > 0;
+        self.error = None;
+        self.started = Some(std::time::Instant::now());
     }
 
     pub fn stop(&mut self) {
@@ -61,6 +67,7 @@ impl LoginCheckRun {
         if !self.running {
             return None;
         }
+        self.error = None;
         // A job handed out but never answered (the tab crashed, the browser
         // restarted) counts as done; the run moves on.
         if self.current.take().is_some() {

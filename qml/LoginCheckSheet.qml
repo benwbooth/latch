@@ -15,6 +15,15 @@ Popup {
     property string resultFilter: "problems"
     property real startedAt: 0
     property var sensitive: ({})
+    // Seconds a started run has waited for the extension (ticks while open).
+    property real waitStart: 0
+    property int waited: 0
+    onStateChanged: if (state.running && state.done === 0 && waitStart === 0) waitStart = Date.now() - (state.waitingSecs || 0) * 1000
+    Timer {
+        interval: 1000; repeat: true
+        running: lc.visible && lc.state.running && lc.state.done === 0
+        onTriggered: lc.waited = Math.floor((Date.now() - lc.waitStart) / 1000)
+    }
     property var lastMoved: []
     // Results unticked for the bulk move (uuid -> true); a new filter starts all ticked.
     property var excluded: ({})
@@ -141,6 +150,7 @@ Popup {
     }
     function start() {
         const uuids = willCheck.map(e => e.uuid)
+        waitStart = Date.now(); waited = 0
         win.api("login_check_start", { uuids: uuids, include_sensitive: includeSensitive }, r => {
             startedAt = Date.now()
             win.toast.show("Checking " + r.count + (r.count === 1 ? " login" : " logins") + " in your browser.")
@@ -182,6 +192,32 @@ Popup {
                     text: "Only entries not checked before"
                     checked: lc.onlyUnchecked
                     onToggled: lc.onlyUnchecked = checked
+                }
+            }
+
+            // A run the extension didn't pick up, or couldn't run.
+            Rectangle {
+                width: parent.width
+                visible: lc.state.running && lc.state.done === 0 && !lc.state.current && (!!lc.state.error || lc.waited >= 20)
+                height: visible ? stuck.implicitHeight + 20 : 0
+                radius: Theme.radius
+                color: Qt.rgba(1, 0.62, 0.04, 0.14)
+                Column {
+                    id: stuck
+                    x: 12; y: 10
+                    width: parent.width - 24
+                    spacing: 8
+                    GLabel {
+                        width: parent.width; wrapMode: Text.WordWrap; elide: Text.ElideNone
+                        text: lc.state.error
+                            ? "The browser extension couldn't start: " + lc.state.error
+                            : "The browser extension hasn't started yet. In Brave, open brave://extensions and press the reload arrow on Latch Browser, then press Open Again."
+                    }
+                    PushButton {
+                        text: "Open Again"
+                        tip: "Sends the start signal to your browser again"
+                        onClicked: lc.win.api("login_check_retrigger", {}, () => { lc.waited = 0; lc.waitStart = Date.now() })
+                    }
                 }
             }
 

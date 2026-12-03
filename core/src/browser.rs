@@ -154,6 +154,8 @@ pub trait BrowserHost: Send + Sync + 'static {
     }
     /// Check Logins: what happened with a job from `login_check_next`.
     fn login_check_report(&self, _result: &Value) {}
+    /// Check Logins: the extension couldn't run the run (shown in Latch).
+    fn login_check_error(&self, _detail: &str) {}
 }
 
 /// Protocol state machine shared across all connected browser proxies.
@@ -466,7 +468,7 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                 self.encrypt_reply(action, &client_id, &nonce_out, &inner, request_id)
             }
 
-            "latch-login-check-next" | "latch-login-check-result" => {
+            "latch-login-check-next" | "latch-login-check-result" | "latch-login-check-error" => {
                 let keys = payload["keys"].as_array().cloned().unwrap_or_default();
                 let authorized = self.host.with_vault(|v| {
                     keys.iter().any(|k| {
@@ -488,6 +490,8 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                 });
                 if action == "latch-login-check-next" {
                     inner["job"] = self.host.login_check_next().unwrap_or(Value::Null);
+                } else if action == "latch-login-check-error" {
+                    self.host.login_check_error(payload["detail"].as_str().unwrap_or("unknown error"));
                 } else {
                     self.host.login_check_report(&payload);
                 }

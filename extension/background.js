@@ -255,7 +255,22 @@ async function ensureSession() {
   return sessionPromise;
 }
 
+// Errors that mean the connection or session is stale (Latch restarted, its
+// helper exited, the session keys are gone), not an answer from the vault.
+const STALE_SESSION_CODES = new Set([3, 4, 5, 10]);
+
 async function sendEncrypted(action, payloadObj) {
+  try {
+    return await sendEncryptedOnce(action, payloadObj);
+  } catch (e) {
+    // Never retry associate: it waits on the user and a retry would ask twice.
+    if (action === 'associate' || (e.errorCode && !STALE_SESSION_CODES.has(e.errorCode))) throw e;
+    resetConnection();
+    return await sendEncryptedOnce(action, payloadObj);
+  }
+}
+
+async function sendEncryptedOnce(action, payloadObj) {
   await ensureSession();
   const nonce = nacl.randomBytes(24);
   const msgBytes = new TextEncoder().encode(JSON.stringify({ action, ...payloadObj }));

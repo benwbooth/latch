@@ -1096,13 +1096,17 @@
   let scanTimer = null;
   let passiveUnlockTimer = null;
 
+  // Keep asking while Latch is locked or unreachable, so the page notices
+  // when it unlocks or comes back (a restarted Latch) without a reload.
+  const needsRecheck = () => pageCtx.locked || (!pageCtx.connected && !pageCtx.ignored);
+
   function schedulePassiveUnlockPoll() {
     clearTimeout(passiveUnlockTimer);
-    if (!pageCtx.locked || document.hidden || unlockInFlight) return;
+    if (!needsRecheck() || document.hidden || unlockInFlight) return;
     passiveUnlockTimer = setTimeout(async () => {
-      if (!pageCtx.locked || document.hidden || unlockInFlight) return;
+      if (!needsRecheck() || document.hidden || unlockInFlight) return;
       await scanPage(true);
-    }, 1500);
+    }, pageCtx.locked ? 1500 : 5000);
   }
 
   async function scanPage(refreshCtx = false) {
@@ -1131,10 +1135,10 @@
   }
 
   window.addEventListener('focus', () => {
-    if (pageCtx.locked && !unlockInFlight) scanPage(true);
+    if (needsRecheck() && !unlockInFlight) scanPage(true);
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && pageCtx.locked && !unlockInFlight) scanPage(true);
+    if (!document.hidden && needsRecheck() && !unlockInFlight) scanPage(true);
     else if (document.hidden) clearTimeout(passiveUnlockTimer);
   });
 

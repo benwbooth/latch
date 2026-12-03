@@ -225,7 +225,9 @@ ApplicationWindow {
                 { id: "cloud", text: "Cloud Sync Settings…", icon: "folder-cloud", enabled: win.unlocked },
                 { id: "sync_now", text: "Sync Cloud Now", shortcut: "Ctrl+S", icon: "view-refresh", enabled: win.unlocked && !!win.cloudLink },
                 { separator: true },
-                { id: "new_group", text: "New Group…", icon: "folder-new", enabled: win.unlocked }
+                { id: "new_group", text: "New Group…", icon: "folder-new", enabled: win.unlocked },
+                { separator: true },
+                { id: "autotype_all", text: "Turn On Auto-Type for All Entries…", icon: "input-keyboard", enabled: win.unlocked }
             ]
         },
         {
@@ -317,6 +319,11 @@ ApplicationWindow {
             case "new_vault": createVaultSheet.openFresh(); break
             case "sync_now": syncNow(); break
             case "new_group": newGroupSheet.openFresh(); break
+            case "autotype_all":
+                confirmSheet("Turn On Auto-Type for All Entries?",
+                    "Entries and groups with Auto-Type off get it turned on. KeePassium's iPhone AutoFill hides entries with Auto-Type off, and logins saved from the browser used to get it off.",
+                    "Turn On", () => api("enable_autotype_all", {}, r => toast.show(r.changed > 0 ? "Turned Auto-Type on for " + r.changed + (r.changed === 1 ? " entry or group." : " entries and groups.") : "Every entry already has Auto-Type on."), e => toast.show("Couldn't change Auto-Type: " + e, [], true)))
+                break
             case "new_entry": startNewEntry(); break
             case "edit_entry": if (selectedEntry) entryDetail.beginEdit(selectedEntry); break
             case "copy_user": copyField("username"); break

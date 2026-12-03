@@ -501,6 +501,40 @@ impl Vault {
         out
     }
 
+    /// Turns Auto-Type on for every entry and group that has it off (not in
+    /// the Recycle Bin). KeePassium's iOS AutoFill hides entries with it off,
+    /// and browser-saved logins used to get it off. Returns how many changed.
+    pub fn enable_autotype_everywhere(&mut self) -> usize {
+        fn walk(g: &mut Group, rb: Option<Uuid>) -> usize {
+            if Some(g.uuid) == rb {
+                return 0;
+            }
+            let mut n = 0;
+            if g.enable_autotype.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("false")) {
+                g.enable_autotype = None;
+                n += 1;
+            }
+            for e in &mut g.entries {
+                if let Some(a) = e.autotype.as_mut() {
+                    if !a.enabled {
+                        a.enabled = true;
+                        n += 1;
+                    }
+                }
+            }
+            for sub in &mut g.groups {
+                n += walk(sub, rb);
+            }
+            n
+        }
+        let rb = self.recycle_bin_uuid();
+        let n = walk(&mut self.db.root, rb);
+        if n > 0 {
+            self.dirty = true;
+        }
+        n
+    }
+
     pub fn get_entry(&self, uuid_str: &str) -> Option<EntryDto> {
         let target = Uuid::parse_str(uuid_str).ok()?;
         let rb = self.recycle_bin_uuid();
@@ -1828,6 +1862,18 @@ mod tests {
         assert_eq!(strip_app_suffix("Brave Sync — Brave", "brave-browser"), "Brave Sync");
         assert_eq!(strip_app_suffix("Mail - Outlook - Brave", "com.brave.Browser"), "Mail - Outlook");
         assert_eq!(strip_app_suffix("Mail - Outlook", "brave-browser"), "Mail - Outlook");
+    }
+
+    #[test]
+    fn auto_type_turned_on_everywhere() {
+        let mut vault = Vault::sample();
+        let off = vault
+            .create_entry(EntryInput { title: "Saved from the browser".into(), autotype_enabled: false, ..EntryInput::default() })
+            .unwrap();
+        assert!(!vault.get_entry(&off.uuid).unwrap().autotype_enabled);
+        assert!(vault.enable_autotype_everywhere() >= 1);
+        assert!(vault.get_entry(&off.uuid).unwrap().autotype_enabled);
+        assert_eq!(vault.enable_autotype_everywhere(), 0);
     }
 
     #[test]

@@ -1053,6 +1053,25 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
             Ok(serde_json::to_value(dto)?)
         }
 
+        "enable_autotype_all" => {
+            let (n, should_sync) = {
+                let mut vg = core.vault.lock();
+                let v = vg.as_mut().ok_or_else(|| anyhow!("Vault is locked."))?;
+                let n = v.enable_autotype_everywhere();
+                if n > 0 {
+                    v.save()?;
+                }
+                let p = v.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+                let sync = n > 0 && core.settings.lock().cloud_links.get(&p).is_some_and(|l| l.sync_on_save);
+                (n, sync)
+            };
+            core.push_state();
+            if should_sync {
+                core.trigger_cloud_sync_bg();
+            }
+            Ok(json!({ "changed": n }))
+        }
+
         "update_entry" => {
             let input: EntryInput = serde_json::from_value(args.clone())?;
             let (dto, should_sync) = {

@@ -245,6 +245,10 @@ const STANDARD_FIELDS: &[&str] = &[
 ];
 
 const BROWSER_ASSOC_DATA_KEY: &str = "Latch-Browser-Associations";
+/// Entry custom data: the group an entry was in before it went to the Recycle
+/// Bin, so restoring puts it back there (the keepass crate drops KDBX 4.1's
+/// PreviousParentGroup).
+const PREVIOUS_PARENT_DATA_KEY: &str = "Latch-Previous-Parent-Group";
 const KEEPASSXC_SETTINGS_GROUP: &str = "KeePassXC-Browser Settings";
 
 impl Vault {
@@ -599,6 +603,7 @@ impl Vault {
             .and_then(|r| find_group(&self.db.root, r))
             .is_some_and(|g| find_entry(g, target).is_some());
 
+        let parent = find_entry_parent(&self.db.root, target);
         let Some(mut removed) = remove_entry_recursive(&mut self.db.root, target) else {
             bail!("Entry not found.");
         };
@@ -608,6 +613,15 @@ impl Vault {
         } else {
             let rb_uuid = self.ensure_recycle_bin();
             removed.times.set_location_changed(now_naive());
+            if let Some(parent) = parent {
+                removed.custom_data.items.insert(
+                    PREVIOUS_PARENT_DATA_KEY.into(),
+                    CustomDataItem {
+                        value: Some(Value::Unprotected(parent.to_string())),
+                        last_modification_time: Some(now_naive()),
+                    },
+                );
+            }
             if let Some(rb_group) = find_group_mut(&mut self.db.root, rb_uuid) {
                 rb_group.entries.push(removed);
             }
@@ -622,7 +636,21 @@ impl Vault {
             bail!("Entry not found.");
         };
         removed.times.set_location_changed(now_naive());
-        self.db.root.entries.push(removed);
+        // Back to the group it came from, if that group still exists outside
+        // the Recycle Bin; otherwise the top level.
+        let rb = self.recycle_bin_uuid();
+        let previous = removed
+            .custom_data
+            .items
+            .remove(PREVIOUS_PARENT_DATA_KEY)
+            .and_then(|item| item.value)
+            .and_then(|v| Uuid::parse_str(&value_to_string(&v)).ok())
+            .filter(|g| Some(*g) != rb)
+            .filter(|g| !rb.and_then(|r| find_group(&self.db.root, r)).is_some_and(|bin| find_group(bin, *g).is_some()));
+        match previous.and_then(|g| find_group_mut(&mut self.db.root, g)) {
+            Some(group) => group.entries.push(removed),
+            None => self.db.root.entries.push(removed),
+        }
         self.dirty = true;
         Ok(())
     }
@@ -1570,6 +1598,13 @@ fn find_entry_parent_uuid(g: &Group, uuid: Uuid) -> Option<Uuid> {
     None
 }
 
+fn find_entry_parent(g: &Group, uuid: Uuid) -> Option<Uuid> {
+    if g.entries.iter().any(|e| e.uuid == uuid) {
+        return Some(g.uuid);
+    }
+    g.groups.iter().find_map(|sub| find_entry_parent(sub, uuid))
+}
+
 fn remove_entry_recursive(g: &mut Group, uuid: Uuid) -> Option<Entry> {
     if let Some(idx) = g.entries.iter().position(|e| e.uuid == uuid) {
         return Some(g.entries.remove(idx));
@@ -1862,6 +1897,18 @@ mod tests {
         assert_eq!(strip_app_suffix("Brave Sync — Brave", "brave-browser"), "Brave Sync");
         assert_eq!(strip_app_suffix("Mail - Outlook - Brave", "com.brave.Browser"), "Mail - Outlook");
         assert_eq!(strip_app_suffix("Mail - Outlook", "brave-browser"), "Mail - Outlook");
+    }
+
+    #[test]
+    fn restore_returns_entry_to_its_previous_group() {
+        let mut vault = Vault::sample();
+        let e = vault.list_entries().into_iter().find(|e| !e.group_uuid.is_empty() && e.group_name != vault.name()).unwrap();
+        vault.delete_entry(&e.uuid, false).unwrap();
+        assert!(vault.get_entry(&e.uuid).unwrap().in_recycle_bin);
+        vault.restore_entry(&e.uuid).unwrap();
+        let back = vault.get_entry(&e.uuid).unwrap();
+        assert!(!back.in_recycle_bin);
+        assert_eq!(back.group_uuid, e.group_uuid);
     }
 
     #[test]

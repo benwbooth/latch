@@ -261,20 +261,8 @@ Rectangle {
                             flat: false
                             iconName: "edit-delete"
                             tint: Theme.danger
-                            tip: ed.entry && ed.entry.in_recycle_bin ? "Delete permanently" : "Move to Recycle Bin"
-                            onClicked: {
-                                if (!ed.entry) return
-                                const perm = ed.entry.in_recycle_bin === true
-                                win.confirmSheet(
-                                    perm ? "Delete permanently?" : "Move to Recycle Bin?",
-                                    perm ? "This entry will be permanently erased from the vault." : "You can restore it from the Recycle Bin later.",
-                                    perm ? "Delete Forever" : "Move to Trash",
-                                    () => win.api("delete_entry", { uuid: ed.entry.uuid, permanent: perm }, () => {
-                                        win.selectedUuid = ""
-                                        win.toast.show(perm ? "Deleted permanently." : "Moved to Recycle Bin.")
-                                    })
-                                )
-                            }
+                            tip: ed.entry && ed.entry.in_recycle_bin ? "Delete permanently (Del)" : "Move to Recycle Bin (Del)"
+                            onClicked: win.deleteEntry(ed.entry, false)
                         }
                     }
                 }

@@ -200,6 +200,32 @@ ApplicationWindow {
         })
     }
 
+    // Delete key, the entry menu and the detail pane's trash button all land
+    // here. Outside the Recycle Bin it moves the entry there at once (Undo in
+    // the toast); in the Recycle Bin, or with `permanent`, it asks first.
+    function deleteEntry(e, permanent) {
+        if (!e) return
+        const perm = permanent === true || e.in_recycle_bin === true
+        const list = filteredEntries || []
+        const i = list.findIndex(x => x.uuid === e.uuid)
+        const next = i < 0 ? null : (list[i + 1] || list[i - 1] || null)
+        const done = () => {
+            selectedUuid = next ? next.uuid : ""
+            if (perm) toast.show("Deleted \"" + e.title + "\" permanently.")
+            else toast.show("Moved \"" + e.title + "\" to the Recycle Bin.",
+                [{ text: "Undo", tip: "Put it back where it was",
+                   run: () => api("restore_entry", { uuid: e.uuid }, () => { selectedUuid = e.uuid }) }])
+        }
+        const go = () => api("delete_entry", { uuid: e.uuid, permanent: perm }, done,
+                             err => toast.show("Couldn't delete: " + err, [], true))
+        if (perm)
+            confirmSheet("Delete \"" + e.title + "\" permanently?",
+                "It will be erased from the vault and can't be restored.",
+                "Delete Forever", go)
+        else
+            go()
+    }
+
     function confirmSheet(title, message, okLabel, onOk) {
         confirmDlg.ask(title, message, okLabel, onOk)
     }
@@ -235,6 +261,7 @@ ApplicationWindow {
             items: [
                 { id: "new_entry", text: "New Entry", shortcut: "Ctrl+N", icon: "list-add", enabled: win.unlocked },
                 { id: "edit_entry", text: "Edit Entry", shortcut: "Ctrl+E", icon: "document-edit", enabled: win.unlocked && !!win.selectedEntry },
+                { id: "delete_entry", text: win.selectedEntry && win.selectedEntry.in_recycle_bin ? "Delete Permanently…" : "Move to Recycle Bin", shortcut: "Del", icon: "user-trash", enabled: win.unlocked && !!win.selectedEntry && !win.editingEntry },
                 { separator: true },
                 { id: "copy_user", text: "Copy Username", shortcut: "Ctrl+B", icon: "edit-copy", enabled: win.unlocked && !!win.selectedEntry },
                 { id: "copy_pass", text: "Copy Password", shortcut: "Ctrl+C", icon: "edit-copy", enabled: win.unlocked && !!win.selectedEntry },
@@ -326,6 +353,7 @@ ApplicationWindow {
                 break
             case "new_entry": startNewEntry(); break
             case "edit_entry": if (selectedEntry) entryDetail.beginEdit(selectedEntry); break
+            case "delete_entry": deleteEntry(selectedEntry, false); break
             case "copy_user": copyField("username"); break
             case "copy_pass": copyField("password"); break
             case "copy_url": copyField("url"); break
@@ -356,6 +384,9 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+F"; onActivated: if (win.unlocked) entryList.focusSearch() }
     Shortcut { sequence: "Ctrl+L"; onActivated: if (win.unlocked) win.api("lock_vault", {}, () => {}) }
     Shortcut { sequence: "Ctrl+G"; onActivated: generatorSheet.openStandalone() }
+    // Text fields keep Delete for themselves (they take the shortcut override).
+    Shortcut { sequence: "Delete"; onActivated: if (win.unlocked && win.selectedEntry && !win.editingEntry) win.deleteEntry(win.selectedEntry, false) }
+    Shortcut { sequence: "Shift+Delete"; onActivated: if (win.unlocked && win.selectedEntry && !win.editingEntry) win.deleteEntry(win.selectedEntry, true) }
     Shortcut { sequence: "Ctrl+E"; onActivated: if (win.unlocked && win.selectedEntry && !win.editingEntry) entryDetail.beginEdit(win.selectedEntry) }
     Shortcut { sequence: "Ctrl+B"; onActivated: win.copyField("username") }
     Shortcut { sequence: "Ctrl+C"; onActivated: win.copyField("password") }

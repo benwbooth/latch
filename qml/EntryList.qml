@@ -87,6 +87,8 @@ Rectangle {
                         onClicked: {
                             win.editingEntry = false
                             win.selectedUuid = modelData.uuid
+                            // Out of the search box, so Delete and the copy keys act on the entry.
+                            list.forceActiveFocus()
                         }
                     }
 
@@ -293,22 +295,11 @@ Rectangle {
             onTriggered: win.api("restore_entry", { uuid: entryMenu.entry.uuid }, () => win.toast.show("Restored from Recycle Bin."))
         }
         MacMenuItem {
-            text: (entryMenu.entry && entryMenu.entry.in_recycle_bin) ? "Delete Permanently…" : "Move to Recycle Bin…"
+            text: (entryMenu.entry && entryMenu.entry.in_recycle_bin) ? "Delete Permanently…" : "Move to Recycle Bin"
             icon.name: "edit-delete|user-trash"
+            shortcutText: "Del"
             enabled: !!entryMenu.entry
-            onTriggered: {
-                const e = entryMenu.entry
-                const perm = e.in_recycle_bin === true
-                win.confirmSheet(
-                    perm ? "Delete permanently?" : "Move to Recycle Bin?",
-                    perm ? "This entry will be permanently erased from the vault." : "You can restore it from the Recycle Bin later.",
-                    perm ? "Delete Forever" : "Move to Trash",
-                    () => win.api("delete_entry", { uuid: e.uuid, permanent: perm }, () => {
-                        win.selectedUuid = ""
-                        win.toast.show(perm ? "Deleted permanently." : "Moved to Recycle Bin.")
-                    })
-                )
-            }
+            onTriggered: win.deleteEntry(entryMenu.entry, false)
         }
     }
 

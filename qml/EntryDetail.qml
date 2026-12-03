@@ -26,6 +26,7 @@ Rectangle {
     property string draftTagsText: ""
     property string draftAutoTypeSeq: ""
     property bool draftAutoTypeEnabled: true
+    property bool draftAutoSubmit: false
     property bool draftFavorite: false
     property var draftCustomFields: []
 
@@ -49,6 +50,7 @@ Rectangle {
             draftTagsText = (e.tags || []).filter(t => t.toLowerCase() !== "favorite").join(", ")
             draftAutoTypeSeq = e.autotype_sequence || ""
             draftAutoTypeEnabled = e.autotype_enabled !== false
+            draftAutoSubmit = e.auto_submit === true
             draftFavorite = e.favorite === true
             draftCustomFields = (e.custom_fields || []).map(cf => ({ key: cf.key, value: cf.value, protected: !!cf.protected }))
         } else {
@@ -63,6 +65,7 @@ Rectangle {
             draftTagsText = ""
             draftAutoTypeSeq = ""
             draftAutoTypeEnabled = true
+            draftAutoSubmit = false
             draftFavorite = false
             draftCustomFields = []
         }
@@ -88,6 +91,7 @@ Rectangle {
             favorite: draftFavorite,
             autotype_enabled: draftAutoTypeEnabled,
             autotype_sequence: draftAutoTypeSeq.trim(),
+            auto_submit: draftAutoSubmit,
             custom_fields: draftCustomFields
         }
         const cmd = draftUuid ? "update_entry" : "create_entry"
@@ -896,6 +900,20 @@ Rectangle {
                         spacing: 8
                         GSwitch { checked: ed.draftAutoTypeEnabled; onToggled: ed.draftAutoTypeEnabled = checked }
                         GLabel { text: "Enable Auto-Type"; anchors.verticalCenter: parent.verticalCenter }
+                    }
+                }
+
+                Column {
+                    width: parent.width; spacing: 2
+                    Row {
+                        spacing: 8
+                        GSwitch { checked: ed.draftAutoSubmit; onToggled: ed.draftAutoSubmit = checked }
+                        GLabel { text: "Sign in automatically in the browser"; anchors.verticalCenter: parent.verticalCenter }
+                    }
+                    GLabel {
+                        width: parent.width; wrapMode: Text.WordWrap
+                        font.pixelSize: Theme.small; color: Theme.fgSecondary
+                        text: "When this site's login page opens, the Latch browser extension fills this login and presses Sign In for you."
                     }
                 }
 

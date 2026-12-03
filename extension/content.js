@@ -31,6 +31,7 @@
 
   let detected = { user: null, password: null, confirmPassword: null, totp: null, otpGroup: [] };
   let autoFilledOnce = false;
+  let autoFilledStage = '';
   let lastTypedUsername = '';
 
   // Remember username across multi-step logins (e.g. Google/Microsoft/Okta step 1 -> step 2).
@@ -580,7 +581,7 @@
         showToast('No 2FA code for this entry.');
       }
     } else {
-      fillCredentials(entry.login, entry.password, 'both', pageCtx.settings.autoSubmit);
+      fillCredentials(entry.login, entry.password, 'both', wantsSubmit(entry));
       showToast(`Filled ${entry.name || entry.login || 'login'}.`);
     }
   }
@@ -661,7 +662,7 @@
           if (code) fillTotp(code, anchorEl);
           else showToast('No 2FA code for this entry.');
         } else {
-          fillCredentials(entry.login, entry.password, 'both', pageCtx.settings.autoSubmit);
+          fillCredentials(entry.login, entry.password, 'both', wantsSubmit(entry));
         }
       };
 
@@ -1219,14 +1220,153 @@
       }
     }
     if (filled && submit && mode === 'both') {
-      const form = (detected.password || detected.user)?.closest('form');
-      if (form) {
-        const submitBtn = form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
-        if (submitBtn) submitBtn.click();
-        else form.requestSubmit?.();
-      }
+      submitLogin(detected.password || detected.user);
     }
     return filled;
+  }
+
+  // ---- Submitting (auto-login) ----
+
+  const SUBMIT_WORDS = /^\s*(sign\s*in|log\s*in|login|log\s*on|sign\s*on|continue|next|submit|go|enter|anmelden|connexion|iniciar sesi[oó]n|entrar)\s*(→|›|>)?\s*$/i;
+
+  function isVisibleEl(el) {
+    if (!el) return false;
+    const st = getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 4 && r.height > 4;
+  }
+
+  function buttonText(el) {
+    return (el.innerText || el.value || el.getAttribute('aria-label') || el.title || '').trim();
+  }
+
+  // The button that sends the login: the form's submit button, else a nearby
+  // button labelled Sign in / Log in / Next / Continue (sites without forms).
+  function findSubmitButton(anchor) {
+    const form = anchor?.closest('form');
+    if (form) {
+      const typed = [...form.querySelectorAll('button[type="submit"], input[type="submit"]')].filter(isVisibleEl);
+      if (typed.length) return typed[0];
+    }
+    const scope = form || document;
+    const all = [...scope.querySelectorAll('button, input[type="button"], [role="button"], a[href="#"], a:not([href])')]
+      .filter(isVisibleEl)
+      .filter((b) => SUBMIT_WORDS.test(buttonText(b)));
+    if (all.length) {
+      // The first one after the field, else the closest before it.
+      const after = anchor ? all.find((b) => anchor.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) : null;
+      return after || all[all.length - 1];
+    }
+    if (form) {
+      const plain = [...form.querySelectorAll('button:not([type])')].filter(isVisibleEl);
+      if (plain.length) return plain[0];
+    }
+    return null;
+  }
+
+  function submitLogin(anchor) {
+    const btn = findSubmitButton(anchor);
+    if (btn) {
+      btn.click();
+      return true;
+    }
+    const form = anchor?.closest('form');
+    if (form?.requestSubmit) {
+      form.requestSubmit();
+      return true;
+    }
+    if (anchor) {
+      for (const type of ['keydown', 'keypress', 'keyup']) {
+        anchor.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function wantsSubmit(entry) {
+    return Boolean(pageCtx.settings.autoSubmit || entry?.autoSubmit === 'true' || entry?.autoSubmit === true);
+  }
+
+  // Never a sign-in loop: after the password was submitted, this site isn't
+  // submitted again for a minute (a rejected login comes back to the form).
+  // A username-only step may be followed by its password step.
+  const AUTO_SUBMIT_KEY = '__latch_autosubmit';
+  function autoSubmitAllowed(stage) {
+    try {
+      const last = JSON.parse(sessionStorage.getItem(AUTO_SUBMIT_KEY) || 'null');
+      if (last && last.host === HOST_NAME && Date.now() - last.t < 60_000) {
+        if (last.stage === 'pass') return false;
+        if (stage === 'user') return false;
+      }
+    } catch {}
+    return true;
+  }
+  function noteAutoSubmit(stage) {
+    try {
+      sessionStorage.setItem(AUTO_SUBMIT_KEY, JSON.stringify({ t: Date.now(), stage, host: HOST_NAME }));
+    } catch {}
+  }
+
+  // The entry to sign in with on page load: the one entry marked auto-submit,
+  // else the only entry when "fill a single match" is on.
+  function autoLoginEntry(wasLocked) {
+    const entries = pageCtx.entries || [];
+    const marked = entries.filter((e) => e.autoSubmit === 'true' || e.autoSubmit === true);
+    if (marked.length === 1) return marked[0];
+    if (entries.length === 1 && (pageCtx.settings.autoFillSingle || (wasLocked && !pageCtx.locked))) return entries[0];
+    return null;
+  }
+
+  // ---- Check Logins (run by the background from Latch) ----
+
+  const ERROR_WORDS = /(incorrect|invalid|wrong|doesn.?t match|did not match|not recognized|couldn.?t find|could not find|no account|isn.?t right|try again|unable to (sign|log)|failed to (sign|log)|locked|too many|suspended|disabled)/i;
+  const OTP_WORDS = /(verification code|two.?factor|2.?step|two.?step|authenticator|security code|one.?time (code|password)|enter the code|we sent (a|you a) code|confirm it.?s you|verify (it.?s|your identity))/i;
+
+  function visibleErrorText() {
+    const nodes = document.querySelectorAll('[role="alert"], [aria-live="assertive"], [aria-live="polite"], [class*="error" i], [class*="alert" i], [class*="invalid" i], [id*="error" i]');
+    for (const n of nodes) {
+      if (!isVisibleEl(n)) continue;
+      const t = (n.innerText || '').trim();
+      if (t && t.length < 400 && ERROR_WORDS.test(t)) return t.replace(/\s+/g, ' ').slice(0, 200);
+    }
+    return '';
+  }
+
+  function checkEvaluate() {
+    detectFields();
+    const body = (document.body?.innerText || '').slice(0, 30000);
+    const captcha = Boolean(
+      document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare.com"], iframe[src*="arkoselabs"], iframe[src*="funcaptcha"], .g-recaptcha, .h-captcha, .cf-turnstile, #px-captcha, [data-sitekey]')
+    ) || /verify (that )?you are (a )?human|i.?m not a robot|security check/i.test(body.slice(0, 3000));
+    const pw = detected.password;
+    return {
+      url: location.href,
+      title: document.title,
+      hasPassword: Boolean(pw && isVisibleEl(pw)),
+      hasUser: Boolean(detected.user && isVisibleEl(detected.user)),
+      otp: Boolean(detected.totp || (detected.otpGroup || []).length) || OTP_WORDS.test(body.slice(0, 5000)),
+      captcha,
+      error: visibleErrorText(),
+    };
+  }
+
+  // One step of a check: fill what the page asks for and submit it.
+  function checkStep(login, password) {
+    detectFields();
+    if (detected.password) {
+      if (detected.user && login && detected.user.value !== login) setNativeValue(detected.user, login);
+      setNativeValue(detected.password, password);
+      submitLogin(detected.password);
+      return { step: 'pass' };
+    }
+    if (detected.user && login) {
+      setNativeValue(detected.user, login);
+      submitLogin(detected.user);
+      return { step: 'user' };
+    }
+    return { step: 'none', evaluation: checkEvaluate() };
   }
 
   function fillTotp(code, preferredEl = null) {
@@ -1324,16 +1464,17 @@
     if (pageCtx.pendingSave && isTopFrame) {
       showSaveBanner(pageCtx.pendingSave);
     }
-    if (
-      !autoFilledOnce &&
-      (pageCtx.settings.autoFillSingle || (wasLocked && !pageCtx.locked)) &&
-      !pageCtx.ignored &&
-      pageCtx.entries.length === 1 &&
-      (detected.password || detected.user)
-    ) {
+    const autoEntry = pageCtx.checkMode || pageCtx.ignored ? null : autoLoginEntry(wasLocked);
+    // A multi-step login on one page: after the username step, its password
+    // field shows up later in the same document.
+    const passwordStepNow = autoFilledStage === 'user' && detected.password && !detected.password.value;
+    if (autoEntry && (detected.password || detected.user) && (!autoFilledOnce || passwordStepNow)) {
       autoFilledOnce = true;
-      const e = pageCtx.entries[0];
-      fillCredentials(e.login, e.password, 'both', pageCtx.settings.autoSubmit);
+      const stage = detected.password ? 'pass' : 'user';
+      autoFilledStage = stage;
+      const submit = wantsSubmit(autoEntry) && autoSubmitAllowed(stage);
+      if (submit) noteAutoSubmit(stage);
+      fillCredentials(autoEntry.login, autoEntry.password, 'both', submit);
     }
     schedulePassiveUnlockPoll();
   }
@@ -1402,6 +1543,14 @@
       case 'toast':
         showToast(msg.message);
         sendResponse({ ok: true });
+        break;
+      case 'latch-check-step':
+        if (!isTopFrame) return false;
+        sendResponse({ ok: true, ...checkStep(msg.login || '', msg.password || '') });
+        break;
+      case 'latch-check-evaluate':
+        if (!isTopFrame) return false;
+        sendResponse({ ok: true, evaluation: checkEvaluate() });
         break;
       default:
         sendResponse({ ok: false });

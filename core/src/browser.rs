@@ -146,6 +146,14 @@ pub trait BrowserHost: Send + Sync + 'static {
     fn request_autotype(&self, search: &str);
     /// Triggered when the extension asks to surface Latch so the user can unlock.
     fn request_unlock(&self) {}
+    /// Check Logins (see `login_check`): the next entry for the extension to
+    /// sign in to, as {id, uuid, title, url, login, password}; None when the
+    /// run is over.
+    fn login_check_next(&self) -> Option<Value> {
+        None
+    }
+    /// Check Logins: what happened with a job from `login_check_next`.
+    fn login_check_report(&self, _result: &Value) {}
 }
 
 /// Protocol state machine shared across all connected browser proxies.
@@ -392,6 +400,9 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                                 "group": e.group_name,
                                 "stringFields": string_fields,
                             });
+                            if e.auto_submit {
+                                obj["autoSubmit"] = json!("true");
+                            }
                             if let Some(totp) = e.totp {
                                 obj["totp"] = json!(totp.code);
                             }
@@ -420,6 +431,36 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                         self.encrypt_reply(action, &client_id, &nonce_out, &inner, request_id)
                     }
                 }
+            }
+
+            // Latch's own actions for Check Logins. Jobs carry passwords, so
+            // only an associated extension gets them, as with get-logins.
+            "latch-login-check-next" | "latch-login-check-result" => {
+                let keys = payload["keys"].as_array().cloned().unwrap_or_default();
+                let authorized = self.host.with_vault(|v| {
+                    keys.iter().any(|k| {
+                        v.verify_browser_association(
+                            k["id"].as_str().unwrap_or(""),
+                            k["key"].as_str().unwrap_or(""),
+                        )
+                    })
+                });
+                match authorized {
+                    None => return error_reply(action, ERR_DATABASE_NOT_OPENED, request_id),
+                    Some(false) => return error_reply(action, ERR_ASSOCIATION_FAILED, request_id),
+                    Some(true) => {}
+                }
+                let mut inner = json!({
+                    "version": PROTOCOL_VERSION,
+                    "success": "true",
+                    "nonce": nonce_out_b64
+                });
+                if action == "latch-login-check-next" {
+                    inner["job"] = self.host.login_check_next().unwrap_or(Value::Null);
+                } else {
+                    self.host.login_check_report(&payload);
+                }
+                self.encrypt_reply(action, &client_id, &nonce_out, &inner, request_id)
             }
 
             "get-totp" => {
@@ -462,6 +503,7 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                     if let Some(u) = existing_uuid {
                         if let Some(old) = v.get_entry(&u) {
                             let input = EntryInput {
+                                auto_submit: None,
                                 uuid: Some(u),
                                 group_uuid: Some(old.group_uuid),
                                 title: given_title.unwrap_or(old.title),
@@ -482,6 +524,7 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                         }
                     }
                     let input = EntryInput {
+                        auto_submit: None,
                         group_uuid,
                         title,
                         username: login,

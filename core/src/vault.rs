@@ -89,6 +89,8 @@ pub struct EntryDto {
     pub totp: Option<TotpCode>,
     pub autotype_enabled: bool,
     pub autotype_sequence: String,
+    /// The browser extension signs in right after filling this login.
+    pub auto_submit: bool,
     pub custom_fields: Vec<CustomFieldDto>,
     pub created: String,
     pub modified: String,
@@ -124,6 +126,9 @@ pub struct EntryInput {
     pub autotype_sequence: String,
     #[serde(default)]
     pub custom_fields: Vec<CustomFieldDto>,
+    /// None leaves the entry's setting as it is (browser saves, sync).
+    #[serde(default)]
+    pub auto_submit: Option<bool>,
 }
 
 /// Auto-Type on by default, as in KeePass: KeePassium's iOS AutoFill hides
@@ -132,6 +137,7 @@ pub struct EntryInput {
 impl Default for EntryInput {
     fn default() -> Self {
         EntryInput {
+            auto_submit: None,
             uuid: None,
             group_uuid: None,
             title: String::new(),
@@ -266,6 +272,9 @@ const BROWSER_ASSOC_DATA_KEY: &str = "Latch-Browser-Associations";
 /// Entry custom data: the group an entry was in before it went to the Recycle
 /// Bin, so restoring puts it back there (the keepass crate drops KDBX 4.1's
 /// PreviousParentGroup).
+/// Entry custom data "true": the browser extension submits the login form
+/// after filling it (auto-login).
+pub const AUTO_SUBMIT_DATA_KEY: &str = "Latch-Auto-Submit";
 const PREVIOUS_PARENT_DATA_KEY: &str = "Latch-Previous-Parent-Group";
 const KEEPASSXC_SETTINGS_GROUP: &str = "KeePassXC-Browser Settings";
 
@@ -1445,6 +1454,12 @@ fn build_entry_dto(e: &Entry, g: &Group, in_rb: bool) -> EntryDto {
         totp,
         autotype_enabled,
         autotype_sequence,
+        auto_submit: e
+            .custom_data
+            .items
+            .get(AUTO_SUBMIT_DATA_KEY)
+            .and_then(|i| i.value.as_ref())
+            .is_some_and(|v| value_to_string(v) == "true"),
         custom_fields,
         created: format_naive(e.times.get_creation()),
         modified: format_naive(e.times.get_last_modification()),
@@ -1536,6 +1551,22 @@ fn apply_entry_input(entry: &mut Entry, input: &EntryInput, record_history: bool
         },
         associations: existing_assocs,
     });
+
+    match input.auto_submit {
+        Some(true) => {
+            entry.custom_data.items.insert(
+                AUTO_SUBMIT_DATA_KEY.into(),
+                CustomDataItem {
+                    value: Some(Value::Unprotected("true".into())),
+                    last_modification_time: Some(now_naive()),
+                },
+            );
+        }
+        Some(false) => {
+            entry.custom_data.items.remove(AUTO_SUBMIT_DATA_KEY);
+        }
+        None => {}
+    }
 
     entry.times.set_last_modification(now_naive());
     entry.times.set_last_access(now_naive());
@@ -2089,6 +2120,7 @@ mod tests {
                 .unwrap();
         let created = v
             .create_entry(EntryInput {
+                auto_submit: None,
                 title: "GitHub".into(),
                 username: "ben".into(),
                 password: "super-secret-password".into(),
@@ -2125,6 +2157,7 @@ mod tests {
         let mut local = Vault::create(path.clone(), "Sync Vault", Some("pw".into()), None).unwrap();
         let e1 = local
             .create_entry(EntryInput {
+                auto_submit: None,
                 title: "Shared".into(),
                 username: "old".into(),
                 password: "p1".into(),
@@ -2138,6 +2171,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(1100));
         remote
             .update_entry(EntryInput {
+                auto_submit: None,
                 uuid: Some(e1.uuid.clone()),
                 title: "Shared".into(),
                 username: "new_from_remote".into(),
@@ -2148,6 +2182,7 @@ mod tests {
             .unwrap();
         let e2 = remote
             .create_entry(EntryInput {
+                auto_submit: None,
                 title: "Only Remote".into(),
                 username: "rem".into(),
                 password: "p3".into(),

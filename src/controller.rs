@@ -15,6 +15,7 @@ use latch_core::cloud_sync;
 use latch_core::config::{AppSettings, CloudSyncLink};
 use latch_core::generator::{PassphraseOptions, PasswordOptions};
 use latch_core::hearth;
+use latch_core::login_check;
 use latch_core::hotkeys::{self, HotkeyAction};
 use latch_core::tray::{self, TrayCallbacks, TrayFavorite, TrayHandle, TrayState};
 use latch_core::vault::{EntryInput, Vault, VaultCredentials};
@@ -64,6 +65,9 @@ pub struct SharedCore {
     saver_running: Mutex<bool>,
     save_requested: AtomicBool,
     saver_idle: Condvar,
+    /// Check Logins: the run in progress and the newest result per entry.
+    login_check: Mutex<login_check::LoginCheckRun>,
+    login_results: Mutex<Option<HashMap<String, login_check::CheckResult>>>,
 }
 
 /// The one core, for flushing unsaved changes when the app exits.
@@ -162,7 +166,37 @@ impl SharedCore {
             saver_running: Mutex::new(false),
             save_requested: AtomicBool::new(false),
             saver_idle: Condvar::new(),
+            login_check: Mutex::new(login_check::LoginCheckRun::default()),
+            login_results: Mutex::new(None),
         })
+    }
+
+    /// Check Logins progress and results, for the UI (no secrets).
+    fn login_check_state(&self) -> Value {
+        let run = self.login_check.lock();
+        let mut results = self.login_results.lock();
+        let results = results.get_or_insert_with(login_check::load_results);
+        let mut list: Vec<&login_check::CheckResult> = results.values().collect();
+        list.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+        json!({
+            "running": run.running,
+            "total": run.total,
+            "done": run.done,
+            "current": run.current.as_ref().map(|(_, _, t)| t.clone()),
+            "results": list,
+        })
+    }
+
+    fn push_login_check(self: &Arc<Self>) {
+        let state = self.login_check_state();
+        self.emit_event(json!({ "type": "login_check", "state": state }));
+    }
+
+    fn record_login_result(&self, result: login_check::CheckResult) {
+        let mut results = self.login_results.lock();
+        let results = results.get_or_insert_with(login_check::load_results);
+        results.insert(result.uuid.clone(), result);
+        login_check::save_results(results);
     }
 
     /// Saves the vault on a background thread: the change is already in
@@ -583,10 +617,86 @@ struct AppBrowserHost {
     core: Arc<SharedCore>,
 }
 
+fn now_rfc3339() -> String {
+    chrono::Utc::now().to_rfc3339()
+}
+
 impl BrowserHost for AppBrowserHost {
     fn with_vault<R>(&self, f: impl FnOnce(&mut Vault) -> R) -> Option<R> {
         let mut guard = self.core.vault.lock();
         guard.as_mut().map(f)
+    }
+
+    fn login_check_next(&self) -> Option<Value> {
+        loop {
+            let next = self.core.login_check.lock().next();
+            let Some((id, uuid)) = next else {
+                self.core.push_login_check();
+                return None;
+            };
+            let entry = self.core.vault.lock().as_ref().and_then(|v| v.get_entry(&uuid));
+            let Some(e) = entry else {
+                self.core.login_check.lock().set_current(id, uuid, String::new());
+                self.core.login_check.lock().finish(id);
+                continue;
+            };
+            let url = login_check::openable_url(&e.url);
+            let skip = match &url {
+                None => Some("No website address to sign in at"),
+                Some(_) if e.password.is_empty() => Some("No password saved"),
+                Some(_) => None,
+            };
+            self.core.login_check.lock().set_current(id, uuid.clone(), e.title.clone());
+            if let Some(why) = skip {
+                self.core.login_check.lock().finish(id);
+                self.core.record_login_result(login_check::CheckResult {
+                    uuid,
+                    title: e.title,
+                    url: e.url,
+                    status: "skipped".into(),
+                    detail: why.into(),
+                    final_url: String::new(),
+                    checked_at: now_rfc3339(),
+                });
+                continue;
+            }
+            self.core.push_login_check();
+            return Some(json!({
+                "id": id,
+                "uuid": uuid,
+                "title": e.title,
+                "url": url,
+                "login": e.username,
+                "password": e.password,
+            }));
+        }
+    }
+
+    fn login_check_report(&self, result: &Value) {
+        let id = result["id"].as_u64().unwrap_or(0);
+        let uuid = result["uuid"].as_str().unwrap_or("").to_string();
+        if !self.core.login_check.lock().finish(id) {
+            return;
+        }
+        let (title, url) = self
+            .core
+            .vault
+            .lock()
+            .as_ref()
+            .and_then(|v| v.get_entry(&uuid))
+            .map(|e| (e.title, e.url))
+            .unwrap_or_default();
+        let s = |k: &str, max: usize| result[k].as_str().unwrap_or("").chars().take(max).collect::<String>();
+        self.core.record_login_result(login_check::CheckResult {
+            uuid,
+            title,
+            url,
+            status: s("status", 32),
+            detail: s("detail", 300),
+            final_url: s("finalUrl", 500),
+            checked_at: now_rfc3339(),
+        });
+        self.core.push_login_check();
     }
 
     fn save_vault(&self) -> Result<()> {
@@ -1144,6 +1254,62 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 core.trigger_cloud_sync_bg();
             }
             Ok(json!({ "name": vname }))
+        }
+
+        // Check Logins: start a run over the given entries (banking and
+        // government left out unless include_sensitive), stop it, or read it.
+        "login_check_start" => {
+            let include_sensitive = args["include_sensitive"].as_bool() == Some(true);
+            let wanted: Vec<String> = args["uuids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
+            let uuids: Vec<String> = {
+                let vg = core.vault.lock();
+                let v = vg.as_ref().ok_or_else(|| anyhow!("Vault is locked."))?;
+                wanted
+                    .into_iter()
+                    .filter(|u| {
+                        v.get_entry(u).is_some_and(|e| {
+                            !e.in_recycle_bin
+                                && (include_sensitive
+                                    || !login_check::is_sensitive(&e.title, &e.url, &e.group_name))
+                        })
+                    })
+                    .collect()
+            };
+            let count = uuids.len();
+            if count == 0 {
+                bail!("No entries to check.");
+            }
+            core.login_check.lock().start(uuids);
+            core.push_login_check();
+            // The Latch extension notices this address and starts signing in.
+            desktop::open_url(login_check::TRIGGER_URL);
+            Ok(json!({ "count": count }))
+        }
+
+        "login_check_stop" => {
+            core.login_check.lock().stop();
+            core.push_login_check();
+            Ok(json!({ "stopped": true }))
+        }
+
+        "login_check_state" => Ok(core.login_check_state()),
+
+        "login_check_sensitive" => {
+            let uuids: Vec<String> = {
+                let vg = core.vault.lock();
+                let v = vg.as_ref().ok_or_else(|| anyhow!("Vault is locked."))?;
+                v.list_entries()
+                    .into_iter()
+                    .filter(|e| login_check::is_sensitive(&e.title, &e.url, &e.group_name))
+                    .map(|e| e.uuid)
+                    .collect()
+            };
+            Ok(json!({ "uuids": uuids }))
         }
 
         "forget_keyring_passwords" => {

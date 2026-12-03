@@ -60,6 +60,8 @@ ApplicationWindow {
                 win.selectedUuid = ""
                 win.editingEntry = false
                 if (ev.reason === "inactivity") toast.show("Vault auto-locked after inactivity.")
+            } else if (ev.type === "login_check") {
+                loginCheckSheet.state = ev.state
             } else if (ev.type === "clipboard_cleared") {
                 toast.show("Cleared secret from clipboard.")
             }
@@ -253,7 +255,8 @@ ApplicationWindow {
                 { separator: true },
                 { id: "new_group", text: "New Group…", icon: "folder-new", enabled: win.unlocked },
                 { separator: true },
-                { id: "autotype_all", text: "Turn On Auto-Type for All Entries…", icon: "input-keyboard", enabled: win.unlocked }
+                { id: "autotype_all", text: "Turn On Auto-Type for All Entries…", icon: "input-keyboard", enabled: win.unlocked },
+                { id: "check_logins", text: "Check Logins…", icon: "security-medium", enabled: win.unlocked && win.stateObj.sampleMode !== true }
             ]
         },
         {
@@ -352,6 +355,7 @@ ApplicationWindow {
                     "Turn On", () => api("enable_autotype_all", {}, r => toast.show(r.changed > 0 ? "Turned Auto-Type on for " + r.changed + (r.changed === 1 ? " entry or group." : " entries and groups.") : "Every entry already has Auto-Type on."), e => toast.show("Couldn't change Auto-Type: " + e, [], true)))
                 break
             case "new_entry": startNewEntry(); break
+            case "check_logins": loginCheckSheet.openSheet(); break
             case "edit_entry": if (selectedEntry) entryDetail.beginEdit(selectedEntry); break
             case "delete_entry": deleteEntry(selectedEntry, false); break
             case "copy_user": copyField("username"); break
@@ -557,6 +561,7 @@ ApplicationWindow {
     BrowserSheet { id: browserSheet; win: win }
     AutoTypeSheet { id: autoTypeSheet; win: win }
     SettingsSheet { id: settingsSheet; win: win }
+    LoginCheckSheet { id: loginCheckSheet; win: win }
     CreateVaultSheet { id: createVaultSheet; win: win }
     NewGroupSheet { id: newGroupSheet; win: win }
     AssociationSheet { id: associationSheet; win: win }

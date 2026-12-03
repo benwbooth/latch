@@ -19,6 +19,7 @@ pub mod hearth;
 pub mod hotkeys;
 #[cfg(feature = "desktop")]
 pub mod keyring_store;
+pub mod login_check;
 pub mod paths;
 #[cfg(feature = "desktop")]
 pub mod portal;

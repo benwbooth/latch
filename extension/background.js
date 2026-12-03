@@ -831,6 +831,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         const pendingSave = tabId != null ? pendingSaves.get(tabId) || null : null;
         return {
+          // A Check Logins tab: the run fills and submits, not the page's own auto-login.
+          checkMode: Boolean(checkRun && tabId != null && checkRun.tabs.has(tabId)),
           host,
           settings,
           sitePref: sitePrefs[host] || {},
@@ -890,6 +892,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return res;
       }
       case 'record-submitted-login': {
+        // Check Logins submits saved logins: nothing new to offer saving.
+        if (checkRun && tabId != null && checkRun.tabs.has(tabId)) return { prompt: false };
         const settings = await getSettings();
         if (!settings.offerSaveCredentials || !msg.password) return { prompt: false };
         const host = hostFromUrl(msg.url || sender.tab?.url || '');
@@ -992,3 +996,194 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     .catch((err) => sendResponse({ ok: false, error: err.message, errorCode: err.errorCode }));
   return true;
 });
+
+
+// ---- Check Logins ----
+// Latch starts a run by opening CHECK_TRIGGER (a .invalid address that never
+// loads). This worker then signs in to each entry's site in a window of its
+// own: it asks Latch for the next job over the encrypted connection, opens the
+// login page, fills and submits it through the content script, judges what
+// came back, and reports it. Latch keeps the results.
+
+const CHECK_TRIGGER = 'http://latch-login-check.invalid/';
+let checkRun = null; // { windowId, tabs: Set<tabId>, httpStatus: Map<tabId, code>, loadError: Set<tabId> }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+chrome.webRequest.onBeforeRequest.addListener(
+  (d) => {
+    if (d.type === 'main_frame') startLoginCheck(d.tabId);
+  },
+  { urls: [CHECK_TRIGGER + '*'] }
+);
+
+chrome.webRequest.onCompleted.addListener(
+  (d) => {
+    if (checkRun && d.type === 'main_frame' && checkRun.tabs.has(d.tabId)) checkRun.httpStatus.set(d.tabId, d.statusCode);
+  },
+  { urls: ['http://*/*', 'https://*/*'] }
+);
+chrome.webRequest.onErrorOccurred.addListener(
+  (d) => {
+    if (checkRun && d.type === 'main_frame' && checkRun.tabs.has(d.tabId) && !/ERR_ABORTED|NS_BINDING_ABORTED/.test(d.error)) {
+      checkRun.loadError.add(d.tabId);
+      checkRun.lastError = d.error;
+    }
+  },
+  { urls: ['http://*/*', 'https://*/*'] }
+);
+
+async function checkKeys() {
+  const keys = await getStoredKeys();
+  return keys.map((k) => ({ id: k.id, key: k.key }));
+}
+
+// Resolves when the tab finishes loading (or after `ms`).
+function waitTabLoaded(tabId, ms) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      chrome.tabs.onUpdated.removeListener(listener);
+      clearTimeout(timer);
+      resolve();
+    };
+    const listener = (id, info) => {
+      if (id === tabId && info.status === 'complete') finish();
+    };
+    const timer = setTimeout(finish, ms);
+    chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs.get(tabId).then((t) => { if (t.status === 'complete') finish(); }).catch(finish);
+  });
+}
+
+// After a submit: wait for a navigation to start and finish, or for the
+// page to settle when it signs in without navigating.
+async function waitAfterSubmit(tabId) {
+  const started = await new Promise((resolve) => {
+    const listener = (id, info) => {
+      if (id === tabId && info.status === 'loading') {
+        chrome.tabs.onUpdated.removeListener(listener);
+        clearTimeout(timer);
+        resolve(true);
+      }
+    };
+    const timer = setTimeout(() => {
+      chrome.tabs.onUpdated.removeListener(listener);
+      resolve(false);
+    }, 5000);
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+  if (started) await waitTabLoaded(tabId, 20000);
+  await sleep(2500);
+}
+
+async function tabMessage(tabId, msg) {
+  for (let i = 0; i < 6; i++) {
+    try {
+      const r = await chrome.tabs.sendMessage(tabId, msg, { frameId: 0 });
+      if (r) return r;
+    } catch {}
+    await sleep(700);
+  }
+  return null;
+}
+
+function judge(firstStep, steps, ev) {
+  const where = ev?.url || '';
+  if (!ev) return { status: 'unclear', detail: 'The page stopped answering.' };
+  if (ev.captcha) return { status: 'captcha', detail: 'The site wants a CAPTCHA solved.' };
+  if (firstStep === 'none') {
+    return { status: 'no-form', detail: 'No login form on the page (signed in already, or the login page moved).' };
+  }
+  if (ev.error) return { status: 'rejected', detail: ev.error };
+  if (ev.otp) return { status: 'needs-2fa', detail: 'Asked for a verification code: the password was accepted.' };
+  if (ev.hasPassword) return { status: 'unclear', detail: 'The login form was still there afterwards.' };
+  if (steps.at(-1) === 'user') return { status: 'unclear', detail: 'Took the username, but no password field came up.' };
+  let path = where;
+  try { const u = new URL(where); path = u.host + u.pathname; } catch {}
+  return { status: 'ok', detail: 'Signed in: ' + path };
+}
+
+async function runLoginCheckJob(job) {
+  const tab = await chrome.tabs.create({ windowId: checkRun.windowId, url: job.url, active: true });
+  checkRun.tabs.add(tab.id);
+  try {
+    await waitTabLoaded(tab.id, 30000);
+    await sleep(2000);
+    const status = checkRun.httpStatus.get(tab.id);
+    if (checkRun.loadError.has(tab.id)) {
+      return { status: 'unreachable', detail: 'The page did not load: ' + (checkRun.lastError || 'network error') };
+    }
+    if (status >= 400) return { status: 'unreachable', detail: 'The site answered HTTP ' + status + '.' };
+
+    const steps = [];
+    let first = null;
+    for (let i = 0; i < 3; i++) {
+      const r = await tabMessage(tab.id, { type: 'latch-check-step', login: job.login, password: job.password });
+      if (!r) {
+        if (i === 0) return { status: 'unreachable', detail: 'The page did not load (or the extension cannot run on it).' };
+        break;
+      }
+      if (first === null) first = r.step;
+      if (r.step === 'none') {
+        if (i === 0) return judge('none', steps, r.evaluation);
+        break;
+      }
+      steps.push(r.step);
+      await waitAfterSubmit(tab.id);
+      if (r.step === 'pass') break;
+    }
+    const ev = (await tabMessage(tab.id, { type: 'latch-check-evaluate' }))?.evaluation;
+    const verdict = judge(first, steps, ev);
+    verdict.finalUrl = ev?.url || '';
+    return verdict;
+  } finally {
+    checkRun.tabs.delete(tab.id);
+    checkRun.httpStatus.delete(tab.id);
+    checkRun.loadError.delete(tab.id);
+    try { await chrome.tabs.remove(tab.id); } catch {}
+  }
+}
+
+async function startLoginCheck(triggerTabId) {
+  if (checkRun) return;
+  checkRun = { windowId: null, tabs: new Set(), httpStatus: new Map(), loadError: new Set(), lastError: '' };
+  try {
+    if (triggerTabId >= 0) chrome.tabs.remove(triggerTabId).catch(() => {});
+    const keys = await checkKeys();
+    if (!keys.length) throw new Error('Not connected to Latch yet');
+    const win = await chrome.windows.create({ url: 'about:blank', focused: false, width: 1100, height: 850 });
+    checkRun.windowId = win.id;
+    while (true) {
+      const next = await sendEncrypted('latch-login-check-next', { keys });
+      const job = next?.job;
+      if (!job) break;
+      let verdict;
+      try {
+        verdict = await Promise.race([
+          runLoginCheckJob(job),
+          sleep(90000).then(() => ({ status: 'unclear', detail: 'Gave up after 90 seconds.' })),
+        ]);
+      } catch (e) {
+        verdict = { status: 'unclear', detail: 'Check failed: ' + (e.message || e) };
+      }
+      await sendEncrypted('latch-login-check-result', {
+        keys,
+        id: job.id,
+        uuid: job.uuid,
+        status: verdict.status,
+        detail: verdict.detail,
+        finalUrl: verdict.finalUrl || '',
+      });
+      await sleep(1500);
+    }
+  } catch (e) {
+    console.warn('Latch: Check Logins stopped:', e);
+  } finally {
+    const windowId = checkRun?.windowId;
+    checkRun = null;
+    if (windowId != null) chrome.windows.remove(windowId).catch(() => {});
+  }
+}

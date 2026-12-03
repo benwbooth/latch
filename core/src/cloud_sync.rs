@@ -694,6 +694,7 @@ mod tests {
                 .unwrap();
         let shared = dev_a
             .create_entry(EntryInput {
+                auto_submit: None,
                 title: "Shared".into(),
                 username: "v1".into(),
                 password: "pw1".into(),
@@ -703,6 +704,7 @@ mod tests {
             .unwrap();
         let to_delete = dev_a
             .create_entry(EntryInput {
+                auto_submit: None,
                 title: "Obsolete".into(),
                 username: "old".into(),
                 password: "old".into(),
@@ -724,6 +726,7 @@ mod tests {
         // Device A adds Entry A and deletes Obsolete permanently.
         dev_a
             .create_entry(EntryInput {
+                auto_submit: None,
                 title: "Added on A".into(),
                 username: "alice".into(),
                 password: "pwA".into(),
@@ -736,6 +739,7 @@ mod tests {
         // Device B updates Shared and adds Entry B.
         dev_b
             .update_entry(EntryInput {
+                auto_submit: None,
                 uuid: Some(shared.uuid.clone()),
                 title: "Shared".into(),
                 username: "v2_from_B".into(),
@@ -746,6 +750,7 @@ mod tests {
             .unwrap();
         dev_b
             .create_entry(EntryInput {
+                auto_submit: None,
                 title: "Added on B".into(),
                 username: "bob".into(),
                 password: "pwB".into(),

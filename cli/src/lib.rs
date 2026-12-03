@@ -72,7 +72,7 @@ CLI Commands:
                         Copy a secret to the clipboard safely
   latch totp <QUERY>    Print live 2FA TOTP code & seconds remaining
   latch add <TITLE> [--user U] [--url URL] [--notes N] [--totp URI]
-                    [--group G] [--tags a,b] [--generate] [--password P]
+                    [--group G] [--tags a,b] [--generate] [--password P] [--auto-submit]
                         Add a new entry (prompts securely if password omitted)
   latch rm <QUERY> [--permanent]
                         Move an entry to Recycle Bin (or delete permanently)
@@ -121,6 +121,7 @@ struct CliFlags {
     reveal: bool,
     permanent: bool,
     generate: bool,
+    auto_submit: bool,
     passphrase: bool,
     no_symbols: bool,
     no_lookalikes: bool,
@@ -166,6 +167,7 @@ fn parse_flags(args: &[String]) -> Result<CliFlags> {
             "--reveal" => f.reveal = true,
             "--permanent" => f.permanent = true,
             "--generate" => f.generate = true,
+            "--auto-submit" => f.auto_submit = true,
             "--passphrase" | "-P" => f.passphrase = true,
             "--no-symbols" => f.no_symbols = true,
             "--no-lookalikes" => f.no_lookalikes = true,
@@ -794,6 +796,7 @@ pub fn run_with_forward(
                 .collect();
 
             let created = vault.create_entry(EntryInput {
+                auto_submit: f.auto_submit.then_some(true),
                 group_uuid,
                 title: title.trim().to_string(),
                 username: f.user.unwrap_or_default(),

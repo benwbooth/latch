@@ -1,0 +1,242 @@
+import QtQuick
+import QtQuick.Controls.Basic
+
+// Check Logins: the Latch browser extension signs in to each entry's site in
+// a window of its own and reports what happened (core/src/login_check.rs).
+Popup {
+    id: lc
+    property var win
+    // From Latch: {running, total, done, current, results: [...]}
+    property var state: ({ running: false, total: 0, done: 0, current: null, results: [] })
+    property int scope: 0          // 0: entries in the list, 1: all entries
+    property bool includeSensitive: false
+    property bool onlyUnchecked: false
+    property int filter: 1         // 0: all, 1: problems, 2: worked
+    property real startedAt: 0
+    property var sensitive: ({})   // uuid -> true: banking, finance, government
+
+    readonly property var labels: ({
+        "ok": "Signed in",
+        "needs-2fa": "Asked for 2FA",
+        "rejected": "Password rejected",
+        "captcha": "CAPTCHA",
+        "no-form": "No login form",
+        "unclear": "Unclear",
+        "unreachable": "Site unreachable",
+        "skipped": "Skipped"
+    })
+    readonly property var tips: ({
+        "ok": "The login form went away after signing in.",
+        "needs-2fa": "The site asked for a verification code, so the password was most likely right.",
+        "rejected": "The site said the username or password is wrong.",
+        "captcha": "The site wants a CAPTCHA solved. Check this one by hand.",
+        "no-form": "No login form on the page: you may be signed in already, or the login page moved.",
+        "unclear": "The login form was still there afterwards, with no error message.",
+        "unreachable": "The site didn't load: it may be gone or down.",
+        "skipped": "Nothing to try: no website address or no password."
+    })
+    function good(s) { return s === "ok" || s === "needs-2fa" }
+    function color(s) {
+        if (good(s)) return "#30d158"
+        if (s === "rejected" || s === "unreachable") return Theme.danger
+        if (s === "skipped") return Theme.fgTertiary
+        return "#ff9f0a"
+    }
+    readonly property var shown: (state.results || []).filter(r =>
+        filter === 0 ? true : filter === 1 ? !good(r.status) : good(r.status))
+    readonly property var checkedUuids: {
+        const m = {}
+        for (const r of (state.results || [])) m[r.uuid] = true
+        return m
+    }
+    function candidates() {
+        const base = scope === 0 ? (win.filteredEntries || []) : (win.entries || [])
+        return base.filter(e => !e.in_recycle_bin && (!onlyUnchecked || !checkedUuids[e.uuid]))
+    }
+    // What a run will actually check: banking and government left out unless included.
+    readonly property var willCheck: {
+        const s = sensitive, inc = includeSensitive
+        return candidates().filter(e => inc || !s[e.uuid])
+    }
+    readonly property int leftOut: candidates().length - willCheck.length
+
+    Connections {
+        target: lc.win
+        function onUnlockedChanged() { if (!lc.win.unlocked) lc.close() }
+    }
+    parent: Overlay.overlay
+    modal: true
+    focus: true
+    width: Math.min(parent ? parent.width - 40 : 900, 900)
+    height: Math.min(parent ? parent.height - 40 : 760, 800)
+    anchors.centerIn: Overlay.overlay
+    padding: 20
+    closePolicy: Popup.CloseOnEscape
+    background: GlassPanel { tint: Theme.glassMenu; radius: Theme.windowRadius }
+
+    function openSheet() {
+        win.api("login_check_state", {}, s => { lc.state = s })
+        win.api("login_check_sensitive", {}, r => {
+            const m = {}
+            for (const u of (r.uuids || [])) m[u] = true
+            lc.sensitive = m
+        })
+        open()
+    }
+    function start() {
+        const uuids = willCheck.map(e => e.uuid)
+        win.api("login_check_start", { uuids: uuids, include_sensitive: includeSensitive }, r => {
+            startedAt = Date.now()
+            win.toast.show("Checking " + r.count + (r.count === 1 ? " login" : " logins") + " in your browser.")
+        }, err => win.toast.show(err, [], true))
+    }
+
+    contentItem: Rectangle {
+        color: Theme.window
+        Column {
+            id: heading
+            width: parent.width
+            spacing: 8
+            GLabel { text: "Check Logins"; font.pixelSize: Theme.large; font.bold: true }
+            GLabel {
+                width: parent.width; wrapMode: Text.WordWrap; elide: Text.ElideNone; color: Theme.fgSecondary
+                text: "The Latch browser extension opens each login page in a separate browser window, fills in the saved username and password, presses Sign In, and notes what happened. Some sites email you about a new sign-in. Sites that ask for a 2FA code or a CAPTCHA are left for you."
+            }
+
+            // Choosing what to check
+            Column {
+                width: parent.width
+                spacing: 8
+                visible: !lc.state.running
+                Segmented {
+                    model: [
+                        { text: "Entries in the list (" + (lc.win.filteredEntries || []).length + ")", tip: "The entries the main list shows now: pick a group or search first to narrow it." },
+                        { text: "All entries (" + (lc.win.entries || []).filter(e => !e.in_recycle_bin).length + ")" }
+                    ]
+                    current: lc.scope
+                    onPicked: i => lc.scope = i
+                }
+                GCheck {
+                    text: "Include banking, payment, investment and government sites" + (lc.leftOut > 0 ? " (" + lc.leftOut + " left out)" : "")
+                    tip: "Left out by default: a burst of automated sign-ins can lock these accounts or set off fraud checks."
+                    checked: lc.includeSensitive
+                    onToggled: lc.includeSensitive = checked
+                }
+                GCheck {
+                    text: "Only entries not checked before"
+                    checked: lc.onlyUnchecked
+                    onToggled: lc.onlyUnchecked = checked
+                }
+            }
+
+            // Progress
+            Row {
+                spacing: 12
+                visible: lc.state.running
+                BusyDots { anchors.verticalCenter: parent.verticalCenter }
+                GLabel {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: lc.state.done === 0 && !lc.state.current
+                        ? "Waiting for the browser extension… (Latch Browser must be installed and connected)"
+                        : "Checked " + lc.state.done + " of " + lc.state.total + (lc.state.current ? " · now: " + lc.state.current : "")
+                }
+            }
+
+            Item { width: 1; height: 4 }
+            Row {
+                spacing: 12
+                Segmented {
+                    model: [{ text: "All" }, { text: "Problems" }, { text: "Worked" }]
+                    current: lc.filter
+                    onPicked: i => lc.filter = i
+                }
+                GLabel {
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.fgSecondary
+                    text: lc.shown.length + (lc.shown.length === 1 ? " result" : " results")
+                }
+            }
+        }
+
+        ListView {
+            id: results
+            anchors.top: heading.bottom; anchors.topMargin: 10
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.bottom: footer.top; anchors.bottomMargin: 14
+            clip: true
+            spacing: 2
+            model: lc.shown
+            ScrollBar.vertical: GScrollBar {}
+            delegate: Rectangle {
+                id: rowItem
+                required property var modelData
+                required property int index
+                width: results.width
+                height: Math.round(46 * Theme.pt)
+                radius: Theme.radius
+                color: rma.containsMouse ? Theme.hover : index % 2 ? Theme.rowAlt : "transparent"
+                Rectangle {
+                    id: dot
+                    x: 10; anchors.verticalCenter: parent.verticalCenter
+                    width: 9; height: 9; radius: 4.5
+                    color: lc.color(rowItem.modelData.status)
+                }
+                Column {
+                    anchors.left: dot.right; anchors.leftMargin: 10
+                    anchors.right: statusLabel.left; anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    GLabel { width: parent.width; text: rowItem.modelData.title || rowItem.modelData.url; font.weight: Font.DemiBold }
+                    GLabel { width: parent.width; text: rowItem.modelData.detail || rowItem.modelData.url; color: Theme.fgSecondary; font.pixelSize: Theme.small }
+                }
+                GLabel {
+                    id: statusLabel
+                    anchors.right: parent.right; anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: lc.labels[rowItem.modelData.status] || rowItem.modelData.status
+                    color: lc.color(rowItem.modelData.status)
+                }
+                MouseArea {
+                    id: rma
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        lc.win.filterKind = "all"; lc.win.filterGroupUuid = ""; lc.win.searchQuery = ""
+                        lc.win.selectedUuid = rowItem.modelData.uuid
+                        lc.close()
+                    }
+                }
+                GTip { visible: rma.containsMouse; text: (lc.tips[rowItem.modelData.status] || "") + "  Click to show this entry." }
+            }
+            EmptyState {
+                anchors.centerIn: parent
+                visible: lc.shown.length === 0
+                width: parent.width * 0.7
+                icon: "dialog-password"
+                title: (lc.state.results || []).length === 0 ? "No logins checked yet" : lc.filter === 1 ? "No problems found" : "Nothing here"
+                detail: (lc.state.results || []).length === 0 ? "Choose which entries to check, then press Check." : ""
+            }
+        }
+
+        Row {
+            id: footer
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
+            spacing: 10
+            PushButton {
+                visible: !lc.state.running
+                text: "Check " + lc.willCheck.length + (lc.willCheck.length === 1 ? " Login" : " Logins")
+                tip: "Banking and government sites are left out unless included above."
+                enabled: lc.willCheck.length > 0
+                onClicked: lc.start()
+            }
+            PushButton {
+                visible: lc.state.running
+                text: "Stop"
+                destructive: true
+                onClicked: lc.win.api("login_check_stop", {}, () => {})
+            }
+            PushButton { text: "Done"; primary: true; onClicked: lc.close() }
+        }
+    }
+}

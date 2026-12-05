@@ -12,7 +12,7 @@ use latch_core::generator::{self, PassphraseOptions, PasswordOptions};
 use latch_core::vault::{EntryDto, EntryInput, Vault};
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+
 use zeroize::Zeroizing;
 
 pub const COMMANDS: &[&str] = &[
@@ -295,63 +295,33 @@ fn pick_entry(vault: &Vault, query: &str) -> Result<EntryDto> {
 }
 
 fn copy_to_system_clipboard(text: &str, is_secret: bool) -> Result<()> {
+    // In process through arboard (no wl-copy/xclip/pbcopy/clip).
     #[cfg(target_os = "linux")]
     {
-        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-            let mut cmd = Command::new("wl-copy");
-            if is_secret {
-                // Standard sensitive hint respected by cliphist / hearth-clipboard.
-                cmd.args(["--type", "text/plain"]);
+        use arboard::SetExtLinux;
+        // Like wl-copy: a detached child keeps offering the text until
+        // something else is copied; secrets carry KDE's password-manager
+        // hint, which clipboard histories (hearth-clipboard) skip.
+        match unsafe { libc::fork() } {
+            -1 => bail!("Could not copy to clipboard: {}", io::Error::last_os_error()),
+            0 => {
+                unsafe { libc::setsid(); }
+                let ok = arboard::Clipboard::new().and_then(|mut c| {
+                    let set = c.set();
+                    let set = if is_secret { set.exclude_from_history() } else { set };
+                    set.wait().text(text.to_owned())
+                });
+                std::process::exit(if ok.is_ok() { 0 } else { 1 });
             }
-            if let Ok(mut child) = cmd
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                if let Some(mut stdin) = child.stdin.take() {
-                    let _ = stdin.write_all(text.as_bytes());
-                }
-                if child.wait().is_ok_and(|s| s.success()) {
-                    return Ok(());
-                }
-            }
+            _ => Ok(()),
         }
-        if let Ok(mut child) = Command::new("xclip")
-            .args(["-selection", "clipboard"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            if child.wait().is_ok_and(|s| s.success()) {
-                return Ok(());
-            }
-        }
-        bail!("Could not copy to clipboard (install wl-copy or xclip).");
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     {
         let _ = is_secret;
-        let mut child = Command::new("pbcopy").stdin(Stdio::piped()).spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(text.as_bytes())?;
-        }
-        child.wait()?;
-        Ok(())
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let _ = is_secret;
-        let mut child = Command::new("clip").stdin(Stdio::piped()).spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(text.as_bytes())?;
-        }
-        child.wait()?;
-        Ok(())
+        arboard::Clipboard::new()
+            .and_then(|mut c| c.set_text(text.to_owned()))
+            .map_err(|e| anyhow!("Could not copy to clipboard: {e}"))
     }
 }
 

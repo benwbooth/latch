@@ -82,6 +82,9 @@ pub struct AppSettings {
     pub clipboard_clear_secs: u64,
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
+    /// Lock the vault when its window is closed to the tray.
+    #[serde(default = "default_true")]
+    pub lock_on_close: bool,
     #[serde(default = "default_true")]
     pub minimize_to_tray: bool,
     #[serde(default)]
@@ -120,6 +123,7 @@ impl Default for AppSettings {
             lock_on_sleep: true,
             clipboard_clear_secs: default_clipboard_clear(),
             close_to_tray: true,
+            lock_on_close: true,
             minimize_to_tray: true,
             start_minimized: false,
             browser_integration: true,

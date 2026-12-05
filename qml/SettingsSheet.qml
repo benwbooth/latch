@@ -13,6 +13,7 @@ Sheet {
     property bool quickUnlock: false
     property bool saveInKeyring: false
     property bool closeToTray: true
+    property bool lockOnClose: true
     property bool minimizeToTray: true
 
     title: "Latch Settings"
@@ -28,6 +29,7 @@ Sheet {
         quickUnlock = s.quick_unlock === true
         saveInKeyring = s.save_password_in_keyring === true
         closeToTray = s.close_to_tray !== false
+        lockOnClose = s.lock_on_close !== false
         minimizeToTray = s.minimize_to_tray !== false
         open()
     }
@@ -110,6 +112,7 @@ Sheet {
 
     Row { spacing: 8; GSwitch { checked: ss.lockOnScreen; onToggled: ss.lockOnScreen = checked } GLabel { text: "Lock vault when screen locks"; anchors.verticalCenter: parent.verticalCenter } }
     Row { spacing: 8; GSwitch { checked: ss.lockOnSleep; onToggled: ss.lockOnSleep = checked } GLabel { text: "Lock vault when system suspends"; anchors.verticalCenter: parent.verticalCenter } }
+    Row { spacing: 8; GSwitch { checked: ss.lockOnClose; onToggled: ss.lockOnClose = checked } GLabel { text: "Lock vault when window closes"; anchors.verticalCenter: parent.verticalCenter } }
     Row { spacing: 8; GSwitch { checked: ss.closeToTray; onToggled: ss.closeToTray = checked } GLabel { text: "Close window to system tray icon"; anchors.verticalCenter: parent.verticalCenter } }
     Row { spacing: 8; GSwitch { checked: ss.minimizeToTray; onToggled: ss.minimizeToTray = checked } GLabel { text: "Minimize window to system tray icon"; anchors.verticalCenter: parent.verticalCenter } }
 
@@ -142,6 +145,7 @@ Sheet {
                 lock_on_screen_lock: ss.lockOnScreen,
                 lock_on_sleep: ss.lockOnSleep,
                 close_to_tray: ss.closeToTray,
+                lock_on_close: ss.lockOnClose,
                 minimize_to_tray: ss.minimizeToTray
             }, () => { win.toast.show("Settings saved."); ss.close() })
         }

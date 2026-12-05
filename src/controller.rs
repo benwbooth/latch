@@ -2007,6 +2007,9 @@ fn dispatch_command(core: &Arc<SharedCore>, cmd: &str, args: &Value) -> Result<V
                 if let Some(v) = args["close_to_tray"].as_bool() {
                     st.close_to_tray = v;
                 }
+                if let Some(v) = args["lock_on_close"].as_bool() {
+                    st.lock_on_close = v;
+                }
                 if let Some(v) = args["minimize_to_tray"].as_bool() {
                     st.minimize_to_tray = v;
                 }

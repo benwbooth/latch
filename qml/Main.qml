@@ -23,6 +23,7 @@ ApplicationWindow {
         if (settings.close_to_tray !== false && latch.env("LATCH_SCREENSHOT") === "") {
             close.accepted = false
             wanted = false
+            if (unlocked && settings.lock_on_close !== false) api("lock_vault", {}, () => {})
         }
     }
 

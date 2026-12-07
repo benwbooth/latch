@@ -26,6 +26,7 @@ pub const COMMANDS: &[&str] = &[
     "cp",
     "totp",
     "otp",
+    "code",
     "add",
     "rm",
     "delete",
@@ -71,6 +72,9 @@ CLI Commands:
   latch copy <QUERY> [--field password|username|totp]
                         Copy a secret to the clipboard safely
   latch totp <QUERY>    Print live 2FA TOTP code & seconds remaining
+  latch code [SITE] [MINUTES]
+                        Print the newest sign-in code a site emailed (Almanac)
+                        or texted (BlueBubbles) in the last MINUTES (default 10)
   latch add <TITLE> [--user U] [--url URL] [--notes N] [--totp URI]
                     [--group G] [--tags a,b] [--generate] [--password P] [--auto-submit]
                         Add a new entry (prompts securely if password omitted)
@@ -729,6 +733,42 @@ pub fn run_with_forward(
                 println!("{}  ({}s remaining)", t.code, t.remaining);
             } else {
                 println!("{}", t.code);
+            }
+            Ok(())
+        }
+
+        // No vault needed: the code comes from mail or messages.
+        "code" => {
+            let host = f.positional.first().cloned().unwrap_or_default();
+            let minutes: i64 = match f.positional.get(1) {
+                Some(m) => m.parse().map_err(|_| anyhow!("Usage: latch code [SITE] [MINUTES]"))?,
+                None => 10,
+            };
+            let since = chrono::Utc::now().timestamp() - minutes * 60;
+            let email = latch_core::email_codes::recent_code(&host, since).map(|v| ("email", v));
+            let text = latch_core::message_codes::recent_code(&host, since).map(|v| ("text", v));
+            let date = |v: &(&str, serde_json::Value)| v.1["date"].as_i64().unwrap_or(0);
+            let found = match (email, text) {
+                (Some(a), Some(b)) => Some(if date(&b) > date(&a) { b } else { a }),
+                (a, b) => a.or(b),
+            };
+            let Some((source, v)) = found else {
+                let mut missing = Vec::new();
+                if !latch_core::email_codes::available() {
+                    missing.push("Almanac is not running");
+                }
+                if !latch_core::message_codes::available() {
+                    missing.push("BlueBubbles is not signed in on this computer");
+                }
+                let note = if missing.is_empty() { String::new() } else { format!(" ({})", missing.join("; ")) };
+                bail!("No sign-in code arrived in the last {minutes} minutes{note}.");
+            };
+            if f.json {
+                println!("{}", serde_json::json!({ "code": v["code"], "from": v["from"], "date": v["date"], "source": source }));
+            } else if io::stdout().is_terminal() {
+                println!("{}  (from {})", v["code"].as_str().unwrap_or(""), v["from"].as_str().unwrap_or(source));
+            } else {
+                println!("{}", v["code"].as_str().unwrap_or(""));
             }
             Ok(())
         }

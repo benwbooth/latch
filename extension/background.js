@@ -852,7 +852,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'get-logins':
         return await getLogins(msg.url || sender.tab?.url || '', tabId);
       case 'get-email-code':
-        return await getEmailCode(msg.host || hostFromUrl(sender.tab?.url || ''), msg.since || Date.now() - 10 * 60_000);
+        return await getEmailCode(msg.host || hostFromUrl(sender.tab?.url || ''), msg.since || Date.now() - 10 * 60_000, msg.via || 'any');
       case 'get-totp':
         return await sendEncrypted('get-totp', { uuid: msg.uuid });
       case 'get-groups':
@@ -1054,17 +1054,31 @@ chrome.webRequest.onErrorOccurred.addListener(
   { urls: ['http://*/*', 'https://*/*'] }
 );
 
-// A sign-in code a site emailed: Latch asks Almanac, which reads new mail.
-// Polls until the mail arrives (most come within seconds).
-async function getEmailCode(host, sinceMs, waitMs = 75_000) {
+// A sign-in code a site sent: Latch asks Almanac (new mail) and BlueBubbles
+// (new text messages). `via` is how the page said it sent it: 'email',
+// 'text' or 'any'. Polls until the code arrives (most come within seconds).
+async function getEmailCode(host, sinceMs, via = 'any', waitMs = 75_000) {
   const keys = await checkKeys();
   if (!keys.length) return { error: 'Not paired with Latch' };
+  const where = { email: 'your email', text: 'your messages' }[via] || 'your email or messages';
   const end = Date.now() + waitMs;
   while (true) {
-    const r = await sendEncrypted('latch-email-code', { keys, host, since: Math.floor(sinceMs / 1000) });
-    if (r.code) return { code: r.code, from: r.from || '' };
-    if (r.almanac === false) return { error: 'Almanac is not running, so Latch cannot read the emailed code.' };
-    if (Date.now() > end) return { error: 'No code arrived in your email yet.' };
+    const r = await sendEncrypted('latch-email-code', { keys, host, since: Math.floor(sinceMs / 1000), via });
+    if (r.code) return { code: r.code, from: r.from || '', source: r.source || 'email' };
+    // An older Latch doesn't say `bluebubbles`: it only reads email.
+    const mail = r.almanac !== false;
+    const texts = r.bluebubbles === true;
+    if (!mail && !texts) {
+      return {
+        error:
+          via === 'text'
+            ? 'BlueBubbles is not signed in on this computer, so Latch cannot read the texted code.'
+            : via === 'email'
+              ? 'Almanac is not running, so Latch cannot read the emailed code.'
+              : 'Almanac is not running and BlueBubbles is not signed in, so Latch cannot read the code.',
+      };
+    }
+    if (Date.now() > end) return { error: `No code arrived in ${where} yet.` };
     await sleep(3000);
   }
 }
@@ -1235,22 +1249,22 @@ async function runLoginCheckJob(job) {
     }
 
     let ev = (await tabMessage(tab.id, { type: 'latch-check-evaluate' }))?.evaluation;
-    let viaEmail = false;
+    let viaEmail = '';
     if (ev && ev.emailCode && !ev.captcha && !ev.error) {
-      const got = await getEmailCode(hostFromUrl(ev.url || job.url), startedAt - 60_000);
+      const got = await getEmailCode(hostFromUrl(ev.url || job.url), startedAt - 60_000, ev.codeVia || 'any');
       if (got.code) {
         const fr = await tabMessage(tab.id, { type: 'latch-check-fill-code', code: got.code });
         if (fr?.filled) {
-          viaEmail = true;
+          viaEmail = got.source === 'text' ? 'a text message' : 'email';
           await waitAfterSubmit(tab.id);
           ev = (await tabMessage(tab.id, { type: 'latch-check-evaluate' }))?.evaluation;
         }
       } else if (got.error) {
-        return { status: 'needs-2fa', detail: 'Emailed a code: ' + got.error, finalUrl: ev.url || '' };
+        return { status: 'needs-2fa', detail: 'Sent a code: ' + got.error, finalUrl: ev.url || '' };
       }
     }
     const verdict = judge(steps[0], steps, ev, status);
-    if (viaEmail && verdict.status === 'ok') verdict.detail = 'Signed in with the code from email: ' + verdict.detail.replace(/^Signed in: /, '');
+    if (viaEmail && verdict.status === 'ok') verdict.detail = `Signed in with the code from ${viaEmail}: ` + verdict.detail.replace(/^Signed in: /, '');
     verdict.finalUrl = ev?.url || '';
     return verdict;
   } finally {

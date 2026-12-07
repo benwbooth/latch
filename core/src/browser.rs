@@ -437,7 +437,8 @@ impl<H: BrowserHost> BrowserProtocol<H> {
 
             // Latch's own actions for Check Logins. Jobs carry passwords, so
             // only an associated extension gets them, as with get-logins.
-            // A sign-in code a site emailed, found by Almanac in new mail.
+            // A sign-in code a site sent: Almanac finds emailed ones in new mail,
+            // BlueBubbles' server has texted ones.
             "latch-email-code" => {
                 let keys = payload["keys"].as_array().cloned().unwrap_or_default();
                 let authorized = self.host.with_vault(|v| {
@@ -455,15 +456,31 @@ impl<H: BrowserHost> BrowserProtocol<H> {
                 }
                 let host = payload["host"].as_str().unwrap_or("").to_string();
                 let since = payload["since"].as_i64().unwrap_or(0);
+                // "email" or "text" when the page said how it sent the code.
+                let via = payload["via"].as_str().unwrap_or("");
                 let mut inner = json!({
                     "version": PROTOCOL_VERSION,
                     "success": "true",
                     "nonce": nonce_out_b64,
                     "almanac": crate::email_codes::available(),
+                    "bluebubbles": crate::message_codes::available(),
                 });
-                if let Some(found) = crate::email_codes::recent_code(&host, since) {
+                let email = crate::email_codes::recent_code(&host, since).map(|f| ("email", f));
+                let text = crate::message_codes::recent_code(&host, since).map(|f| ("text", f));
+                // The way the page named, else whichever arrived last.
+                let newest = |a: Option<(&'static str, Value)>, b: Option<(&'static str, Value)>| match (a, b) {
+                    (Some(a), Some(b)) => Some(if b.1["date"].as_i64().unwrap_or(0) > a.1["date"].as_i64().unwrap_or(0) { b } else { a }),
+                    (a, b) => a.or(b),
+                };
+                let found = match via {
+                    "email" => email.or(text),
+                    "text" => text.or(email),
+                    _ => newest(email, text),
+                };
+                if let Some((source, found)) = found {
                     inner["code"] = found["code"].clone();
                     inner["from"] = found["from"].clone();
+                    inner["source"] = json!(source);
                 }
                 self.encrypt_reply(action, &client_id, &nonce_out, &inner, request_id)
             }

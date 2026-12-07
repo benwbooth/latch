@@ -1339,9 +1339,19 @@
     return null;
   }
 
-  // ---- Sign-in codes sent by email (found by Almanac through Latch) ----
+  // ---- Sign-in codes a site sends (Latch finds emailed ones through
+  // Almanac and texted ones through BlueBubbles) ----
 
-  const EMAIL_CODE_WORDS = /((sent|emailed|e-mailed|mailed)\b.{0,80}\b(code|pin|passcode)|\b(code|pin|passcode)\b.{0,80}\b(sent to|emailed|to your e-?mail|in your inbox)|check your (e-?mail|inbox)|[a-z0-9][*•]{2,}[^\s]*@)/i;
+  const CODE = '(code|pin|passcode)';
+  const TEXT_CODE_WORDS = new RegExp(
+    `(\\b(text(ed)?|text message|sms|phone|mobile)\\b.{0,80}\\b${CODE}\\b|\\b${CODE}\\b.{0,80}\\b(texted|by text|via text|by sms|via sms|text message|phone|mobile|sms|to your (number|device)|number ending)|\\(?[*•x]{3}\\)?[ -]?[*•x]{3}[ -]?[*•x\\d]{4}\\b|\\+?\\d{0,2} ?[*•x]{4,}[ -]?\\d{2,4}\\b)`,
+    'i'
+  );
+  const EMAIL_CODE_WORDS = new RegExp(
+    `(\\b(emailed|e-mailed|mailed)\\b.{0,80}\\b${CODE}\\b|\\b${CODE}\\b.{0,80}\\b(emailed|to your e-?mail|in your inbox|e-?mail address)|\\be-?mail\\b.{0,80}\\b${CODE}\\b|check your (e-?mail|inbox)|[a-z0-9][*•]{2,}[^\\s]*@)`,
+    'i'
+  );
+  const SENT_CODE_WORDS = new RegExp(`\\bsent\\b.{0,80}\\b${CODE}\\b|\\b${CODE}\\b.{0,80}\\bsent\\b`, 'i');
   const LOGIN_STARTED_KEY = '__latch_login_started';
   let emailCodeTried = false;
 
@@ -1358,28 +1368,42 @@
     return Date.now() - 10 * 60_000;
   }
 
-  // The field a site wants an emailed code in, when the page says it emailed one.
+  // How the page says it sent a code: 'text', 'email', 'any' (it only says
+  // it sent one), or '' when it doesn't say so.
+  function sentCodeVia() {
+    const text = (document.body?.innerText || '').slice(0, 6000);
+    const byText = TEXT_CODE_WORDS.test(text);
+    const byEmail = EMAIL_CODE_WORDS.test(text);
+    if (byText && !byEmail) return 'text';
+    if (byEmail && !byText) return 'email';
+    return byText || byEmail || SENT_CODE_WORDS.test(text) ? 'any' : '';
+  }
+
+  // The field a site wants a code it sent in, when the page says it sent one.
   function emailCodeField() {
     detectFields();
     const field = detected.totp || (detected.otpGroup || [])[0] || null;
     if (!field || !isVisibleEl(field)) return null;
-    const text = (document.body?.innerText || '').slice(0, 6000);
-    return EMAIL_CODE_WORDS.test(text) ? field : null;
+    return sentCodeVia() ? field : null;
   }
 
-  // Asks Latch (which asks Almanac) for the code, waiting for the mail.
+  const CODE_PLACE = { text: 'your messages', email: 'your email', any: 'your email or messages' };
+
+  // Asks Latch (which asks Almanac and BlueBubbles) for the code, waiting
+  // for it to arrive.
   async function fillEmailCode(submit) {
     const field = emailCodeField();
     if (!field) return { filled: false, reason: 'no code field' };
-    showToast('Waiting for the code in your email…');
-    const r = await sendBg({ type: 'get-email-code', host: HOST_NAME, since: loginStartedAt() - 60_000 });
+    const via = sentCodeVia() || 'any';
+    showToast(`Waiting for the code in ${CODE_PLACE[via]}…`);
+    const r = await sendBg({ type: 'get-email-code', host: HOST_NAME, since: loginStartedAt() - 60_000, via });
     const data = r?.ok ? r.data : null;
     if (!data?.code) {
-      showToast(data?.error || 'No code arrived in your email.');
+      showToast(data?.error || `No code arrived in ${CODE_PLACE[via]}.`);
       return { filled: false, reason: data?.error || 'no code' };
     }
     fillTotp(data.code, field);
-    showToast('Filled the code from ' + (data.from || 'your email') + '.');
+    showToast('Filled the code from ' + (data.from || CODE_PLACE[via]) + '.');
     if (submit) setTimeout(() => submitLogin(field), 300);
     return { filled: true };
   }
@@ -1396,11 +1420,16 @@
     el.style.gap = '10px';
     el.style.alignItems = 'center';
     const label = document.createElement('span');
-    label.textContent = 'Latch: this site emailed you a code.';
+    const via = sentCodeVia() || 'any';
+    label.textContent = { text: 'Latch: this site texted you a code.', email: 'Latch: this site emailed you a code.', any: 'Latch: this site sent you a code.' }[via];
     const fill = document.createElement('button');
     fill.className = 'btn';
-    fill.textContent = 'Fill Code from Email';
-    fill.title = 'Finds the code in your new mail (Almanac) and fills it in';
+    fill.textContent = { text: 'Fill Code from Messages', email: 'Fill Code from Email', any: 'Fill the Code' }[via];
+    fill.title = {
+      text: 'Finds the code in your new text messages (BlueBubbles) and fills it in',
+      email: 'Finds the code in your new mail (Almanac) and fills it in',
+      any: 'Finds the code in your new mail (Almanac) or text messages (BlueBubbles) and fills it in',
+    }[via];
     const close = document.createElement('button');
     close.className = 'btn btn-sec';
     close.textContent = '×';
@@ -1417,7 +1446,7 @@
     });
   }
 
-  // On each scan: right after Latch signed in for you, fill the emailed code
+  // On each scan: right after Latch signed in for you, fill the sent code
   // by itself; otherwise offer it.
   function handleEmailCodePage() {
     if (pageCtx.checkMode || pageCtx.ignored || emailCodeTried || !emailCodeField()) return;
@@ -1465,6 +1494,7 @@
       captcha,
       error: visibleErrorText() || (pw && isVisibleEl(pw) ? newErrorText() : ''),
       emailCode: Boolean(emailCodeField()),
+      codeVia: sentCodeVia(),
       signedIn: signedInHere(),
     };
   }

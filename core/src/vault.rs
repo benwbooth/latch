@@ -559,7 +559,9 @@ impl Vault {
 
     /// Turns Auto-Type on for every entry and group that has it off (not in
     /// the Recycle Bin). KeePassium's iOS AutoFill hides entries with it off,
-    /// and browser-saved logins used to get it off. Returns how many changed.
+    /// and browser-saved logins used to get it off. Changed entries and groups get a new
+    /// modification time, or a sync merge with an older copy where it was off
+    /// (KeePassium's on the phone) could keep that one. Returns how many changed.
     pub fn enable_autotype_everywhere(&mut self) -> usize {
         fn walk(g: &mut Group, rb: Option<Uuid>) -> usize {
             if Some(g.uuid) == rb {
@@ -568,12 +570,14 @@ impl Vault {
             let mut n = 0;
             if g.enable_autotype.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("false")) {
                 g.enable_autotype = None;
+                g.times.set_last_modification(now_naive());
                 n += 1;
             }
             for e in &mut g.entries {
                 if let Some(a) = e.autotype.as_mut() {
                     if !a.enabled {
                         a.enabled = true;
+                        e.times.set_last_modification(now_naive());
                         n += 1;
                     }
                 }

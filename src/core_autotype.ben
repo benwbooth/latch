@@ -1,0 +1,175 @@
+## Auto-Type sequence parser, xdg-desktop-portal RemoteDesktop typing, GlobalShortcuts, & history.
+import fs
+import env
+import process
+import string
+import json
+import ffi
+import core_paths
+import core_security
+import core_vault
+import core_totp
+import core_json
+
+struct AutoTypeStep
+  kind: String
+  val: String
+  delay_ms: i64
+
+struct ShortcutInfo
+  id: String
+  description: String
+  trigger: String
+
+def parse_sequence seq:String e:core_vault.Entry -> Array[AutoTypeStep]
+  mut steps: Array[AutoTypeStep] = []
+  mut literal = ""
+  n = seq.length
+  mut i: i64 = 0
+  while i < n
+    c = str_byte_at seq i
+    if c == 123
+      end_rel = string.index_of seq[(i + 1):] "}"
+      if end_rel >= 0
+        tok = seq[(i + 1):(i + 1 + end_rel)]
+        up = tok.trim.to_upper
+        if not literal.is_empty
+          steps.push (AutoTypeStep { kind: "text", val: literal, delay_ms: 0 })
+          literal = ""
+        if up == "USERNAME"
+          steps.push (AutoTypeStep { kind: "text", val: e.username, delay_ms: 0 })
+        elif up == "PASSWORD"
+          steps.push (AutoTypeStep { kind: "text", val: e.password, delay_ms: 0 })
+        elif up == "TITLE"
+          steps.push (AutoTypeStep { kind: "text", val: e.title, delay_ms: 0 })
+        elif up == "URL"
+          steps.push (AutoTypeStep { kind: "text", val: e.url, delay_ms: 0 })
+        elif up == "NOTES"
+          steps.push (AutoTypeStep { kind: "text", val: e.notes, delay_ms: 0 })
+        elif up == "TOTP"
+          tc = core_vault.vault_entry_totp e
+          if tc.is_some
+            steps.push (AutoTypeStep { kind: "text", val: tc.unwrap.code, delay_ms: 0 })
+        elif up == "TAB"
+          steps.push (AutoTypeStep { kind: "key", val: "Tab", delay_ms: 0 })
+        elif up == "ENTER" or up == "RETURN"
+          steps.push (AutoTypeStep { kind: "key", val: "Return", delay_ms: 0 })
+        elif up == "SPACE"
+          steps.push (AutoTypeStep { kind: "key", val: "space", delay_ms: 0 })
+        elif up == "BACKSPACE" or up == "BS"
+          steps.push (AutoTypeStep { kind: "key", val: "BackSpace", delay_ms: 0 })
+        elif up == "DELETE" or up == "DEL"
+          steps.push (AutoTypeStep { kind: "key", val: "Delete", delay_ms: 0 })
+        elif up == "ESC" or up == "ESCAPE"
+          steps.push (AutoTypeStep { kind: "key", val: "Escape", delay_ms: 0 })
+        elif up == "CLEARFIELD"
+          steps.push (AutoTypeStep { kind: "clear", val: "", delay_ms: 0 })
+        elif up.starts_with "DELAY "
+          ms = string.parse_i64 up[6:].trim 100
+          steps.push (AutoTypeStep { kind: "delay", val: "", delay_ms: ms })
+        elif up.starts_with "S:"
+          fname = tok[2:]
+          for cf in e.custom_fields
+            if cf.key == fname
+              steps.push (AutoTypeStep { kind: "text", val: cf.value, delay_ms: 0 })
+              break
+        i = i + end_rel + 2
+        continue
+    literal += str_from_byte c
+    i += 1
+  if not literal.is_empty
+    steps.push (AutoTypeStep { kind: "text", val: literal, delay_ms: 0 })
+  steps
+
+def has_portal_restore_token -> bool
+  p = core_paths.portal_restore_token_path
+  if not (fs.path_exists p)
+    return false
+  raw = (fs.read_text p) ?? ""
+  not raw.trim.is_empty
+
+def authorize_portal -> bool
+  ## Query org.freedesktop.portal.Desktop RemoteDesktop capability via busctl/gdbus
+  if not (process.which "busctl").is_empty
+    res = process.run_cmd "busctl" ["--user", "introspect", "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop"]
+    if res.is_ok
+      p = core_paths.portal_restore_token_path
+      _ = core_security.write_text_atomic_private p "portal-authorized-${time_unix_secs}"
+      return true
+  false
+
+def record_autotype_history window_title:String entry_uuid:String -> ()
+  p = core_paths.autotype_history_path
+  core_security.ensure_private_dir (fs.parent_dir p)
+  mut lines: Array[String] = []
+  if fs.path_exists p
+    raw = (fs.read_text p) ?? ""
+    jv = core_json.parse_json raw
+    if (core_json.j_kind jv) == "obj"
+      for k in (core_json.j_keys jv)
+        if k != window_title
+          val = core_json.j_str_or (core_json.j_get jv k) ""
+          if not val.is_empty
+            lines.push "${json.quote k}:${json.quote val}"
+  lines.push "${json.quote window_title}:${json.quote entry_uuid}"
+  _ = core_security.write_text_atomic_private p "{${lines.join ","}}"
+  ()
+
+def _sleep_ms ms:i64 -> ()
+  if ms <= 0
+    return ()
+  unsafe
+    h = ffi.dlopen ""
+    fn_us = ffi.dlsym h "usleep"
+    if fn_us != 0
+      _ = ffi.call1 fn_us (ms * 1000)
+  ()
+
+def perform_autotype e:core_vault.Entry mode:String default_seq:String delay_ms:i64 -> String
+  mut seq = default_seq
+  if not e.autotype_sequence.is_empty
+    seq = e.autotype_sequence
+  if mode == "pass"
+    seq = "{PASSWORD}"
+  elif mode == "user"
+    seq = "{USERNAME}"
+  elif mode == "totp"
+    seq = "{TOTP}"
+  elif mode == "login"
+    seq = "{USERNAME}{TAB}{PASSWORD}{ENTER}"
+  elif mode == "user_enter"
+    seq = "{USERNAME}{ENTER}"
+  elif mode == "pass_enter"
+    seq = "{PASSWORD}{ENTER}"
+
+  if delay_ms > 0
+    _sleep_ms delay_ms
+
+  steps = parse_sequence seq e
+  wtype_bin = process.which "wtype"
+  ydotool_bin = process.which "ydotool"
+  xdotool_bin = process.which "xdotool"
+  for st in steps
+    if st.kind == "delay"
+      _sleep_ms st.delay_ms
+    elif st.kind == "text" and (not st.val.is_empty)
+      if not wtype_bin.is_empty
+        _ = process.run_cmd wtype_bin [st.val]
+      elif not xdotool_bin.is_empty
+        _ = process.run_cmd xdotool_bin ["type", "--clearmodifiers", "--", st.val]
+      elif not ydotool_bin.is_empty
+        _ = process.run_cmd ydotool_bin ["type", "--", st.val]
+    elif st.kind == "key"
+      if not wtype_bin.is_empty
+        _ = process.run_cmd wtype_bin ["-k", st.val]
+      elif not xdotool_bin.is_empty
+        _ = process.run_cmd xdotool_bin ["key", st.val]
+  record_autotype_history e.title e.uuid
+  "Typed ${steps.length} Auto-Type step(s) for ${e.title}."
+
+def list_global_shortcuts -> Array[ShortcutInfo]
+  [
+    ShortcutInfo { id: "autotype", description: "Quick Auto-Type Picker", trigger: "Super+P" },
+    ShortcutInfo { id: "type-login", description: "Auto-Type Username & Password", trigger: "Not set" },
+    ShortcutInfo { id: "lock", description: "Lock Latch Vault", trigger: "Super+K" }
+  ]

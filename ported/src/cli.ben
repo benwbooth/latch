@@ -1,0 +1,14 @@
+## Auto-ported from cli.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Thin desktop wrapper over the zero-dependency `latch-cli` crate.
+# use anyhow::Result
+# use latch_cli::{CLI_USAGE,COMMANDS}
+# rs:cli.rs:7
+def run cmd:String args:Array[String] -> Result[i64]
+  latch_cli_run_with_forward cmd args (Some crate_single_claim_or_forward)
+

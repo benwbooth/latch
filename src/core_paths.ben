@@ -1,0 +1,70 @@
+## Cross-platform XDG / OS standard paths for Latch (pure BenLang).
+import dirs
+import env
+
+def config_dir -> String
+  d = env.get_env_or "LATCH_CONFIG_DIR" ""
+  if not d.is_empty
+    return d
+  base = dirs.config_dir ?? "."
+  "$base/latch"
+
+def data_dir -> String
+  d = env.get_env_or "LATCH_DATA_DIR" ""
+  if not d.is_empty
+    return d
+  base = dirs.data_local_dir ?? "."
+  "$base/latch"
+
+def cache_dir -> String
+  d = env.get_env_or "LATCH_CACHE_DIR" ""
+  if not d.is_empty
+    return d
+  base = dirs.cache_dir ?? "."
+  "$base/latch"
+
+def runtime_dir -> String
+  d = env.get_env_or "LATCH_RUNTIME_DIR" ""
+  if not d.is_empty
+    return d
+  xdg = env.get_env_or "XDG_RUNTIME_DIR" ""
+  if not xdg.is_empty
+    return "$xdg/latch"
+  "/tmp/latch"
+
+def backups_dir -> String
+  "${data_dir}/backups"
+
+def settings_path -> String
+  "${config_dir}/settings.json"
+
+def hearth_settings_path -> String
+  base = dirs.config_dir ?? "."
+  "$base/hearth/settings.json"
+
+def portal_restore_token_path -> String
+  "${cache_dir}/portal_restore_token"
+
+def autotype_history_path -> String
+  "${data_dir}/autotype-history.json"
+
+def login_check_path -> String
+  "${data_dir}/login-check.json"
+
+def browser_socket_path -> String
+  xdg = env.get_env_or "XDG_RUNTIME_DIR" ""
+  if not xdg.is_empty
+    return "$xdg/io.github.benwbooth.Latch.BrowserServer"
+  "${runtime_dir}/browser.sock"
+
+def keepassxc_compat_socket_path -> String
+  xdg = env.get_env_or "XDG_RUNTIME_DIR" ""
+  if not xdg.is_empty
+    return "$xdg/app/org.keepassxc.KeePassXC/org.keepassxc.KeePassXC.BrowserServer"
+  "/tmp/org.keepassxc.KeePassXC.BrowserServer"
+
+def keepassxc_legacy_compat_socket_path -> String
+  xdg = env.get_env_or "XDG_RUNTIME_DIR" ""
+  if not xdg.is_empty
+    return "$xdg/org.keepassxc.KeePassXC.BrowserServer"
+  "/tmp/org.keepassxc.KeePassXC.BrowserServer"

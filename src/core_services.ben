@@ -1,0 +1,154 @@
+## System integration: Quick Unlock (Polkit/fprintd), Secret Service keyring, Email/SMS OTP codes, Login Check, Clipboard, & Tray.
+import fs
+import env
+import process
+import string
+import json
+import core_paths
+import core_security
+import core_vault
+import core_generator
+import core_json
+
+struct LoginCheckItem
+  uuid: String
+  title: String
+  url: String
+  status: String
+  detail: String
+  checked_at: String
+
+def system_auth_supported -> bool
+  (not (process.which "pkexec").is_empty) or (not (process.which "fprintd-verify").is_empty) or (not (process.which "busctl").is_empty)
+
+def keyring_supported -> bool
+  if not (env.get_env_or "LATCH_NO_KEYRING" "").is_empty
+    return false
+  if not (process.which "secret-tool").is_empty
+    return true
+  if not (process.which "busctl").is_empty
+    r = process.run_cmd "busctl" ["--user", "status", "org.freedesktop.secrets"]
+    return r.is_ok
+  false
+
+def keyring_store_password vault_path:String pw:String -> bool
+  if not keyring_supported or pw.is_empty
+    return false
+  if (process.which "secret-tool").is_empty
+    return false
+  env.set_env "LATCH_KR_PW" pw
+  res = process.run_sh "printf '%s' \"\$LATCH_KR_PW\" | secret-tool store --label=\"Latch: ${vault_path}\" application latch vault \"${vault_path}\""
+  env.set_env "LATCH_KR_PW" ""
+  res.is_ok
+
+def keyring_clear_passwords -> ()
+  if keyring_supported
+    _ = process.run_cmd "secret-tool" ["clear", "application", "latch"]
+  ()
+
+def quick_unlock_authenticate method:String -> bool
+  if method == "fingerprint"
+    if not (process.which "fprintd-verify").is_empty
+      r = process.run_cmd "fprintd-verify" []
+      return r.is_ok
+  if not (process.which "busctl").is_empty
+    r = process.run_cmd "busctl" ["--system", "status", "org.freedesktop.PolicyKit1"]
+    return r.is_ok
+  false
+
+def copy_to_clipboard text:String is_secret:bool clear_secs:i64 -> bool
+  if text.is_empty
+    return false
+  if not (process.which "wl-copy").is_empty
+    escaped = string.replace_all text ["'", "'\\''"]
+    if is_secret
+      mut cmd = "printf '%s' '$escaped' | wl-copy --type text/plain"
+      if clear_secs > 0
+        cmd = "printf '%s' '$escaped' | wl-copy && (sleep ${clear_secs}; wl-copy --clear) >/dev/null 2>&1 &"
+      _ = process.run_sh cmd
+    else
+      _ = process.run_sh "printf '%s' '$escaped' | wl-copy"
+    return true
+  if not (process.which "xclip").is_empty
+    escaped = string.replace_all text ["'", "'\\''"]
+    _ = process.run_sh "printf '%s' '$escaped' | xclip -selection clipboard"
+    return true
+  false
+
+def open_external_url raw_url:String -> ()
+  u = raw_url.trim
+  if u.is_empty
+    return ()
+  if not (process.which "xdg-open").is_empty
+    _ = process.run_sh "xdg-open '${string.replace_all u ["'", "'\\''"]}' >/dev/null 2>&1 &"
+  ()
+
+def email_codes_recent host:String since_secs:i64 -> String
+  if (process.which "busctl").is_empty
+    return ""
+  res = process.run_cmd "busctl" ["--user", "call", "org.craft.Almanac.Codes", "/Codes", "org.craft.Almanac.Codes", "RecentCode", "sx", host, "$since_secs"]
+  if not res.is_ok
+    return ""
+  out = res.unwrap.trim
+  q1 = string.index_of out "\""
+  if q1 >= 0
+    mut rest = out[(q1 + 1):]
+    if rest.ends_with "\""
+      rest = rest[0:(rest.length - 1)]
+    return rest.replace "\\\"" "\""
+  ""
+
+def fetch_signin_code site:String minutes:i64 -> String
+  mut mins = minutes
+  if mins <= 0
+    mins = 10
+  since = time_unix_secs - mins * 60
+  ec = email_codes_recent site since
+  if not ec.is_empty
+    jv = core_json.parse_json ec
+    c = core_json.j_str_or (core_json.j_get jv "code") ""
+    if not c.is_empty
+      frm = core_json.j_str_or (core_json.j_get jv "from") "email"
+      return "$c (from $frm)"
+  ""
+
+def audit_vault_logins v:core_vault.Vault -> Array[LoginCheckItem]
+  mut out: Array[LoginCheckItem] = []
+  mut pws: Array[String] = []
+  for e in v.entries
+    if not e.in_recycle_bin
+      pws.push e.password
+  for e in v.entries
+    if e.in_recycle_bin
+      continue
+    mut dup_count: i64 = 0
+    for p in pws
+      if (not e.password.is_empty) and p == e.password
+        dup_count += 1
+    st = core_generator.evaluate_strength e.password
+    mut status = "ok"
+    mut detail = "Strong (${st.entropy_bits} bits)"
+    if e.password.is_empty
+      status = "missing"
+      detail = "No password saved"
+    elif dup_count > 1
+      status = "reused"
+      detail = "Password reused across $dup_count entries"
+    elif st.score <= 1
+      status = "weak"
+      detail = "Weak password (${st.entropy_bits} bits)"
+    elif e.totp_uri.is_empty and (not e.url.is_empty)
+      status = "no-2fa"
+      detail = "Strong password; no 2FA TOTP configured"
+    out.push (LoginCheckItem {
+      uuid: e.uuid,
+      title: e.title,
+      url: e.url,
+      status,
+      detail,
+      checked_at: "${time_unix_secs}"
+    })
+  out
+
+def tray_supported -> bool
+  not (process.which "busctl").is_empty

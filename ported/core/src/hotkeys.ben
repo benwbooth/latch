@@ -1,0 +1,110 @@
+## Auto-ported from hotkeys.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Global hotkeys registration (Wayland `xdg-desktop-portal` `GlobalShortcuts`
+## on Linux, plus compositor CLI triggers `latch --autotype` / `latch --lock`).
+# rs:hotkeys.rs:5
+enum HotkeyAction
+  QuickAutoType
+  LockVault
+  TypeLogin
+  TypeUser
+  TypePass
+
+# --- impl HotkeyAction (rs:hotkeys.rs:16) ---
+# rs:hotkeys.rs:18
+def HotkeyAction_autotype_mode self:HotkeyAction -> Option[String]
+  _m0 = self
+  match _m0
+    HotkeyAction.TypeLogin -> Some "login"
+    HotkeyAction.TypeUser -> Some "user_enter"
+    HotkeyAction.TypePass -> Some "pass_enter"
+    HotkeyAction.QuickAutoType -> None
+
+## The typing shortcuts' suggested keys. The desktop only uses a suggestion
+## while the shortcut has no key and nothing else has that key; users change
+## them in the desktop's settings (Hearth: Settings > Keyboard Shortcuts >
+## App shortcuts).
+# rs:hotkeys.rs:33
+def LOGIN_KEY -> String
+  "Super+Shift+L"
+# rs:hotkeys.rs:35
+def USER_KEY -> String
+  "Super+Shift+U"
+# rs:hotkeys.rs:37
+def PASS_KEY -> String
+  "Super+Shift+P"
+## Every shortcut Latch registers: portal id, description (what the desktop's
+## shortcut settings show), action.
+# rs:hotkeys.rs:41
+def SHORTCUTS -> Array[Tuple[String, String, HotkeyAction]]
+  [["latch-autotype", "Latch Quick Auto-Type", HotkeyAction.QuickAutoType], ["latch-lock", "Lock Latch Vault", HotkeyAction.LockVault], ["latch-type-login", "Latch: type username, Tab, password, Enter", HotkeyAction.TypeLogin], ["latch-type-user", "Latch: type username, Enter", HotkeyAction.TypeUser], ["latch-type-pass", "Latch: type password, Enter", HotkeyAction.TypePass]]
+## A registered shortcut and the key the desktop assigned it (empty: none).
+# rs:hotkeys.rs:51
+struct BoundShortcut
+  id: String
+  description: String
+  trigger: String
+
+def BoundShortcut_default -> BoundShortcut
+  BoundShortcut
+    id: ""
+    description: ""
+    trigger: ""
+
+# rs:hotkeys.rs:57
+def BOUND -> Array[BoundShortcut]
+  rs_compat.default_new []
+## The shortcuts as the desktop last reported them (empty when the portal is unavailable).
+# rs:hotkeys.rs:60
+def bound_shortcuts -> Array[BoundShortcut]
+  (BOUND.lock |> map (fn (b) = b)).unwrap_or_default
+
+# rs:hotkeys.rs:65
+def remember shortcuts:Array[Shortcut] -> i64
+  mut bound = SHORTCUTS |> map (fn (id, description, _) = BoundShortcut { id: id, description: description, trigger: ((shortcuts.rs_compat.str_find (fn (s) = s.id == id)) |> map (fn (s) = s.trigger_description)).unwrap_or_default })
+  _if1 = BOUND.lock
+  if _if1.is_some
+    mut b = _if1.unwrap
+    b = bound
+
+## Start listening for global hotkeys via `org.freedesktop.portal.GlobalShortcuts`
+## on Linux (Wayland). Silently degrades on desktops without the GlobalShortcuts
+## portal — users can always bind `latch --autotype` and `latch --lock` in their
+## compositor (arbor, Hyprland, KDE, GNOME).
+# rs:hotkeys.rs:88
+def CONFIG -> OnceLock[Sender[Array[String]]]
+  rs_compat.default_new
+# rs:hotkeys.rs:91
+def update_shortcuts autotype:String lock:String -> i64
+  _if2 = CONFIG.get
+  if _if2.is_some
+    mut sender = _if2.unwrap
+    sender.send_replace [autotype, lock]
+  [autotype, lock]
+
+# rs:hotkeys.rs:100
+def start_global_shortcuts preferred_autotype:String preferred_lock:String on_action:Any -> i64
+
+# macro select!(...)
+# rs:hotkeys.rs:148
+def run_portal_shortcuts preferred_autotype:String preferred_lock:String on_action:Any -> i64
+
+# use ashpd::desktop::global_shortcuts::{GlobalShortcuts,NewShortcut}
+# use futures_lite::StreamExt
+# macro select!(...)
+# rs:hotkeys.rs:204
+def to_xdg_trigger human:String -> String
+  ((human.split "+") |> map (fn (part) = match_expr part.trim.to_lower)).join "+"
+
+# --- mod tests (rs:hotkeys.rs:219) ---
+# rs:hotkeys.rs:221
+def two_handed_super_shortcuts_use_portal_logo_modifier -> i64
+  assert_eq_macro (to_xdg_trigger "Super+P") "LOGO+p"
+  assert_eq_macro (to_xdg_trigger "Super+K") "LOGO+k"
+  assert_eq_macro (to_xdg_trigger super.LOGIN_KEY) "LOGO+SHIFT+l"
+

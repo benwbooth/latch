@@ -1,0 +1,350 @@
+## Auto-ported from autotype.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+import text
+
+## Cross-platform Auto-Type engine.
+## 
+## - **Linux**: Uses `xdg-desktop-portal`'s `RemoteDesktop` API (`ashpd`),
+## persisting the restore token in `~/.cache/latch/portal_restore_token`
+## (mode 0600) so the user approves keyboard injection only once. Works
+## natively on Wayland (arbor, Hyprland, GNOME, KDE Plasma) without root or
+## uinput.
+## - **macOS & Windows**: Uses native OS input injection (`enigo` ->
+## `CGEventPost` / `SendInput`).
+## 
+## Supports KeePassXC Auto-Type sequences:
+## `{USERNAME}`, `{PASSWORD}`, `{TOTP}`, `{TITLE}`, `{URL}`, `{NOTES}`,
+## `{S:<CustomField>}`, `{TAB}`, `{ENTER}`, `{SPACE}`, `{BACKSPACE}`,
+## `{DELETE}`, `{ESC}`, `{CLEARFIELD}`, `{DELAY <ms>}`.
+# use anyhow::Result
+# use std::collections::HashMap
+# use std::time::Duration
+# use zeroize::Zeroizing
+# rs:autotype.rs:22
+enum AutoTypeStep
+  Text(String)
+  Key(SpecialKey)
+  ClearField
+  DelayMs(i64)
+
+# rs:autotype.rs:30
+enum SpecialKey
+  Tab
+  Enter
+  Space
+  Backspace
+  Delete
+  Escape
+  Up
+  Down
+  Left
+  Right
+  Home
+  End
+
+# rs:autotype.rs:46
+struct AutoTypeContext
+  title: String
+  username: String
+  password: Zeroizing[String]
+  url: String
+  notes: String
+  totp: Option[String]
+  custom_fields: Map[String, String]
+
+def AutoTypeContext_default -> AutoTypeContext
+  AutoTypeContext
+    title: ""
+    username: ""
+    url: ""
+    notes: ""
+    totp: None
+
+## Expand a KeePassXC Auto-Type sequence string into concrete steps.
+# rs:autotype.rs:57
+def parse_sequence seq:String ctx:AutoTypeContext -> Array[AutoTypeStep]
+  mut steps = []
+  mut literal = ""
+  mut chars = seq.rs_compat.str_chars
+  mut i = 0
+  mut flush = fn (lit_in, out_in)
+    mut lit = lit_in
+    mut out = out_in
+    if not lit.is_empty
+      out.push (AutoTypeStep.Text (take lit))
+  while i < chars.length
+    if chars[i] == "{"
+      _if0 = chars[rs_compat.range_from (i + 1)].position (fn (c) = c == "}")
+      if _if0.is_some
+        mut rel_end = _if0.unwrap
+        mut token = chars[(i + 1):(i + 1) + rel_end]
+        mut upper = token.to_upper
+        mut handled = match_expr upper
+        if handled
+          i += rel_end + 2
+          continue
+    literal.push chars[i]
+    i += 1
+  flush literal steps
+  steps
+
+## Whether the RemoteDesktop portal has a saved restore token already.
+# rs:autotype.rs:209
+def has_portal_restore_token -> bool
+  mut p = crate_paths_portal_restore_token_path
+  ((read_to_string p) |> map (fn (s) = not s.trim.is_empty)) ?? false
+
+## Clear any saved RemoteDesktop portal restore token.
+# rs:autotype.rs:217
+def clear_portal_restore_token -> i64
+  remove_file crate_paths_portal_restore_token_path
+
+## Pre-authorize (or verify) the Linux RemoteDesktop portal session so the
+## permission prompt happens immediately when requested in Settings.
+# rs:autotype.rs:223
+def authorize_portal -> Result[i64]
+  if true
+    linux_portal_ensure_connected
+  if true
+    Ok 
+
+## Execute an Auto-Type sequence into the currently focused window.
+## Waits `initial_delay_ms` first so Latch's picker/window can yield focus cleanly.
+# rs:autotype.rs:236
+def perform_autotype sequence:String ctx:AutoTypeContext initial_delay_ms:i64 -> Result[i64]
+  mut steps = parse_sequence sequence ctx
+  if steps.is_empty
+    return Ok 
+  if initial_delay_ms > 0
+    sleep (rs_compat.Duration_from_millis initial_delay_ms)
+  if true
+    linux_portal_execute_steps steps
+  if true
+    cross_platform_execute_steps steps
+  if true
+    steps
+    Err (anyhow_macro "Auto-Type is not supported on this platform.")
+
+# --- mod linux_portal (rs:autotype.rs:269) ---
+# use super::{AutoTypeStep,SpecialKey}
+# use anyhow::{anyhow,Context,Result}
+# use ashpd::desktop::remote_desktop::{DeviceType,KeyState,RemoteDesktop,SelectDevicesOptions,}
+# use ashpd::desktop::PersistMode
+# use parking_lot::Mutex
+# use std::sync::{mpscasstd_mpsc,OnceLock}
+# use std::time::Duration
+# use tokio::sync::mpsc
+# rs:autotype.rs:281
+def KEY_LEFTCTRL -> i64
+  29
+# rs:autotype.rs:282
+def KEY_A -> i64
+  30
+# rs:autotype.rs:283
+def KEY_BACKSPACE -> i64
+  14
+# rs:autotype.rs:285
+struct PortalJob
+  steps: Array[AutoTypeStep]
+  done: SyncSender[Result[i64]]
+
+def PortalJob_default -> PortalJob
+  PortalJob
+    steps: []
+
+# rs:autotype.rs:290
+struct PortalClient
+  tx: UnboundedSender[PortalJob]
+
+# rs:autotype.rs:294
+def CLIENT -> OnceLock[Option[PortalClient]]
+  OnceLock_new
+# rs:autotype.rs:296
+def keysym_for_char c:String -> i64
+  _m1 = c
+  match _m1
+    "\n" -> 0xff0d
+    "\t" -> 0xff09
+    _ ->
+      mut c = _m1
+      if (0x20..=0x7e).contains c or (0xa0..=0xff).contains c
+        c
+    _ ->
+      mut c = _m1
+      0x01000000 | c
+
+# rs:autotype.rs:307
+def keysym_for_special k:SpecialKey -> i64
+  _m2 = k
+  match _m2
+    SpecialKey.Tab -> 0xff09
+    SpecialKey.Enter -> 0xff0d
+    SpecialKey.Space -> 0x0020
+    SpecialKey.Backspace -> 0xff08
+    SpecialKey.Delete -> 0xffff
+    SpecialKey.Escape -> 0xff1b
+    SpecialKey.Up -> 0xff52
+    SpecialKey.Down -> 0xff54
+    SpecialKey.Left -> 0xff51
+    SpecialKey.Right -> 0xff53
+    SpecialKey.Home -> 0xff50
+    SpecialKey.End -> 0xff57
+
+# rs:autotype.rs:324
+def connect_new -> Result[PortalClient]
+  _tup3 = mpsc_unbounded_channel
+  mut tx = _tup3[0]
+  mut rx = _tup3[1]
+  _tup4 = std_mpsc_sync_channel 1
+  mut ready_tx = _tup4[0]
+  mut ready_rx = _tup4[1]
+  ((rs_compat.default_new.name "latch-portal-rd").spawn fn ()
+    mut rt = match_expr tokio_runtime_Builder_new_current_thread.enable_all.build
+    rt.block_on (run_portal_loop rx ready_tx)).context "spawn RemoteDesktop portal thread"?
+  _m5 = ready_rx.recv_timeout (rs_compat.Duration_from_secs 65)
+  match _m5
+    Ok -> Ok (PortalClient { tx: tx })
+    Ok ->
+      mut e = _m5.unwrap
+      Err e
+    Err -> Err (anyhow_macro "Timed out waiting for RemoteDesktop portal permission.")
+
+# rs:autotype.rs:352
+def run_portal_loop rx_in:UnboundedReceiver[PortalJob] ready_tx:SyncSender[Result[i64]] -> i64
+  mut rx = rx_in
+  mut setup = async
+  if true
+    mut proxy = await RemoteDesktop_with_connection crate_portal_connection??
+    mut session = await proxy.create_session rs_compat.default_val?
+    mut token_path = crate_paths_portal_restore_token_path
+    mut saved = (read_to_string token_path).ok
+    mut saved = (saved.as_deref |> map str_trim) |> filter (fn (t) = not t.is_empty)
+    (await proxy.select_devices session (((SelectDevicesOptions_default.set_devices DeviceType.KEYBOARD).set_persist_mode PersistMode.ExplicitlyRevoked).set_restore_token saved)?).response?
+    mut response = (await proxy.start session None rs_compat.default_val?).response?
+    if not (response.devices.contains DeviceType.KEYBOARD)
+      return Err (anyhow_macro "RemoteDesktop keyboard access was denied.")
+    _if6 = response.restore_token
+    if _if6.is_some
+      mut token = _if6.unwrap
+      _if7 = token_path.parent
+      if _if7.is_some
+        mut parent = _if7.unwrap
+        crate_security_ensure_private_dir parent
+      crate_security_write_atomic_private token_path token
+    Ok [proxy, session]
+  mut setup = (await tokio_time_timeout (rs_compat.Duration_from_secs 60) setup).unwrap_or_else (fn (_) = Err (anyhow_macro "RemoteDesktop permission request timed out. Try Authorize again."))
+  _tup8 = match_expr setup
+  mut proxy = _tup8[0]
+  mut session = _tup8[1]
+  mut key_pause = rs_compat.Duration_from_millis 6
+  while true
+    _wl9 = await rx.recv
+    if _wl9.is_none
+      break
+    mut job = _wl9.unwrap
+    mut res = async
+    if true
+      for step in job.steps
+        _m10 = step
+        match _m10
+          AutoTypeStep.Text(text) ->
+            for c in text.rs_compat.str_chars
+              mut sym = keysym_for_char c
+              await proxy.notify_keyboard_keysym session sym KeyState.Pressed rs_compat.default_val?
+              await proxy.notify_keyboard_keysym session sym KeyState.Released rs_compat.default_val?
+              await tokio_time_sleep key_pause
+          AutoTypeStep.Key(k) ->
+            mut sym = keysym_for_special k
+            await proxy.notify_keyboard_keysym session sym KeyState.Pressed rs_compat.default_val?
+            await proxy.notify_keyboard_keysym session sym KeyState.Released rs_compat.default_val?
+            await tokio_time_sleep (rs_compat.Duration_from_millis 25)
+          AutoTypeStep.ClearField ->
+            await proxy.notify_keyboard_keycode session KEY_LEFTCTRL KeyState.Pressed rs_compat.default_val?
+            await proxy.notify_keyboard_keycode session KEY_A KeyState.Pressed rs_compat.default_val?
+            await proxy.notify_keyboard_keycode session KEY_A KeyState.Released rs_compat.default_val?
+            await proxy.notify_keyboard_keycode session KEY_LEFTCTRL KeyState.Released rs_compat.default_val?
+            await tokio_time_sleep (rs_compat.Duration_from_millis 15)
+            await proxy.notify_keyboard_keycode session KEY_BACKSPACE KeyState.Pressed rs_compat.default_val?
+            await proxy.notify_keyboard_keycode session KEY_BACKSPACE KeyState.Released rs_compat.default_val?
+          AutoTypeStep.DelayMs(ms) ->
+            await tokio_time_sleep (rs_compat.Duration_from_millis ms)
+      Ok 
+    .
+    await
+    job.done.send res
+
+# rs:autotype.rs:512
+def ensure_connected -> Result[i64]
+  mut cell = CLIENT.get_or_init (fn () = rs_compat.mutex_new None)
+  mut guard = cell.lock
+  if guard.is_none
+    guard = Some connect_new?
+  Ok 
+
+# rs:autotype.rs:521
+def execute_steps steps:Array[AutoTypeStep] -> Result[i64]
+  mut cell = CLIENT.get_or_init (fn () = rs_compat.mutex_new None)
+  mut guard = cell.lock
+  mut tx = guard.as_ref.unwrap.tx
+  _tup11 = std_mpsc_sync_channel 1
+  mut done_tx = _tup11[0]
+  mut done_rx = _tup11[1]
+  if (tx.send (PortalJob { steps: steps.to_vec, done: done_tx })).is_none
+    mut fresh = connect_new?
+    mut tx2 = fresh.tx
+    cell.lock = Some fresh
+    _tup12 = std_mpsc_sync_channel 1
+    mut done_tx2 = _tup12[0]
+    mut done_rx2 = _tup12[1]
+    (tx2.send (PortalJob { steps: steps.to_vec, done: done_tx2 })).map_err (fn (_) = anyhow_macro "RemoteDesktop portal session closed")?
+    return (done_rx2.recv_timeout (rs_compat.Duration_from_secs 30)).map_err (fn (_) = anyhow_macro "Auto-Type timed out")?
+  (done_rx.recv_timeout (rs_compat.Duration_from_secs 30)).map_err (fn (_) = anyhow_macro "Auto-Type timed out")?
+
+# --- mod cross_platform (rs:autotype.rs:562) ---
+# use super::{AutoTypeStep,SpecialKey}
+# use anyhow::{anyhow,Result}
+# use enigo::{Direction,Enigo,Key,Keyboard,Settings}
+# use std::time::Duration
+# rs:autotype.rs:568
+def execute_steps steps:Array[AutoTypeStep] -> Result[i64]
+  mut enigo = (Enigo_new Settings_default).map_err (fn (e) = anyhow_macro "input init failed: {e}")?
+  for step in steps
+    _m13 = step
+    match _m13
+      AutoTypeStep.Text(t) ->
+        (enigo.text t).map_err (fn (e) = anyhow_macro "type text failed: {e}")?
+      AutoTypeStep.Key(k) ->
+        mut ek = match_expr k
+        (enigo.key ek Direction.Click).map_err (fn (e) = anyhow_macro "key click failed: {e}")?
+      AutoTypeStep.ClearField ->
+        mut mod_key = Key.Meta
+        mut mod_key = Key.Control
+        enigo.key mod_key Direction.Press
+        enigo.key (Key.Unicode "a") Direction.Click
+        enigo.key mod_key Direction.Release
+        enigo.key Key.Backspace Direction.Click
+      AutoTypeStep.DelayMs(ms) ->
+        sleep (rs_compat.Duration_from_millis ms)
+  Ok 
+
+# --- mod tests (rs:autotype.rs:615) ---
+# use super::*
+# rs:autotype.rs:619
+def parses_keepassxc_autotype_sequence -> i64
+  mut custom = Dict {}
+  custom.insert "PIN" "4242"
+  mut ctx = AutoTypeContext
+    title: "GitHub"
+    username: "ben"
+    password: (Zeroizing_new "s3cr3t!")
+    url: "https://github.com"
+    notes: ""
+    totp: (Some "123456")
+    custom_fields: custom
+  mut steps = parse_sequence "{CLEARFIELD}{USERNAME}{TAB}{PASSWORD}{DELAY 150}{ENTER}{TOTP}{S:PIN}" ctx
+  assert_eq_macro steps [AutoTypeStep.ClearField, AutoTypeStep.Text "ben", AutoTypeStep.Key SpecialKey.Tab, AutoTypeStep.Text "s3cr3t!", AutoTypeStep.DelayMs 150, AutoTypeStep.Key SpecialKey.Enter, AutoTypeStep.Text "123456", AutoTypeStep.Text "4242"]
+

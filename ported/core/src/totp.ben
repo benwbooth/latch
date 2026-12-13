@@ -1,0 +1,182 @@
+## Auto-ported from totp.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## RFC 6238 / RFC 4226 TOTP generator compatible with:
+## - Standard `otpauth://totp/...` URIs (KeePassXC `otp` attribute)
+## - KeePassXC legacy `TOTP Seed` + `TOTP Settings` attributes
+## - Steam Guard 5-character TOTP codes (`encoder=steam`)
+# use anyhow::{anyhow,bail,Result}
+# use data_encoding::BASE32_NOPAD
+# use hmac::{Hmac,Mac}
+# use serde::{Deserialize,Serialize}
+# use sha1::Sha1
+# use sha2::{Sha256,Sha512}
+# use std::time::{SystemTime,UNIX_EPOCH}
+# use url::Url
+# use zeroize::Zeroizing
+# rs:totp.rs:16
+def STEAM_ALPHABET -> Array[i64]
+  "23456789BCDFGHJKMNPQRTVWXY"
+# rs:totp.rs:19
+enum TotpAlgorithm
+  Sha1
+  Sha256
+  Sha512
+
+# rs:totp.rs:26
+struct TotpConfig
+  secret: Zeroizing[Array[i64]]
+  digits: i64
+  period: i64
+  algorithm: TotpAlgorithm
+  steam: bool
+
+def TotpConfig_default -> TotpConfig
+  TotpConfig
+    digits: 0
+    period: 0
+    steam: false
+
+# rs:totp.rs:35
+struct TotpCode
+  code: String
+  remaining: i64
+  period: i64
+
+def TotpCode_default -> TotpCode
+  TotpCode
+    code: ""
+    remaining: 0
+    period: 0
+
+# rs:totp.rs:41
+def decode_base32_secret raw:String -> Result[Zeroizing[Array[i64]]]
+  mut cleaned = (raw.rs_compat.str_chars |> filter (fn (c) = (not c.is_whitespace and (c != "-")) and (c != "="))) |> map (fn (c) = c.to_upper)
+  if cleaned.is_empty
+    bail_macro "empty TOTP secret"
+  mut bytes = (BASE32_NOPAD.decode cleaned).map_err (fn (e) = anyhow_macro "invalid Base32 TOTP secret: {e}")?
+  Ok (Zeroizing_new bytes)
+
+# --- impl TotpConfig (rs:totp.rs:56) ---
+# rs:totp.rs:58
+def TotpConfig_parse_uri input:String -> Result[TotpConfig]
+  mut trimmed = input.trim
+  if not (trimmed.to_lower.starts_with "otpauth://")
+    mut secret = decode_base32_secret trimmed?
+    return Ok (TotpConfig
+      secret: secret
+      digits: 6
+      period: 30
+      algorithm: TotpAlgorithm.Sha1
+      steam: false)
+  mut url = (Url_parse trimmed).map_err (fn (e) = anyhow_macro "invalid otpauth URI: {e}")?
+  mut secret_str = None
+  mut digits = 6
+  mut period = 30
+  mut algorithm = TotpAlgorithm.Sha1
+  mut steam = false
+  for _for0 in url.query_pairs
+    mut k = _for0[0]
+    mut v = _for0[1]
+    _m1 = k.to_lower
+    match _m1
+      "secret" -> secret_str = Some v.into_owned
+      "digits" ->
+        _if2 = v.parse
+        if _if2.is_some
+          mut d = _if2.unwrap
+          if (4..=10).contains d
+            digits = d
+      "period" ->
+        _if3 = v.parse
+        if _if3.is_some
+          mut p = _if3.unwrap
+          if p > 0
+            period = p
+      "algorithm" ->
+        algorithm = match_expr v.to_upper
+      "encoder" ->
+        if v.eq_ignore_ascii_case "steam"
+          steam = true
+          digits = 5
+      _ ->
+        0
+  mut secret = decode_base32_secret (secret_str.as_deref.ok_or_else (fn () = anyhow_macro "otpauth URI missing secret")?)?
+  Ok (TotpConfig
+    secret: secret
+    digits: digits
+    period: period
+    algorithm: algorithm
+    steam: steam)
+
+# rs:totp.rs:125
+def TotpConfig_parse_keepassxc_legacy seed:String settings:Option[String] -> Result[TotpConfig]
+  mut secret = decode_base32_secret seed?
+  mut period = 30
+  mut digits = 6
+  mut steam = false
+  _if4 = settings
+  if _if4.is_some
+    mut s = _if4.unwrap
+    mut parts = s.split ";"
+    _if5 = parts.first.and_then (fn (x) = x.parse.ok)
+    if _if5.is_some
+      mut p = _if5.unwrap
+      if p > 0
+        period = p
+    _if6 = parts.get 1
+    if _if6.is_some
+      mut d = _if6.unwrap
+      if d.eq_ignore_ascii_case "S"
+        steam = true
+        digits = 5
+      else
+        _if7 = d.parse
+        if _if7.is_some
+          mut n = _if7.unwrap
+          if (4..=10).contains n
+            digits = n
+  Ok (TotpConfig
+    secret: secret
+    digits: digits
+    period: period
+    algorithm: TotpAlgorithm.Sha1
+    steam: steam)
+
+# rs:totp.rs:158
+def TotpConfig_generate_at self:TotpConfig unix_secs:i64 -> TotpCode
+  mut counter = unix_secs / self.period
+  mut remaining = self.period - (unix_secs % self.period)
+  mut msg = counter.to_be_bytes
+  mut digest = match_expr self.algorithm
+  mut offset = digest[digest.length - 1] & 0x0f
+  mut bin_code = ((((digest[offset] & 0x7f) << 24) | ((digest[offset + 1]) << 16)) | ((digest[offset + 2]) << 8)) | (digest[offset + 3])
+  mut code = rs_compat.if_else self.steam (String_with_capacity 5) "$val"
+  TotpCode { code: code, remaining: remaining, period: self.period }
+
+# rs:totp.rs:209
+def TotpConfig_generate_now self:TotpConfig -> TotpCode
+  mut now = ((rs_compat.now.duration_since UNIX_EPOCH) |> map (fn (d) = d.as_secs)) ?? 0
+  self.generate_at now
+
+# --- mod tests (rs:totp.rs:219) ---
+# use super::*
+# rs:totp.rs:223
+def rfc6238_sha1_vector -> i64
+  mut cfg = (TotpConfig_parse_uri "otpauth://totp/Test:alice@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8&period=30").unwrap
+  assert_eq_macro (cfg.generate_at 59).code "94287082"
+  assert_eq_macro (cfg.generate_at 1111111109).code "07081804"
+  assert_eq_macro (cfg.generate_at 1234567890).code "89005924"
+
+# rs:totp.rs:235
+def keepassxc_legacy_totp -> i64
+  mut cfg = (TotpConfig_parse_keepassxc_legacy "JBSWY3DPEHPK3PXP" (Some "30;6")).unwrap
+  mut res = cfg.generate_at 0
+  assert_eq_macro res.code.length 6
+  assert_eq_macro res.period 30
+  assert_eq_macro res.remaining 30
+

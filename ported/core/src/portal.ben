@@ -1,0 +1,99 @@
+## Auto-ported from portal.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+import libc
+
+## A portal connection registered before process hardening hides /proc metadata.
+# --- mod linux (rs:portal.rs:3) ---
+# use anyhow::{Context,Result}
+# use ashpd::zbus::{self,wire::Variant}
+# use std::{collections::HashMap,sync::OnceLock,time::Duration}
+# rs:portal.rs:8
+def APP_ID -> String
+  "io.github.benwbooth.latch"
+# rs:portal.rs:9
+def CONNECTION -> OnceLock[Result[Connection, String]]
+  OnceLock_new
+# rs:portal.rs:11
+def ensure_desktop_entry -> Result[i64]
+  mut filename = "$APP_ID.desktop"
+  mut home = dirs_data_dir.context "Find application data directory"?
+  mut icon = home.join "icons/hicolor/scalable/apps/latch.svg"
+  if not icon.is_file
+    create_dir_all icon.parent.unwrap?
+    write icon (include_bytes_macro "../../icons/latch.svg")?
+  mut roots = [home]
+  roots.extend (split_paths ((var_os "XDG_DATA_DIRS").unwrap_or_else (fn () = "/usr/local/share:/usr/share")))
+  mut target = (home.join "applications").join filename
+  mut generated = (read_to_string target).ok.is_some_and (fn (s) = s.contains "X-Latch-Portal-Identity=true" or (s.contains "NoDisplay=true" and s.contains "Exec=latch %f"))
+  if roots.any fn (p)
+    mut path = (p.join "applications").join filename
+    path.is_file and not ((path == target) and generated)
+    return Ok 
+  mut executable = ((current_exe?.to_string_lossy.into_owned.replace ["\\", "\\\\"]).replace ["\"", "\\\""]).replace ["%", "%%"]
+  mut desktop = (((include_str_macro "../../data/latch.desktop").replace ["[Desktop Entry]", "[Desktop Entry]\nNoDisplay=true\nX-Latch-Portal-Identity=true"]).replace ["Exec=latch", "Exec=\"$executable\""]).replace ["Icon=latch", "Icon=${icon.display}"]
+  create_dir_all (home.join "applications")?
+  write target desktop?
+  Ok 
+
+## Call before loading secrets and before PR_SET_DUMPABLE=0. This requests
+## no keyboard permission; it only establishes the application's identity.
+# rs:portal.rs:55
+def initialize -> i64
+  CONNECTION.get_or_init fn ()
+    match ensure_desktop_entry
+      Err e ->
+        return Err "Install portal desktop identity: $e"
+      _ -> 0
+    _tup0 = sync_channel 1
+    mut tx = _tup0[0]
+    mut rx = _tup0[1]
+    match (rs_compat.default_new.name "latch-portal-bus").spawn fn ()
+      mut rt = match_expr tokio_runtime_Builder_new_current_thread.enable_all.build
+      rt.block_on async
+      if true
+        mut result = tokio_time_timeout (rs_compat.Duration_from_secs 5) async
+        if true
+          mut conn = await zbus_Connection_session?
+          await conn.call_method (Some "org.freedesktop.portal.Desktop") "/org/freedesktop/portal/desktop" (Some "org.freedesktop.host.portal.Registry") "Register" [APP_ID, Dict {}]?
+          Ok conn
+        ((await )).map_err (fn (_) = "Portal registration timed out")).and_then (fn (r) = r.map_err (fn (e) = e))
+        mut keep_alive = result.is_some
+        tx.send result
+        if keep_alive
+          await pending
+      )
+      Err e ->
+        return Err e
+      _ -> 0
+    (rx.recv_timeout (rs_compat.Duration_from_secs 6)).unwrap_or_else (fn (_) = Err "Portal registration timed out")
+
+# rs:portal.rs:105
+def connection -> Result[Connection]
+  _m1 = CONNECTION.get
+  match _m1
+    Some ->
+      mut conn = _m1.unwrap
+      Ok conn
+    Some ->
+      mut error = _m1.unwrap
+      bail_macro "Desktop portal registration failed: {error}"
+    None -> bail_macro "Desktop portal identity was not registered before process hardening."
+
+# use linux::{connection,initialize}
+# rs:portal.rs:119
+def initialize -> i64
+  0
+
+# --- mod tests (rs:portal.rs:122) ---
+# rs:portal.rs:125
+def live_hardened_portal_authorization -> i64
+  initialize
+  mut _connection = connection.expect "Register portal identity"
+  crate_security_harden_process
+  crate_autotype_authorize_portal.expect "Authorize keyboard while process is hardened"
+  assert_eq_macro (libc.prctl libc.PR_GET_DUMPABLE) 0
+

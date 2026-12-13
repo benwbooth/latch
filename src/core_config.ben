@@ -1,0 +1,263 @@
+## Persistent application settings, recent vaults, cloud links, and Hearth appearance integration.
+import fs
+import env
+import json
+import core_paths
+import core_security
+import core_json
+
+struct RecentVault
+  path: String
+  keyfile: String
+  name: String
+  last_opened: String
+
+struct CloudSyncLink
+  vault_path: String
+  remote: String
+  display_name: String
+  remote_path: String
+  interval_secs: i64
+  sync_on_save: bool
+  last_synced: String
+  last_remote_hash: String
+
+struct AppSettings
+  quick_unlock: bool = false
+  save_password_in_keyring: bool = false
+  appearance: String = "auto"
+  auto_lock_secs: i64 = 600
+  lock_on_screen_lock: bool = true
+  lock_on_sleep: bool = true
+  clipboard_clear_secs: i64 = 20
+  close_to_tray: bool = true
+  lock_on_close: bool = true
+  minimize_to_tray: bool = true
+  start_minimized: bool = false
+  browser_integration: bool = true
+  keepassxc_compat_socket: bool = true
+  browser_confirm_access: bool = true
+  default_autotype_sequence: String = "{USERNAME}{TAB}{PASSWORD}{ENTER}"
+  global_autotype_hotkey: String = "Super+P"
+  global_lock_hotkey: String = "Super+K"
+  recent_vaults: Array[RecentVault] = []
+  cloud_links: Array[CloudSyncLink] = []
+
+struct HearthAppearance
+  mode: String
+  accent_r: i64
+  accent_g: i64
+  accent_b: i64
+  available: bool
+
+def settings_default -> AppSettings
+  AppSettings {
+    quick_unlock: false,
+    save_password_in_keyring: false,
+    appearance: "auto",
+    auto_lock_secs: 600,
+    lock_on_screen_lock: true,
+    lock_on_sleep: true,
+    clipboard_clear_secs: 20,
+    close_to_tray: true,
+    lock_on_close: true,
+    minimize_to_tray: true,
+    start_minimized: false,
+    browser_integration: true,
+    keepassxc_compat_socket: true,
+    browser_confirm_access: true,
+    default_autotype_sequence: "{USERNAME}{TAB}{PASSWORD}{ENTER}",
+    global_autotype_hotkey: "Super+P",
+    global_lock_hotkey: "Super+K",
+    recent_vaults: [],
+    cloud_links: []
+  }
+
+def settings_load -> AppSettings
+  mut st = settings_default
+  p = core_paths.settings_path
+  if not (fs.path_exists p)
+    return st
+  raw = (fs.read_text p) ?? ""
+  if raw.trim.is_empty
+    return st
+  jv = core_json.parse_json raw
+  if (core_json.j_kind jv) != "obj"
+    return st
+
+  st.quick_unlock = core_json.j_bool_or (core_json.j_get jv "quick_unlock") false
+  st.save_password_in_keyring = core_json.j_bool_or (core_json.j_get jv "save_password_in_keyring") false
+  st.appearance = core_json.j_str_or (core_json.j_get jv "appearance") "auto"
+  st.auto_lock_secs = core_json.j_int_or (core_json.j_get jv "auto_lock_secs") 600
+  st.lock_on_screen_lock = core_json.j_bool_or (core_json.j_get jv "lock_on_screen_lock") true
+  st.lock_on_sleep = core_json.j_bool_or (core_json.j_get jv "lock_on_sleep") true
+  st.clipboard_clear_secs = core_json.j_int_or (core_json.j_get jv "clipboard_clear_secs") 20
+  st.close_to_tray = core_json.j_bool_or (core_json.j_get jv "close_to_tray") true
+  st.lock_on_close = core_json.j_bool_or (core_json.j_get jv "lock_on_close") true
+  st.minimize_to_tray = core_json.j_bool_or (core_json.j_get jv "minimize_to_tray") true
+  st.start_minimized = core_json.j_bool_or (core_json.j_get jv "start_minimized") false
+  st.browser_integration = core_json.j_bool_or (core_json.j_get jv "browser_integration") true
+  st.keepassxc_compat_socket = core_json.j_bool_or (core_json.j_get jv "keepassxc_compat_socket") true
+  st.browser_confirm_access = core_json.j_bool_or (core_json.j_get jv "browser_confirm_access") true
+  st.default_autotype_sequence = core_json.j_str_or (core_json.j_get jv "default_autotype_sequence") "{USERNAME}{TAB}{PASSWORD}{ENTER}"
+  st.global_autotype_hotkey = core_json.j_str_or (core_json.j_get jv "global_autotype_hotkey") "Super+P"
+  st.global_lock_hotkey = core_json.j_str_or (core_json.j_get jv "global_lock_hotkey") "Super+K"
+
+  rv_arr = core_json.j_get jv "recent_vaults"
+  if (core_json.j_kind rv_arr) == "arr"
+    for item in (core_json.j_items rv_arr)
+      vp = core_json.j_str_or (core_json.j_get item "path") ""
+      if not vp.is_empty
+        kf = core_json.j_str_or (core_json.j_get item "keyfile") ""
+        nm = core_json.j_str_or (core_json.j_get item "name") ""
+        lo = core_json.j_str_or (core_json.j_get item "last_opened") ""
+        st.recent_vaults.push (RecentVault { path: vp, keyfile: kf, name: nm, last_opened: lo })
+
+  cl_obj = core_json.j_get jv "cloud_links"
+  if (core_json.j_kind cl_obj) == "obj"
+    for ck in (core_json.j_keys cl_obj)
+      v = core_json.j_get cl_obj ck
+      rem = core_json.j_str_or (core_json.j_get v "remote") ""
+      rp = core_json.j_str_or (core_json.j_get v "remote_path") ""
+      if not rem.is_empty
+        st.cloud_links.push (CloudSyncLink {
+          vault_path: ck,
+          remote: rem,
+          display_name: core_json.j_str_or (core_json.j_get v "display_name") rem,
+          remote_path: rp,
+          interval_secs: core_json.j_int_or (core_json.j_get v "interval_secs") 300,
+          sync_on_save: core_json.j_bool_or (core_json.j_get v "sync_on_save") true,
+          last_synced: core_json.j_str_or (core_json.j_get v "last_synced") "",
+          last_remote_hash: core_json.j_str_or (core_json.j_get v "last_remote_hash") ""
+        })
+  st
+
+def settings_save st:AppSettings -> ()
+  p = core_paths.settings_path
+  core_security.ensure_private_dir (fs.parent_dir p)
+
+  mut rv_items: Array[String] = []
+  for r in st.recent_vaults
+    mut fs_arr: Array[String] = [
+      json.kv "path" r.path,
+      json.kv "name" r.name
+    ]
+    if not r.keyfile.is_empty
+      fs_arr.push (json.kv "keyfile" r.keyfile)
+    if not r.last_opened.is_empty
+      fs_arr.push (json.kv "last_opened" r.last_opened)
+    rv_items.push (json.obj fs_arr)
+
+  mut cl_fields: Array[String] = []
+  for c in st.cloud_links
+    mut cf: Array[String] = [
+      json.kv "remote" c.remote,
+      json.kv "display_name" c.display_name,
+      json.kv "remote_path" c.remote_path,
+      json.kv_int "interval_secs" c.interval_secs,
+      json.kv_bool "sync_on_save" c.sync_on_save
+    ]
+    if not c.last_synced.is_empty
+      cf.push (json.kv "last_synced" c.last_synced)
+    if not c.last_remote_hash.is_empty
+      cf.push (json.kv "last_remote_hash" c.last_remote_hash)
+    cl_fields.push "${json.quote c.vault_path}:${json.obj cf}"
+
+  out_json = json.obj [
+    json.kv_bool "quick_unlock" st.quick_unlock,
+    json.kv_bool "save_password_in_keyring" st.save_password_in_keyring,
+    json.kv "appearance" st.appearance,
+    json.kv_int "auto_lock_secs" st.auto_lock_secs,
+    json.kv_bool "lock_on_screen_lock" st.lock_on_screen_lock,
+    json.kv_bool "lock_on_sleep" st.lock_on_sleep,
+    json.kv_int "clipboard_clear_secs" st.clipboard_clear_secs,
+    json.kv_bool "close_to_tray" st.close_to_tray,
+    json.kv_bool "lock_on_close" st.lock_on_close,
+    json.kv_bool "minimize_to_tray" st.minimize_to_tray,
+    json.kv_bool "start_minimized" st.start_minimized,
+    json.kv_bool "browser_integration" st.browser_integration,
+    json.kv_bool "keepassxc_compat_socket" st.keepassxc_compat_socket,
+    json.kv_bool "browser_confirm_access" st.browser_confirm_access,
+    json.kv "default_autotype_sequence" st.default_autotype_sequence,
+    json.kv "global_autotype_hotkey" st.global_autotype_hotkey,
+    json.kv "global_lock_hotkey" st.global_lock_hotkey,
+    "\"recent_vaults\":${json.arr rv_items}",
+    "\"cloud_links\":${json.obj cl_fields}"
+  ]
+  _ = core_security.write_text_atomic_private p out_json
+  ()
+
+def settings_record_recent inout st:AppSettings path:String keyfile:String name:String -> ()
+  mut next: Array[RecentVault] = [
+    RecentVault { path, keyfile, name, last_opened: "${time_unix_secs}" }
+  ]
+  for r in st.recent_vaults
+    if r.path != path and next.length < 12
+      next.push r
+  st.recent_vaults = next
+  ()
+
+def settings_get_cloud_link st:AppSettings vault_path:String -> Option[CloudSyncLink]
+  for c in st.cloud_links
+    if c.vault_path == vault_path
+      return Some c
+  None
+
+def settings_set_cloud_link inout st:AppSettings link:CloudSyncLink -> ()
+  mut next: Array[CloudSyncLink] = [link]
+  for c in st.cloud_links
+    if c.vault_path != link.vault_path
+      next.push c
+  st.cloud_links = next
+  ()
+
+def settings_remove_cloud_link inout st:AppSettings vault_path:String -> ()
+  mut next: Array[CloudSyncLink] = []
+  for c in st.cloud_links
+    if c.vault_path != vault_path
+      next.push c
+  st.cloud_links = next
+  ()
+
+def _hex_byte_val h:String -> i64
+  if h.length < 2
+    return 0
+  mut v: i64 = 0
+  mut i: i64 = 0
+  while i < 2
+    c = str_byte_at h i
+    mut d: i64 = 0
+    if c >= 48 and c <= 57
+      d = c - 48
+    elif c >= 97 and c <= 102
+      d = c - 87
+    elif c >= 65 and c <= 70
+      d = c - 55
+    v = (v << 4) | d
+    i += 1
+  v
+
+def hearth_appearance -> HearthAppearance
+  mut mode = "dark"
+  mut ar: i64 = 10
+  mut ag: i64 = 132
+  mut ab: i64 = 255
+  mut avail = false
+  mut raw = env.get_env_or "LATCH_HEARTH" ""
+  hp = core_paths.hearth_settings_path
+  if raw.is_empty and (fs.path_exists hp)
+    raw = (fs.read_text hp) ?? ""
+    avail = not raw.is_empty
+  elif not raw.is_empty
+    avail = true
+  if not raw.is_empty
+    jv = core_json.parse_json raw
+    m = core_json.j_str_or (core_json.j_get jv "mode") ""
+    if not m.is_empty
+      mode = m
+    ac = core_json.j_str_or (core_json.j_get jv "accent") ""
+    if ac.starts_with "#" and ac.length == 7
+      ar = _hex_byte_val ac[1:3]
+      ag = _hex_byte_val ac[3:5]
+      ab = _hex_byte_val ac[5:7]
+  HearthAppearance { mode, accent_r: ar, accent_g: ag, accent_b: ab, available: avail }

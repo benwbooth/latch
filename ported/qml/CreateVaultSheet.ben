@@ -1,0 +1,108 @@
+## Auto-ported from CreateVaultSheet.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml:CreateVaultSheet.qml:5 (Sheet)
+ui.Sheet
+  id = cvs
+  mut win: Any = None
+  mut vaultName: String = "Personal Vault"
+  mut vaultPath: String = ""
+  mut keyfilePath: String = ""
+  mut busy: bool = false
+  mut error: String = ""
+  title = "Create New Vault"
+  width = Math.min(parent ? parent.width - 40 : 500, Math.round(480 * Theme.pt))
+  # qml:CreateVaultSheet.qml:17
+  def openFresh -> Any
+    { vaultName = "Personal Vault" vaultPath = "" keyfilePath = "" pw1.text = "" pw2.text = "" error = "" busy = false open() }
+  # qml:CreateVaultSheet.qml:28
+  def create -> Any
+    { if(!vaultPath.trim()) { error = "Choose where to save the .kdbx file."; return } if(!pw1.text and !keyfilePath.trim()) { error = "Enter a master password (or select a keyfile)."; return } if(pw1.text != = pw2.text) { error = "Master passwords do not match."; return } busy = true error = "" win.api("create_vault", { name : vaultName.trim() or "Personal Vault", path : vaultPath.trim(), password : pw1.text, keyfile : keyfilePath.trim() },() => { cvs.busy = false pw1.text = "" pw2.text = "" win.toast.show("Created KDBX 4 vault.") cvs.close() }, e => { cvs.busy = false; cvs.error = e }) }
+  # qml:CreateVaultSheet.qml:48 (Column)
+  ui.Column
+    width = parent.width
+    spacing = 4
+    # qml:CreateVaultSheet.qml:50 (GLabel)
+    ui.GLabel
+      text = "Vault Name"
+      font.pixelSize = Theme.small
+      color = Theme.fgSecondary
+    # qml:CreateVaultSheet.qml:51 (GField)
+    ui.GField
+      width = parent.width
+      text = cvs.vaultName
+      onTextChanged = cvs.vaultName = text
+  # qml:CreateVaultSheet.qml:54 (Column)
+  ui.Column
+    width = parent.width
+    spacing = 4
+    # qml:CreateVaultSheet.qml:56 (GLabel)
+    ui.GLabel
+      text = "Save Location (.kdbx)"
+      font.pixelSize = Theme.small
+      color = Theme.fgSecondary
+    # qml:CreateVaultSheet.qml:57 (Row)
+    ui.Row
+      width = parent.width
+      spacing = 6
+      # qml:CreateVaultSheet.qml:59 (GField)
+      ui.GField
+        width = parent.width - pickBtn.width - 6
+        text = cvs.vaultPath
+        onTextChanged = cvs.vaultPath = text
+        placeholderText = "/home/you/Documents/Passwords.kdbx"
+      # qml:CreateVaultSheet.qml:65 (GButton)
+      ui.GButton
+        id = pickBtn
+        flat = false
+        text = "Choose…"
+        onClicked = Async.call(win.lt, k => win.lt.chooseFile(k, "Create KeePass Vault", true, true), r => { if(r and r.ok and r.result and r.result.path) cvs.vaultPath = r.result.path }
+  # qml:CreateVaultSheet.qml:75 (Column)
+  ui.Column
+    width = parent.width
+    spacing = 4
+    # qml:CreateVaultSheet.qml:77 (GLabel)
+    ui.GLabel
+      text = "Master Password"
+      font.pixelSize = Theme.small
+      color = Theme.fgSecondary
+    # qml:CreateVaultSheet.qml:78 (GField)
+    ui.GField
+      id = pw1
+      width = parent.width
+      echoMode = TextInput.Password
+      placeholderText = "Strong master password"
+  # qml:CreateVaultSheet.qml:81 (Column)
+  ui.Column
+    width = parent.width
+    spacing = 4
+    # qml:CreateVaultSheet.qml:83 (GLabel)
+    ui.GLabel
+      text = "Confirm Master Password"
+      font.pixelSize = Theme.small
+      color = Theme.fgSecondary
+    # qml:CreateVaultSheet.qml:84 (GField)
+    ui.GField
+      id = pw2
+      width = parent.width
+      echoMode = TextInput.Password
+      placeholderText = "Re-enter master password"
+      Keys.onReturnPressed = cvs.create()
+  # qml:CreateVaultSheet.qml:87 (GLabel)
+  ui.GLabel
+    visible = cvs.error != = ""
+    width = parent.width
+    text = cvs.error
+    color = Theme.danger
+    wrapMode = Text.Wrap
+    elide = Text.ElideNone
+    font.pixelSize = Theme.small
+  buttons = [PushButton { text : "Cancel"; onClicked : cvs.close() }
+  # qml:CreateVaultSheet.qml:98 (PushButton)
+  ui.PushButton
+    text = cvs.busy ? "Creating…" : "Create Vault"
+    primary = true
+    enabled = !cvs.busy
+    onClicked = cvs.create()

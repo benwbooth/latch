@@ -1,0 +1,485 @@
+## Auto-ported from GeneratorSheet.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml:GeneratorSheet.qml:6 (Sheet)
+ui.Sheet
+  id = gs
+  mut win: Any = None
+  mut mode: i64 = 0
+  mut generated: String = ""
+  mut strength: Any = ({ entropy_bits : 0, score : 0, label : "" }
+  mut applyCallback: Any = null
+  mut pwLength: i64 = 20
+  mut useLower: bool = true
+  mut useUpper: bool = true
+  mut useDigits: bool = true
+  mut useSymbols: bool = true
+  mut excludeLookalikes: bool = false
+  mut customSymbols: String = ""
+  mut excludeChars: String = ""
+  mut ppWords: i64 = 6
+  mut ppSep: String = "-"
+  mut ppCase: String = "title"
+  mut ppNum: bool = true
+  mut ppSym: bool = false
+  mut prGroups: i64 = 3
+  mut prGroupLen: i64 = 6
+  mut prCap: bool = true
+  mut prDigit: bool = true
+  mut isHex: bool = false
+  mut pinHexLen: i64 = 6
+  mut patternText: String = "W-W-dddd-s"
+  title = "Password Generator"
+  width = Math.min(parent ? parent.width - 40 : 580, Math.round(540 * Theme.pt))
+  # qml:GeneratorSheet.qml:48
+  def openStandalone -> Any
+    { applyCallback = null open() regenerate() }
+  # qml:GeneratorSheet.qml:54
+  def openForApply cb:Any -> Any
+    { applyCallback = cb open() regenerate() }
+  # qml:GeneratorSheet.qml:60
+  def applyPreset name:Any -> Any
+    { if(name == = "strong") { mode = 0; pwLength = 24; useLower = true; useUpper = true; useDigits = true; useSymbols = true excludeLookalikes = false; customSymbols = ""; excludeChars = "" } else if(name == = "legacy") { mode = 0; pwLength = 16; useLower = true; useUpper = true; useDigits = true; useSymbols = true excludeLookalikes = true; customSymbols = "!@#$%"; excludeChars = "" } else if(name == = "phrase") { mode = 1; ppWords = 5; ppSep = "-"; ppCase = "title"; ppNum = true; ppSym = false } else if(name == = "apple") { mode = 2; prGroups = 3; prGroupLen = 6; prCap = true; prDigit = true } else if(name == = "pin") { mode = 3; isHex = false; pinHexLen = 6 } else if(name == = "hex256") { mode = 3; isHex = true; pinHexLen = 64 } regenerate() }
+  # qml:GeneratorSheet.qml:79
+  def regenerate -> Any
+    { if(mode == = 0) { win.api("generate_password", { length : pwLength, lowercase : useLower, uppercase : useUpper, digits : useDigits, symbols : useSymbols, exclude_lookalikes : excludeLookalikes, ensure_every_group : true, custom_symbols : customSymbols, exclude_chars : excludeChars }, r => { gs.generated = r.password or ""; gs.strength = r.strength or { } }) } else if(mode == = 1) { win.api("generate_passphrase", { words : ppWords, separator : ppSep or "-", capitalize : ppCase == = "title", word_case : ppCase, include_number : ppNum, include_symbol : ppSym }, r => { gs.generated = r.password or ""; gs.strength = r.strength or { } }) } else if(mode == = 2) { win.api("generate_pronounceable", { groups : prGroups, group_length : prGroupLen, separator : "-", capitalize : prCap, include_digit : prDigit }, r => { gs.generated = r.password or ""; gs.strength = r.strength or { } }) } else if(mode == = 3) { if(isHex) { win.api("generate_hex", { length : pinHexLen, uppercase : false }, r => { gs.generated = r.password or ""; gs.strength = r.strength or { } }) } else { win.api("generate_pin", { length : pinHexLen }, r => { gs.generated = r.password or ""; gs.strength = r.strength or { } }) } } else { win.api("generate_pattern", { pattern : patternText or "W-W-dddd-s" }, r => { gs.generated = r.password or ""; gs.strength = r.strength or { } }) } }
+  # qml:GeneratorSheet.qml:121 (Row)
+  ui.Row
+    width = parent.width
+    spacing = 6
+    # qml:GeneratorSheet.qml:124 (GLabel)
+    ui.GLabel
+      text = "Presets:"
+      font.pixelSize = Theme.small
+      color = Theme.fgSecondary
+      anchors.verticalCenter = parent.verticalCenter
+    # qml:GeneratorSheet.qml:125 (GButton)
+    ui.GButton
+      flat = false
+      height = 22
+      text = "Strong 24"
+      onClicked = gs.applyPreset("strong")
+    # qml:GeneratorSheet.qml:126 (GButton)
+    ui.GButton
+      flat = false
+      height = 22
+      text = "Safe Web"
+      tip = "16 chars, no lookalikes, only !@#$%"
+      onClicked = gs.applyPreset("legacy")
+    # qml:GeneratorSheet.qml:127 (GButton)
+    ui.GButton
+      flat = false
+      height = 22
+      text = "Passphrase"
+      onClicked = gs.applyPreset("phrase")
+    # qml:GeneratorSheet.qml:128 (GButton)
+    ui.GButton
+      flat = false
+      height = 22
+      text = "Readable"
+      tip = "Apple-style syllable groups"
+      onClicked = gs.applyPreset("apple")
+    # qml:GeneratorSheet.qml:129 (GButton)
+    ui.GButton
+      flat = false
+      height = 22
+      text = "6-PIN"
+      onClicked = gs.applyPreset("pin")
+    # qml:GeneratorSheet.qml:130 (GButton)
+    ui.GButton
+      flat = false
+      height = 22
+      text = "256-bit Hex"
+      onClicked = gs.applyPreset("hex256")
+  # qml:GeneratorSheet.qml:133 (Segmented)
+  ui.Segmented
+    model = [{ text : "Random", tip : "Custom character sets" }
+    ,:
+      text = "Passphrase", tip : "Diceware memorable words"
+    ,:
+      text = "Readable", tip : "Pronounceable syllable groups"
+    ,:
+      text = "PIN / Hex", tip : "Numeric PIN or cryptographic hex token"
+    ,:
+      text = "Pattern", tip : "Custom template (e.g. W-W-dddd-s)"
+    current = gs.mode
+    onPicked = i => { gs.mode = i; gs.regenerate() }
+  # qml:GeneratorSheet.qml:146 (Rectangle)
+  ui.Rect
+    width = parent.width
+    height = Math.max(44, outLbl.implicitHeight + 22)
+    radius = Theme.glassRadius - 2
+    color = Theme.field
+    border.width = 1
+    border.color = Theme.separator
+    # qml:GeneratorSheet.qml:152 (GLabel)
+    ui.GLabel
+      id = outLbl
+      anchors.left = parent.left
+      anchors.right = parent.right
+      anchors.verticalCenter = parent.verticalCenter
+      anchors.leftMargin = 12
+      anchors.rightMargin = 44
+      font.family = Theme.mono
+      font.pixelSize = Theme.title
+      wrapMode = Text.WrapAnywhere
+      elide = Text.ElideNone
+      text = gs.generated
+    # qml:GeneratorSheet.qml:163 (GButton)
+    ui.GButton
+      anchors.right = parent.right
+      anchors.rightMargin = 6
+      anchors.verticalCenter = parent.verticalCenter
+      iconName = "view-refresh"
+      tip = "Generate another"
+      onClicked = gs.regenerate()
+  # qml:GeneratorSheet.qml:173 (Row)
+  ui.Row
+    width = parent.width
+    spacing = 10
+    # qml:GeneratorSheet.qml:176 (Rectangle)
+    ui.Rect
+      width = 140
+      height = 6
+      radius = 3
+      anchors.verticalCenter = parent.verticalCenter
+      color = Theme.separator
+      # qml:GeneratorSheet.qml:180 (Rectangle)
+      ui.Rect
+        sc: i64 = (gs.strength or { }
+        width = parent.width * Math.min(1,(sc + 1) / 5.0)
+        height = parent.height
+        radius = 3
+        color = sc >= 3 ? Theme.good : sc == = 2 ? "#ffd60a" : Theme.danger
+    # qml:GeneratorSheet.qml:187 (GLabel)
+    ui.GLabel
+      font.pixelSize = Theme.small
+      color = Theme.fgSecondary
+      text = ((gs.strength or { }
+      ||:
+  # qml:GeneratorSheet.qml:195 (Column)
+  ui.Column
+    visible = gs.mode == = 0
+    width = parent.width
+    spacing = 8
+    # qml:GeneratorSheet.qml:199 (Row)
+    ui.Row
+      width = parent.width
+      spacing = 10
+      # qml:GeneratorSheet.qml:201 (GLabel)
+      ui.GLabel
+        text = "Length: " + gs.pwLength
+        width = 90
+        anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:202 (Slider)
+      ui.Slider
+        width = parent.width - 100
+        from = 6
+        to = 128
+        stepSize = 1
+        value = gs.pwLength
+        onMoved = { gs.pwLength = Math.round(value); gs.regenerate() }
+    # qml:GeneratorSheet.qml:209 (Grid)
+    ui.Grid
+      columns = 2
+      columnSpacing = 20
+      rowSpacing = 8
+      # qml:GeneratorSheet.qml:211 (Row)
+      ui.Row
+        spacing = 8
+        # qml:GeneratorSheet.qml:211 (GSwitch)
+        ui.GSwitch
+          checked = gs.useLower
+          onToggled = { gs.useLower = checked; gs.regenerate() }
+        # qml:GeneratorSheet.qml:211 (GLabel)
+        ui.GLabel
+          text = "a–z Lowercase"
+          anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:212 (Row)
+      ui.Row
+        spacing = 8
+        # qml:GeneratorSheet.qml:212 (GSwitch)
+        ui.GSwitch
+          checked = gs.useUpper
+          onToggled = { gs.useUpper = checked; gs.regenerate() }
+        # qml:GeneratorSheet.qml:212 (GLabel)
+        ui.GLabel
+          text = "A–Z Uppercase"
+          anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:213 (Row)
+      ui.Row
+        spacing = 8
+        # qml:GeneratorSheet.qml:213 (GSwitch)
+        ui.GSwitch
+          checked = gs.useDigits
+          onToggled = { gs.useDigits = checked; gs.regenerate() }
+        # qml:GeneratorSheet.qml:213 (GLabel)
+        ui.GLabel
+          text = "0–9 Digits"
+          anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:214 (Row)
+      ui.Row
+        spacing = 8
+        # qml:GeneratorSheet.qml:214 (GSwitch)
+        ui.GSwitch
+          checked = gs.useSymbols
+          onToggled = { gs.useSymbols = checked; gs.regenerate() }
+        # qml:GeneratorSheet.qml:214 (GLabel)
+        ui.GLabel
+          text = "!@# Symbols"
+          anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:215 (Row)
+      ui.Row
+        spacing = 8
+        # qml:GeneratorSheet.qml:215 (GSwitch)
+        ui.GSwitch
+          checked = gs.excludeLookalikes
+          onToggled = { gs.excludeLookalikes = checked; gs.regenerate() }
+        # qml:GeneratorSheet.qml:215 (GLabel)
+        ui.GLabel
+          text = "Avoid lookalikes (0O1lI)"
+          anchors.verticalCenter = parent.verticalCenter
+    # qml:GeneratorSheet.qml:217 (Row)
+    ui.Row
+      width = parent.width
+      spacing = 8
+      # qml:GeneratorSheet.qml:219 (GField)
+      ui.GField
+        width = (parent.width - 8) / 2
+        font.family = Theme.mono
+        text = gs.customSymbols
+        placeholderText = "Custom symbols (blank = all)"
+        onTextChanged = { gs.customSymbols = text; gs.regenerate() }
+      # qml:GeneratorSheet.qml:226 (GField)
+      ui.GField
+        width = (parent.width - 8) / 2
+        font.family = Theme.mono
+        text = gs.excludeChars
+        placeholderText = "Exclude chars (e.g. \"'\\)"
+        onTextChanged = { gs.excludeChars = text; gs.regenerate() }
+  # qml:GeneratorSheet.qml:237 (Column)
+  ui.Column
+    visible = gs.mode == = 1
+    width = parent.width
+    spacing = 8
+    # qml:GeneratorSheet.qml:241 (Row)
+    ui.Row
+      width = parent.width
+      spacing = 10
+      # qml:GeneratorSheet.qml:243 (GLabel)
+      ui.GLabel
+        text = "Words: " + gs.ppWords
+        width = 90
+        anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:244 (Slider)
+      ui.Slider
+        width = parent.width - 100
+        from = 3
+        to = 14
+        stepSize = 1
+        value = gs.ppWords
+        onMoved = { gs.ppWords = Math.round(value); gs.regenerate() }
+    # qml:GeneratorSheet.qml:251 (Row)
+    ui.Row
+      width = parent.width
+      spacing = 10
+      # qml:GeneratorSheet.qml:253 (GLabel)
+      ui.GLabel
+        text = "Separator:"
+        anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:254 (GField)
+      ui.GField
+        width = 64
+        font.family = Theme.mono
+        text = gs.ppSep
+        onTextChanged = { gs.ppSep = text; gs.regenerate() }
+      # qml:GeneratorSheet.qml:255 (GLabel)
+      ui.GLabel
+        text = "Case:"
+        anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:256 (GButton)
+      ui.GButton
+        flat = false
+        height = 24
+        text = "Title"
+        checked = gs.ppCase == = "title"
+        onClicked = { gs.ppCase = "title"; gs.regenerate() }
+      # qml:GeneratorSheet.qml:257 (GButton)
+      ui.GButton
+        flat = false
+        height = 24
+        text = "lower"
+        checked = gs.ppCase == = "lower"
+        onClicked = { gs.ppCase = "lower"; gs.regenerate() }
+      # qml:GeneratorSheet.qml:258 (GButton)
+      ui.GButton
+        flat = false
+        height = 24
+        text = "UPPER"
+        checked = gs.ppCase == = "upper"
+        onClicked = { gs.ppCase = "upper"; gs.regenerate() }
+    # qml:GeneratorSheet.qml:260 (Row)
+    ui.Row
+      spacing = 16
+      # qml:GeneratorSheet.qml:262 (Row)
+      ui.Row
+        spacing = 8
+        # qml:GeneratorSheet.qml:262 (GSwitch)
+        ui.GSwitch
+          checked = gs.ppNum
+          onToggled = { gs.ppNum = checked; gs.regenerate() }
+        # qml:GeneratorSheet.qml:262 (GLabel)
+        ui.GLabel
+          text = "Include Number"
+          anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:263 (Row)
+      ui.Row
+        spacing = 8
+        # qml:GeneratorSheet.qml:263 (GSwitch)
+        ui.GSwitch
+          checked = gs.ppSym
+          onToggled = { gs.ppSym = checked; gs.regenerate() }
+        # qml:GeneratorSheet.qml:263 (GLabel)
+        ui.GLabel
+          text = "Include Symbol"
+          anchors.verticalCenter = parent.verticalCenter
+  # qml:GeneratorSheet.qml:268 (Column)
+  ui.Column
+    visible = gs.mode == = 2
+    width = parent.width
+    spacing = 8
+    # qml:GeneratorSheet.qml:272 (Row)
+    ui.Row
+      width = parent.width
+      spacing = 10
+      # qml:GeneratorSheet.qml:274 (GLabel)
+      ui.GLabel
+        text = "Groups: " + gs.prGroups
+        width = 100
+        anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:275 (Slider)
+      ui.Slider
+        width = parent.width - 110
+        from = 2
+        to = 6
+        stepSize = 1
+        value = gs.prGroups
+        onMoved = { gs.prGroups = Math.round(value); gs.regenerate() }
+    # qml:GeneratorSheet.qml:277 (Row)
+    ui.Row
+      width = parent.width
+      spacing = 10
+      # qml:GeneratorSheet.qml:279 (GLabel)
+      ui.GLabel
+        text = "Per Group: " + gs.prGroupLen
+        width = 100
+        anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:280 (Slider)
+      ui.Slider
+        width = parent.width - 110
+        from = 4
+        to = 8
+        stepSize = 1
+        value = gs.prGroupLen
+        onMoved = { gs.prGroupLen = Math.round(value); gs.regenerate() }
+    # qml:GeneratorSheet.qml:282 (Row)
+    ui.Row
+      spacing = 16
+      # qml:GeneratorSheet.qml:284 (Row)
+      ui.Row
+        spacing = 8
+        # qml:GeneratorSheet.qml:284 (GSwitch)
+        ui.GSwitch
+          checked = gs.prCap
+          onToggled = { gs.prCap = checked; gs.regenerate() }
+        # qml:GeneratorSheet.qml:284 (GLabel)
+        ui.GLabel
+          text = "Capitalize a group"
+          anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:285 (Row)
+      ui.Row
+        spacing = 8
+        # qml:GeneratorSheet.qml:285 (GSwitch)
+        ui.GSwitch
+          checked = gs.prDigit
+          onToggled = { gs.prDigit = checked; gs.regenerate() }
+        # qml:GeneratorSheet.qml:285 (GLabel)
+        ui.GLabel
+          text = "Embed a digit"
+          anchors.verticalCenter = parent.verticalCenter
+  # qml:GeneratorSheet.qml:290 (Column)
+  ui.Column
+    visible = gs.mode == = 3
+    width = parent.width
+    spacing = 8
+    # qml:GeneratorSheet.qml:294 (Row)
+    ui.Row
+      spacing = 8
+      # qml:GeneratorSheet.qml:296 (GButton)
+      ui.GButton
+        flat = false
+        text = "Numeric PIN"
+        checked = !gs.isHex
+        onClicked = { gs.isHex = false; gs.pinHexLen = 6; gs.regenerate() }
+      # qml:GeneratorSheet.qml:297 (GButton)
+      ui.GButton
+        flat = false
+        text = "Hex Key / Token"
+        checked = gs.isHex
+        onClicked = { gs.isHex = true; gs.pinHexLen = 64; gs.regenerate() }
+    # qml:GeneratorSheet.qml:299 (Row)
+    ui.Row
+      width = parent.width
+      spacing = 10
+      # qml:GeneratorSheet.qml:301 (GLabel)
+      ui.GLabel
+        text = (gs.isHex ? "Hex chars: " : "Digits: ") + gs.pinHexLen
+        width = 110
+        anchors.verticalCenter = parent.verticalCenter
+      # qml:GeneratorSheet.qml:302 (Slider)
+      ui.Slider
+        width = parent.width - 120
+        from = gs.isHex ? 16 : 4
+        to = gs.isHex ? 128 : 16
+        stepSize = gs.isHex ? 8 : 1
+        value = gs.pinHexLen
+        onMoved = { gs.pinHexLen = Math.round(value); gs.regenerate() }
+  # qml:GeneratorSheet.qml:314 (Column)
+  ui.Column
+    visible = gs.mode == = 4
+    width = parent.width
+    spacing = 6
+    # qml:GeneratorSheet.qml:318 (GLabel)
+    ui.GLabel
+      text = "Pattern Template"
+      font.pixelSize = Theme.small
+      color = Theme.fgSecondary
+    # qml:GeneratorSheet.qml:319 (GField)
+    ui.GField
+      width = parent.width
+      font.family = Theme.mono
+      text = gs.patternText
+      placeholderText = "e.g. W-W-dddd-s or Aaaa-dddd-ssss"
+      onTextChanged = { gs.patternText = text; gs.regenerate() }
+    # qml:GeneratorSheet.qml:326 (GLabel)
+    ui.GLabel
+      width = parent.width
+      font.pixelSize = Theme.caption
+      color = Theme.fgTertiary
+      wrapMode = Text.Wrap
+      elide = Text.ElideNone
+      text = "a=lower  A=upper  l=letter  d=digit  s=safe symbol  S=symbol  h/H=hex  c=consonant  v=vowel  w=word  W=Word  *=any  \\x=literal"
+  buttons = [PushButton { text : "Close"; onClicked : gs.close() }
+  # qml:GeneratorSheet.qml:337 (PushButton)
+  ui.PushButton
+    text = "Copy"
+    primary = !gs.applyCallback
+    onClicked = { win.lt.copySecret(gs.generated, true) win.toast.show("Generated password copied.") gs.close() }
+  # qml:GeneratorSheet.qml:346 (PushButton)
+  ui.PushButton
+    visible = !!gs.applyCallback
+    text = "Use Password"
+    primary = true
+    onClicked = { if(gs.applyCallback) gs.applyCallback(gs.generated) gs.close() }

@@ -1,0 +1,429 @@
+## Cryptographically secure password & passphrase generator (Random, Passphrase, Pronounceable, PIN, Hex, Pattern) + strength evaluator.
+import string
+import core_crypto
+
+struct PasswordOptions
+  pw_len: i64 = 20
+  lowercase: bool = true
+  uppercase: bool = true
+  digits: bool = true
+  symbols: bool = true
+  exclude_lookalikes: bool = false
+  ensure_every_group: bool = true
+  custom_symbols: String = ""
+  exclude_chars: String = ""
+
+struct PassphraseOptions
+  words: i64 = 6
+  separator: String = "-"
+  capitalize: bool = true
+  word_case: String = "title"
+  include_number: bool = true
+  include_symbol: bool = false
+
+struct PronounceableOptions
+  groups: i64 = 3
+  group_length: i64 = 6
+  separator: String = "-"
+  capitalize: bool = true
+  include_digit: bool = true
+
+struct StrengthInfo
+  entropy_bits: i64
+  score: i64
+  label: String
+
+def _lower -> String
+  "abcdefghijklmnopqrstuvwxyz"
+
+def _upper -> String
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+def _digits -> String
+  "0123456789"
+
+def _symbols -> String
+  "!@#\$%^&*()-_=+[]{}|;:,.<>?"
+
+def _safe_symbols -> String
+  "!@#\$%^&*_-+="
+
+def _lookalikes -> String
+  "Il1O0oB8S5Z2"
+
+def _hex_lower -> String
+  "0123456789abcdef"
+
+def _hex_upper -> String
+  "0123456789ABCDEF"
+
+def _words -> Array[String]
+  [
+    "acorn", "alder", "amber", "anchor", "anise", "anvil", "apple", "apron",
+    "arbor", "arrow", "aspen", "atlas", "attic", "autumn", "badge", "baker",
+    "banjo", "barley", "barrel", "basin", "basket", "beacon", "beaver", "beech",
+    "belfry", "berry", "birch", "bison", "blade", "blanket", "blossom", "bobcat",
+    "boulder", "bramble", "branch", "breeze", "bridge", "brook", "brush", "buckle",
+    "cabin", "cactus", "cairn", "camper", "candle", "canopy", "canyon", "caravan",
+    "cardinal", "cedar", "cellar", "chalk", "chapel", "cherry", "chestnut", "chime",
+    "cider", "cinder", "citron", "clover", "cobble", "coffer", "compass", "copper",
+    "coral", "cotton", "cougar", "coyote", "cradle", "crane", "creek", "crest",
+    "cricket", "crocus", "crown", "crystal", "cypress", "dagger", "dahlia", "daisy",
+    "dancer", "dawn", "delta", "dewdrop", "dolphin", "dove", "drifter", "drizzle",
+    "druid", "dune", "eagle", "ember", "emerald", "ermine", "estuary", "fable",
+    "falcon", "fennel", "fern", "fiddle", "field", "finch", "fjord", "flannel",
+    "flint", "flora", "flute", "forest", "forge", "fossil", "fountain", "foxglove",
+    "frost", "gable", "galaxy", "garden", "garnet", "geyser", "ginger", "glacier",
+    "glade", "glider", "gopher", "granite", "gravel", "griffin", "grove", "harbor",
+    "harvest", "hawk", "hazel", "hearth", "heather", "hemlock", "heron", "hickory",
+    "hilltop", "hollow", "honey", "horizon", "husk", "icicle", "indigo", "inlet",
+    "iris", "island", "ivory", "ivy", "jackal", "jade", "jaguar", "jasper",
+    "juniper", "kayak", "kelp", "kestrel", "kettle", "keyway", "kiln", "kindle",
+    "kinglet", "knoll", "lagoon", "lantern", "larch", "lark", "latch", "laurel",
+    "lavender", "ledge", "lemon", "lichen", "lilac", "linden", "linnet", "lizard",
+    "locket", "locust", "lofty", "loom", "lotus", "lumber", "lupine", "lynx",
+    "magpie", "mahogany", "mallard", "mango", "mantle", "maple", "marble", "marigold",
+    "marmot", "marsh", "marten", "meadow", "melon", "mercury", "mesa", "miller",
+    "minnow", "mistle", "monarch", "moonbeam", "moor", "morning", "moss", "moth",
+    "mulberry", "mustard", "myrtle", "narwhal", "nectar", "needle", "nettle", "newt",
+    "nimbus", "nutmeg", "oaken", "oasis", "oatmeal", "obsidian", "ocelot", "ochre",
+    "olive", "onyx", "opal", "orange", "orchard", "orchid", "oriole", "osprey",
+    "otter", "owl", "oyster", "paddle", "palace", "panther", "papaya", "parchment",
+    "parsley", "pasture", "pebble", "pelican", "pepper", "perch", "petal", "pewter"
+  ]
+
+def _rand_index n:i64 -> i64
+  if n <= 1
+    return 0
+  r = core_crypto.random_u64
+  r % n
+
+def _pick_char s:String -> String
+  if s.is_empty
+    return ""
+  idx = _rand_index s.length
+  str_from_byte (str_byte_at s idx)
+
+def _str_has_byte s:String b:i64 -> bool
+  mut i: i64 = 0
+  n = s.length
+  while i < n
+    if (str_byte_at s i) == b
+      return true
+    i += 1
+  false
+
+def _filter_chars src:String excl_lookalikes:bool excl_chars:String -> String
+  lk = _lookalikes
+  mut out = ""
+  mut i: i64 = 0
+  n = src.length
+  while i < n
+    b = str_byte_at src i
+    mut keep = true
+    if excl_lookalikes and (_str_has_byte lk b)
+      keep = false
+    if keep and (_str_has_byte excl_chars b)
+      keep = false
+    if keep
+      out += str_from_byte b
+    i += 1
+  out
+
+def _shuffle_chars arr:Array[String] -> Array[String]
+  mut out: Array[String] = []
+  for x in arr
+    out.push x
+  mut i = out.length - 1
+  while i > 0
+    j = _rand_index (i + 1)
+    tmp = out[i]
+    out[i] = out[j]
+    out[j] = tmp
+    i -= 1
+  out
+
+def _capitalize_word w:String -> String
+  if w.is_empty
+    return w
+  first = (str_from_byte (str_byte_at w 0)).to_upper
+  if w.length == 1
+    return first
+  "$first${w[1:]}"
+
+def generate_password opts:PasswordOptions -> String
+  mut length = opts.pw_len
+  if length < 4
+    length = 4
+  if length > 256
+    length = 256
+  mut sym_src = _symbols
+  if not opts.custom_symbols.is_empty
+    sym_src = opts.custom_symbols
+
+  mut groups: Array[String] = []
+  if opts.lowercase
+    g = _filter_chars _lower opts.exclude_lookalikes opts.exclude_chars
+    if not g.is_empty
+      groups.push g
+  if opts.uppercase
+    g = _filter_chars _upper opts.exclude_lookalikes opts.exclude_chars
+    if not g.is_empty
+      groups.push g
+  if opts.digits
+    g = _filter_chars _digits opts.exclude_lookalikes opts.exclude_chars
+    if not g.is_empty
+      groups.push g
+  if opts.symbols
+    g = _filter_chars sym_src opts.exclude_lookalikes opts.exclude_chars
+    if not g.is_empty
+      groups.push g
+  if groups.is_empty
+    groups.push (_filter_chars _lower opts.exclude_lookalikes "")
+    groups.push (_filter_chars _digits opts.exclude_lookalikes "")
+
+  mut pool = ""
+  for g in groups
+    pool += g
+
+  mut chars: Array[String] = []
+  if opts.ensure_every_group
+    for g in groups
+      if chars.length < length and (not g.is_empty)
+        chars.push (_pick_char g)
+  while chars.length < length
+    chars.push (_pick_char pool)
+  shuffled = _shuffle_chars chars
+  shuffled.join ""
+
+def generate_passphrase opts:PassphraseOptions -> String
+  words = _words
+  mut count = opts.words
+  if count < 3
+    count = 3
+  if count > 16
+    count = 16
+  mut sep = opts.separator
+  if sep.is_empty
+    sep = "-"
+
+  mut wc = opts.word_case.trim.to_lower
+  if wc.is_empty
+    if opts.capitalize
+      wc = "title"
+    else
+      wc = "lower"
+
+  mut chosen: Array[String] = []
+  mut i: i64 = 0
+  while i < count
+    w = words[_rand_index words.length]
+    if wc == "upper"
+      chosen.push w.to_upper
+    elif wc == "lower"
+      chosen.push w
+    elif wc == "random"
+      if (_rand_index 2) == 0
+        chosen.push (_capitalize_word w)
+      else
+        chosen.push w
+    else
+      chosen.push (_capitalize_word w)
+    i += 1
+
+  if opts.include_number and chosen.length > 0
+    idx = _rand_index chosen.length
+    d = _rand_index 10
+    chosen[idx] = "${chosen[idx]}$d"
+  if opts.include_symbol and chosen.length > 0
+    idx = _rand_index chosen.length
+    s = _pick_char _safe_symbols
+    chosen[idx] = "${chosen[idx]}$s"
+
+  chosen.join sep
+
+def generate_pronounceable opts:PronounceableOptions -> String
+  cons = "bcdfghjkmnpqrstvwxz"
+  vow = "aeiou"
+  mut groups = opts.groups
+  if groups < 2
+    groups = 2
+  if groups > 8
+    groups = 8
+  mut glen = opts.group_length
+  if glen < 4
+    glen = 4
+  if glen > 12
+    glen = 12
+  mut sep = opts.separator
+  if sep.is_empty
+    sep = "-"
+
+  mut cap_idx: i64 = -1
+  if opts.capitalize
+    cap_idx = _rand_index groups
+  mut dig_idx: i64 = -1
+  if opts.include_digit
+    dig_idx = _rand_index groups
+
+  mut parts: Array[String] = []
+  mut gi: i64 = 0
+  while gi < groups
+    mut g = ""
+    mut ci: i64 = 0
+    while ci < glen
+      if ci == 0 and gi == dig_idx
+        g += _pick_char "23456789"
+      elif (ci % 2) == 0
+        mut ch = _pick_char cons
+        if ci == 0 and gi == cap_idx
+          ch = ch.to_upper
+        g += ch
+      else
+        g += _pick_char vow
+      ci += 1
+    parts.push g
+    gi += 1
+  parts.join sep
+
+def generate_pin length:i64 -> String
+  mut len_v = length
+  if len_v < 4
+    len_v = 4
+  if len_v > 16
+    len_v = 16
+  mut out = ""
+  mut i: i64 = 0
+  while i < len_v
+    out += _pick_char _digits
+    i += 1
+  out
+
+def generate_hex length:i64 uppercase:bool -> String
+  mut len_v = length
+  if len_v < 8
+    len_v = 8
+  if len_v > 256
+    len_v = 256
+  mut alpha = _hex_lower
+  if uppercase
+    alpha = _hex_upper
+  mut out = ""
+  mut i: i64 = 0
+  while i < len_v
+    out += _pick_char alpha
+    i += 1
+  out
+
+def generate_pattern pattern:String -> String
+  cons = "bcdfghjkmnpqrstvwxz"
+  vow = "aeiou"
+  letters = "${_lower}${_upper}"
+  all_chars = "${letters}${_digits}${_safe_symbols}"
+  words = _words
+  mut out = ""
+  mut i: i64 = 0
+  n = pattern.length
+  while i < n
+    c = str_byte_at pattern i
+    if c == 92 and i + 1 < n
+      out += str_from_byte (str_byte_at pattern (i + 1))
+      i += 2
+      continue
+    if c == 97
+      out += _pick_char _lower
+    elif c == 65
+      out += _pick_char _upper
+    elif c == 108
+      out += _pick_char letters
+    elif c == 100
+      out += _pick_char _digits
+    elif c == 115
+      out += _pick_char _safe_symbols
+    elif c == 83
+      out += _pick_char _symbols
+    elif c == 104
+      out += _pick_char _hex_lower
+    elif c == 72
+      out += _pick_char _hex_upper
+    elif c == 99
+      out += _pick_char cons
+    elif c == 118
+      out += _pick_char vow
+    elif c == 119
+      out += words[_rand_index words.length]
+    elif c == 87
+      out += _capitalize_word (words[_rand_index words.length])
+    elif c == 42
+      out += _pick_char all_chars
+    else
+      out += str_from_byte c
+    i += 1
+  out
+
+def _log2_x1000 pool:i64 -> i64
+  if pool <= 10
+    return 3322
+  if pool <= 26
+    return 4700
+  if pool <= 32
+    return 5000
+  if pool <= 36
+    return 5170
+  if pool <= 52
+    return 5700
+  if pool <= 62
+    return 5954
+  if pool <= 68
+    return 6087
+  if pool <= 84
+    return 6392
+  6555
+
+def evaluate_strength pw:String -> StrengthInfo
+  if pw.is_empty
+    return StrengthInfo { entropy_bits: 0, score: 0, label: "Empty" }
+  mut has_low = false
+  mut has_up = false
+  mut has_dig = false
+  mut has_sym = false
+  mut i: i64 = 0
+  n = pw.length
+  while i < n
+    c = str_byte_at pw i
+    if c >= 97 and c <= 122
+      has_low = true
+    elif c >= 65 and c <= 90
+      has_up = true
+    elif c >= 48 and c <= 57
+      has_dig = true
+    else
+      has_sym = true
+    i += 1
+  mut pool: i64 = 0
+  if has_low
+    pool += 26
+  if has_up
+    pool += 26
+  if has_dig
+    pool += 10
+  if has_sym
+    pool += 32
+  if pool < 10
+    pool = 10
+  bits = (n * (_log2_x1000 pool)) / 1000
+  mut score: i64 = 0
+  mut label = "Weak"
+  if bits >= 100
+    score = 4
+    label = "Excellent"
+  elif bits >= 75
+    score = 3
+    label = "Strong"
+  elif bits >= 55
+    score = 2
+    label = "Good"
+  elif bits >= 35
+    score = 1
+    label = "Fair"
+  StrengthInfo { entropy_bits: bits, score, label }

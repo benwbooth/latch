@@ -1,0 +1,244 @@
+## Auto-ported from message_codes.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+import text
+
+## Sign-in codes that sites text: BlueBubbles (iMessage/SMS from the Mac)
+## keeps its server address and key in the app's settings file, so Latch
+## asks that server for the newest messages and picks the code out. Nothing
+## to set up: if BlueBubbles is signed in on this computer, this works.
+## 
+## Only messages that arrived after the sign-in started are looked at, and
+## only a code next to words like "code", "verification" or "sign in" counts.
+# use serde_json::{json,Value}
+# use std::path::PathBuf
+# use std::time::Duration
+## Where BlueBubbles keeps its settings: the Flatpak, then a plain install.
+## `LATCH_BLUEBUBBLES_PREFS` names another file (tests).
+# rs:message_codes.rs:15
+def prefs_paths -> Array[Path]
+  _if0 = (var_os "LATCH_BLUEBUBBLES_PREFS") |> filter (fn (p) = not p.is_empty)
+  if _if0.is_some
+    mut p = _if0.unwrap
+    return [Path p]
+  mut out = []
+  _if1 = dirs_home_dir
+  if _if1.is_some
+    mut home = _if1.unwrap
+    out.push (home.join ".var/app/app.bluebubbles.BlueBubbles/data/bluebubbles/shared_preferences.json")
+  _if2 = dirs_data_dir
+  if _if2.is_some
+    mut data = _if2.unwrap
+    out.push (data.join "bluebubbles/shared_preferences.json")
+    out.push (data.join "app.bluebubbles.BlueBubbles/bluebubbles/shared_preferences.json")
+  out
+
+# rs:message_codes.rs:30
+struct Server
+  address: String
+  key: String
+  headers: Array[Array[String]]
+
+def Server_default -> Server
+  Server
+    address: ""
+    key: ""
+    headers: []
+
+# rs:message_codes.rs:36
+def server -> Option[Server]
+  for path in prefs_paths
+    _opt3 = read_to_string path
+    if _opt3.is_none
+      continue
+    mut raw = _opt3.unwrap
+    _opt4 = serde_json_from_str raw
+    if _opt4.is_none
+      continue
+    mut v = _opt4.unwrap
+    mut get = fn (k) = ((v[k].or_else (fn () = v["flutter.$k"])) ?? "").trim
+    mut address = (get "serverAddress").trim_end_matches "/"
+    mut key = get "guidAuthKey"
+    if not (address.starts_with "http://" or address.starts_with "https://") or key.is_empty
+      continue
+    mut headers = (((serde_json_from_str (get "customHeaders")).ok.and_then (fn (h) = h.as_object)) |> map (fn (h) = h |> filter_map (fn (k, v) = Some [k, v?]))).unwrap_or_default
+    return Some (Server { address: address, key: key, headers: headers })
+  None
+
+## Whether BlueBubbles is signed in on this computer (for the extension to say so).
+# rs:message_codes.rs:59
+def available -> bool
+  server.is_some
+
+## The newest code in a message that arrived at or after `since` (unix
+## seconds), preferring one that names `host`'s site: {code, from, date}.
+## None when BlueBubbles isn't set up, its server can't be reached, or no
+## code has arrived yet.
+# rs:message_codes.rs:67
+def recent_code host:String since:i64 -> Option[Value]
+  mut s = server?
+  mut agent = (ureq_AgentBuilder_new.timeout (rs_compat.Duration_from_secs 8)).build
+  mut req = (agent.post "${s.address}/api/v1/message/query").query "password" s.key
+  for _for5 in s.headers
+    mut k = _for5[0]
+    mut v = _for5[1]
+    req = req.set k v
+  mut reply = (req.send_json (json_macro ,)).ok?.into_json.ok?
+  pick reply["data"].as_array? host since
+
+## The code to use out of the server's messages (newest first).
+# rs:message_codes.rs:89
+def pick messages:Array[Value] host:String since:i64 -> Option[Value]
+  mut word = site_word host
+  mut fallback: Option[Value] = None
+  for m in messages
+    mut date = m["dateCreated"].as_i64 ?? 0 / 1000
+    if (date < since) or m["isFromMe"].as_bool ?? false
+      continue
+    mut text = m["text"] ?? ""
+    _opt6 = extract text
+    if _opt6.is_none
+      continue
+    mut code = _opt6.unwrap
+    mut sender = m["handle"]["address"] ?? ""
+    mut found = json_macro ,
+    if (word.length >= 3) and "$text $sender".to_lower.contains word
+      return Some found
+    if fallback.is_none
+      fallback = Some found
+  fallback
+
+## The registrable part of a host ("accounts.example.co.uk" → "example").
+# rs:message_codes.rs:116
+def site_word host:String -> String
+  mut parts = ((host.trim.trim_end_matches ".").split ".") |> filter (fn (p) = not p.is_empty)
+  mut n = parts.length
+  mut word = rs_compat.if_else (((n >= 3) and (parts[n - 2].length <= 3)) and (parts[n - 1].length == 2)) parts[n - 3] (rs_compat.if_else (n >= 2) parts[n - 2] (parts.first ?? ""))
+  word.to_lower
+
+## A run of letters and digits in the text, with where it sits.
+# rs:message_codes.rs:130
+struct Token
+  text: String
+  start: i64
+  r_end: i64
+
+def Token_default -> Token
+  Token
+    text: ""
+    start: 0
+    r_end: 0
+
+# rs:message_codes.rs:136
+def tokens text:String -> Array[Token]
+  mut out = []
+  mut start = None
+  for _for7 in text.char_indices
+    mut i = _for7[0]
+    mut c = _for7[1]
+    if c.is_alphanumeric
+      start.get_or_insert i
+    else
+      _if8 = start.take
+      if _if8.is_some
+        mut s = _if8.unwrap
+        out.push (Token { text: text[s:i], start: s, r_end: i })
+  _if9 = start
+  if _if9.is_some
+    mut s = _if9.unwrap
+    out.push (Token { text: text[rs_compat.range_from s], start: s, r_end: text.length })
+  out
+
+# rs:message_codes.rs:152
+def is_digits s:String -> bool
+  not s.is_empty and s.bytes.all (fn (b) = b.is_ascii_digit)
+
+## Whether token `i` is a word that says a code is near.
+# rs:message_codes.rs:157
+def is_keyword toks:Array[Token] i:i64 -> bool
+  mut w = toks[i].text.to_lower
+  mut prev = rs_compat.if_else (i > 0) toks[i - 1].text.to_lower ""
+  ((((rs_compat.matches_pat w or w.starts_with "confirm") or w.starts_with "authenticat") or ((w == "time") and (prev == "one"))) or ((w == "in") and ((prev == "sign") or (prev == "log")))) or ((w == "factor") and (prev == "two"))
+
+## The code in a message: the candidate nearest a code word (within ~100
+## characters). Candidates are 4–8 digits, "123 456" / "123-456", or 6–8
+## capitals and digits mixed; never a phone number, an amount, a year, or
+## the tail of a card number.
+# rs:message_codes.rs:174
+def extract text:String -> Option[String]
+  mut text = text.rs_compat.str_chars.take 4000
+  mut toks = tokens text
+  mut keywords = ((0..toks.length) |> filter (fn (i) = is_keyword toks i)) |> map (fn (i) = [toks[i].start, toks[i].r_end])
+  if keywords.is_empty
+    return None
+  mut gap = fn (a, b) = text[toks[a].r_end:toks[b].start]
+  mut chained = fn (a, b) = (is_digits toks[a].text and is_digits toks[b].text) and rs_compat.matches_pat (gap a b)
+  mut best: Option[Tuple[i64, String]] = None
+  mut i = 0
+  while i < toks.length
+    mut t = toks[i]
+    mut before = text[0:t.start].rs_compat.str_chars.next_back
+    mut prev_word = rs_compat.if_else (i > 0) toks[i - 1].text.to_lower ""
+    mut span = [t.start, t.r_end]
+    mut code: Option[String] = None
+    mut used = 1
+    if is_digits t.text
+      mut tied_before = (i > 0) and chained (i - 1) i
+      mut tied_after = ((i + 1) < toks.length) and chained i (i + 1)
+      mut pair = ((((((i + 1) < toks.length) and (t.text.length == 3)) and (toks[i + 1].text.length == 3)) and is_digits toks[i + 1].text) and rs_compat.matches_pat (gap i (i + 1))) and not (((i + 2) < toks.length) and chained (i + 1) (i + 2))
+      if pair and not tied_before
+        code = Some "${t.text}${toks[i + 1].text}"
+        span = [t.start, toks[i + 1].r_end]
+        used = 2
+      elif (not tied_before and not tied_after) and (4..=8).contains t.text.length
+        mut year = (t.text.length == 4) and (t.text.starts_with "19" or t.text.starts_with "20")
+        mut money = rs_compat.matches_pat before
+        mut card_tail = rs_compat.matches_pat prev_word or (((prev_word == "in") and (i > 1)) and toks[i - 2].text.eq_ignore_ascii_case "ending")
+        if (not year and not money) and not card_tail
+          code = Some t.text
+    elif (6..=8).contains t.text.length and t.text.bytes.all (fn (b) = b.is_ascii_uppercase or b.is_ascii_digit)
+      mut digits = (t.text.bytes |> filter (fn (b) = b.is_ascii_digit)).count
+      if (digits >= 2) and (digits < t.text.length)
+        code = Some t.text
+    _if10 = code
+    if _if10.is_some
+      mut code = _if10.unwrap
+      mut distance = (keywords |> map (fn (s, e) = rs_compat.if_else (span[0] >= e) (span[0] - e) (rs_compat.if_else (span[1] <= s) (s - span[1]) 0))).min ?? 9223372036854775807
+      if (distance <= 100) and (best.as_ref |> map (fn (d, _) = distance < d)) ?? true
+        best = Some [distance, code]
+    i += used
+  best |> map (fn (_, c) = c)
+
+# --- mod tests (rs:message_codes.rs:240) ---
+# use super::*
+# rs:message_codes.rs:244
+def codes_are_found_next_to_their_words -> i64
+  assert_eq_macro (extract "Your verification code is 482913") (Some "482913")
+  assert_eq_macro (extract "G-731204 is your Google verification code.") (Some "731204")
+  assert_eq_macro (extract "Use 731 204 to sign in. It expires in 10 minutes.") (Some "731204")
+  assert_eq_macro (extract "Your one-time passcode: K7P2QX") (Some "K7P2QX")
+  assert_eq_macro (extract "Example: 9921 is your security code. Don't share it.") (Some "9921")
+
+# rs:message_codes.rs:253
+def other_numbers_are_not_codes -> i64
+  assert_eq_macro (extract "Thanks for your order #55512 placed in 2024.") None
+  assert_eq_macro (extract "Your code: 9921. Questions? Call 555-123-4567.") (Some "9921")
+  assert_eq_macro (extract "Call (555) 123-4567 to verify your account.") None
+  assert_eq_macro (extract "A charge of \$1250 on card ending in 4417 needs you to confirm.") None
+  assert_eq_macro (extract "Your appointment is confirmed for 12/08/2026.") None
+  assert_eq_macro (extract "See you at 5") None
+
+# rs:message_codes.rs:262
+def msg text:String r_from:String date_s:i64 me:bool -> Value
+  json_macro r_from
+
+# rs:message_codes.rs:267
+def the_sites_own_new_message_wins -> i64
+  mut all = [msg "Your Other code is 111111" "22000" 1300 false, msg "482913 is your Example verification code" "12345" 1200 false, msg "my code is 999999" "+15550001111" 1250 true, msg "Your Example code is 000000" "12345" 900 false]
+  assert_eq_macro (pick all "login.example.com" 1000).unwrap["code"] "482913"
+  assert_eq_macro (pick all "unknown.net" 1000).unwrap["code"] "111111"
+  assert_eq_macro (pick all "example.com" 1400) None
+

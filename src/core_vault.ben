@@ -1,0 +1,1638 @@
+## Pure-BenLang KeePass KDBX 3.1 & 4.x vault engine (Argon2id + ChaCha20/AES-256 + GZip + History + Merge).
+import fs
+import string
+import error
+from error import AppError
+import core_crypto
+import core_security
+import core_totp
+import core_generator
+import core_json
+
+struct CustomField
+  key: String
+  value: String
+  is_protected: bool
+
+struct HistoryItem
+  modified: String
+  modified_secs: i64
+  title: String
+  username: String
+  password: String
+  url: String
+  notes: String
+  totp_uri: String
+  tags: Array[String]
+  custom_fields: Array[CustomField]
+
+struct Entry
+  uuid: String
+  group_uuid: String
+  group_name: String
+  title: String
+  username: String
+  password: String
+  url: String
+  notes: String
+  tags: Array[String]
+  icon_id: i64
+  favorite: bool
+  totp_uri: String
+  autotype_enabled: bool
+  autotype_sequence: String
+  autotype_window: String
+  auto_submit: bool
+  custom_fields: Array[CustomField]
+  created_secs: i64
+  modified_secs: i64
+  location_changed_secs: i64
+  expires: bool
+  expiry_secs: i64
+  in_recycle_bin: bool
+  prev_parent_uuid: String
+  history: Array[HistoryItem]
+
+struct Group
+  uuid: String
+  parent_uuid: String
+  name: String
+  icon_id: i64
+  is_recycle_bin: bool
+  modified_secs: i64
+
+struct DeletedObject
+  uuid: String
+  deletion_secs: i64
+
+struct BrowserAssociation
+  id: String
+  key: String
+  created_at: String
+
+struct MergeSummary
+  added_entries: i64
+  updated_entries: i64
+  deleted_entries: i64
+  added_groups: i64
+  changed: bool
+
+struct Vault
+  path: String
+  password: String
+  keyfile_path: String
+  keyfile_bytes: Array[i64]
+  name: String
+  description: String
+  root_uuid: String
+  recyclebin_uuid: String
+  recyclebin_enabled: bool
+  groups: Array[Group]
+  entries: Array[Entry]
+  deleted_objects: Array[DeletedObject]
+  associations: Array[BrowserAssociation]
+  dirty: bool
+  sample_mode: bool
+
+## Constants: KDBX signatures & UUIDs
+def _kdbx_epoch_offset -> i64
+  62135596800
+
+def _chacha20_cipher_uuid -> Array[i64]
+  [0xd6, 0x03, 0x8a, 0x2b, 0x8b, 0x6f, 0x4c, 0xb5, 0xa5, 0x24, 0x33, 0x9a, 0x31, 0xdb, 0xb5, 0x9a]
+
+def _aes_cipher_uuid -> Array[i64]
+  [0x31, 0xc1, 0xf2, 0xe6, 0xbf, 0x71, 0x43, 0x50, 0xbe, 0x58, 0x05, 0x21, 0x6a, 0xfc, 0x5a, 0xff]
+
+def _argon2d_kdf_uuid -> Array[i64]
+  [0xef, 0x63, 0x6d, 0xdf, 0x8c, 0x29, 0x44, 0x4b, 0x91, 0xf7, 0xa9, 0xa4, 0x03, 0xe3, 0x0a, 0x0c]
+
+def _argon2id_kdf_uuid -> Array[i64]
+  [0x9e, 0x29, 0x8b, 0x19, 0x56, 0xdb, 0x47, 0x73, 0xb2, 0x3d, 0xfc, 0x3e, 0xc6, 0xf0, 0xa1, 0xe6]
+
+def _aes_kdf_uuid -> Array[i64]
+  [0xc9, 0xd9, 0xf3, 0x9a, 0x62, 0x8a, 0x44, 0x60, 0xbf, 0x74, 0x0d, 0x08, 0xc1, 0x8a, 0x4f, 0xea]
+
+def _bytes_eq a:Array[i64] b:Array[i64] -> bool
+  if a.length != b.length
+    return false
+  mut i: i64 = 0
+  while i < a.length
+    if (a[i] & 255) != (b[i] & 255)
+      return false
+    i += 1
+  true
+
+def _two_digits n:i64 -> String
+  if n < 10
+    return "0$n"
+  "$n"
+
+def format_utc_time secs:i64 -> String
+  if secs <= 0
+    return ""
+  days = secs / 86400
+  rem = secs % 86400
+  hh = rem / 3600
+  mm = (rem % 3600) / 60
+  z = days + 719468
+  era = z / 146097
+  doe = z - era * 146097
+  yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+  mut y = yoe + era * 400
+  doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+  mp = (5 * doy + 2) / 153
+  d = doy - (153 * mp + 2) / 5 + 1
+  mut m = mp + 3
+  if mp >= 10
+    m = mp - 9
+  if m <= 2
+    y += 1
+  "${y}-${_two_digits m}-${_two_digits d} ${_two_digits hh}:${_two_digits mm} UTC"
+
+def _fmt_iso secs:i64 -> String
+  format_utc_time secs
+
+def _xml_escape s:String -> String
+  mut out = ""
+  n = s.length
+  mut i: i64 = 0
+  while i < n
+    c = str_byte_at s i
+    if c == 38
+      out += "&amp;"
+    elif c == 60
+      out += "&lt;"
+    elif c == 62
+      out += "&gt;"
+    elif c == 34
+      out += "&quot;"
+    elif c == 39
+      out += "&apos;"
+    else
+      out += str_from_byte c
+    i += 1
+  out
+
+def _xml_unescape s:String -> String
+  if not (s.contains "&")
+    return s
+  ((((s.replace "&lt;" "<").replace "&gt;" ">").replace "&quot;" "\"").replace "&apos;" "'").replace "&amp;" "&"
+
+def _encode_kdbx4_time unix_secs:i64 -> String
+  kdbx_secs = unix_secs + _kdbx_epoch_offset
+  mut b: Array[i64] = []
+  core_crypto.push_u64_le b kdbx_secs
+  core_crypto.base64_encode_bytes b
+
+def _decode_kdbx_time raw:String -> i64
+  t = raw.trim
+  if t.is_empty
+    return 0
+  if t.contains "-" and t.contains ":"
+    return time_unix_secs
+  b = core_crypto.base64_decode_bytes t
+  if b.length >= 8
+    ks = core_crypto.read_u64_le b 0
+    us = ks - _kdbx_epoch_offset
+    if us > 0
+      return us
+  0
+
+def _uuid_to_b64 u:String -> String
+  core_crypto.base64_encode_bytes (core_crypto.str_to_uuid_bytes u)
+
+def _b64_to_uuid s:String -> String
+  b = core_crypto.base64_decode_bytes s.trim
+  if b.length >= 16
+    return core_crypto.uuid_bytes_to_str b
+  core_crypto.new_uuid
+
+## Keyfile resolution (raw 32-byte, hex 64-char, XML <KeyFile>, or arbitrary file SHA-256).
+def _keyfile_hash kf_bytes:Array[i64] -> Array[i64]
+  if kf_bytes.length == 32
+    return kf_bytes
+  if kf_bytes.length == 64
+    s = core_crypto.str_from_bytes kf_bytes
+    hx = core_crypto.bytes_from_hex s
+    if hx.length == 32
+      return hx
+  txt = core_crypto.str_from_bytes kf_bytes
+  if txt.contains "<KeyFile" and txt.contains "<Data"
+    ds = string.index_of txt "<Data"
+    gt = string.index_of txt[ds:] ">"
+    end_d = string.index_of txt[ds:] "</Data>"
+    if gt >= 0 and end_d > gt
+      inner = txt[(ds + gt + 1):(ds + end_d)].trim
+      dec = core_crypto.base64_decode_bytes inner
+      if dec.length == 32
+        return dec
+      if not dec.is_empty
+        return core_crypto.sha256_bytes dec
+  core_crypto.sha256_bytes kf_bytes
+
+def _composite_key password:String kf_bytes:Array[i64] has_pw:bool -> Array[i64]
+  mut combined: Array[i64] = []
+  if has_pw
+    pw_hash = core_crypto.sha256_bytes (core_crypto.bytes_from_str password)
+    core_crypto.append_bytes combined pw_hash
+  if not kf_bytes.is_empty
+    kf_hash = _keyfile_hash kf_bytes
+    core_crypto.append_bytes combined kf_hash
+  core_crypto.sha256_bytes combined
+
+## Arena-backed XML reader for KDBX inner XML tree.
+struct XmlNode
+  tag: String
+  attrs: String
+  text: String
+  children: Array[i64]
+
+struct XmlDoc
+  nodes: Array[XmlNode]
+
+struct XmlParseRes
+  id: i64
+  pos: i64
+
+def _xml_skip_prolog s:String pos_in:i64 -> i64
+  mut pos = pos_in
+  n = s.length
+  while pos < n
+    c = str_byte_at s pos
+    if c == 32 or c == 9 or c == 10 or c == 13
+      pos += 1
+    elif pos + 1 < n and (str_byte_at s pos) == 60 and (str_byte_at s (pos + 1)) == 63
+      end_q = string.index_of s[pos:] "?>"
+      if end_q < 0
+        break
+      pos = pos + end_q + 2
+    elif pos + 3 < n and s[pos:(pos + 4)] == "<!--"
+      end_c = string.index_of s[pos:] "-->"
+      if end_c < 0
+        break
+      pos = pos + end_c + 3
+    else
+      break
+  pos
+
+def _xml_parse_elem inout nodes:Array[XmlNode] s:String pos_in:i64 -> XmlParseRes
+  n = s.length
+  mut pos = _xml_skip_prolog s pos_in
+  if pos >= n or (str_byte_at s pos) != 60
+    id = nodes.length
+    nodes.push (XmlNode { tag: "", attrs: "", text: "", children: [] })
+    return XmlParseRes { id, pos }
+  pos += 1
+  tag_start = pos
+  while pos < n
+    c = str_byte_at s pos
+    if c == 32 or c == 9 or c == 10 or c == 13 or c == 62 or c == 47
+      break
+    pos += 1
+  tag = s[tag_start:pos]
+  attr_start = pos
+  while pos < n and (str_byte_at s pos) != 62
+    pos += 1
+  if pos >= n
+    id = nodes.length
+    nodes.push (XmlNode { tag, attrs: "", text: "", children: [] })
+    return XmlParseRes { id, pos }
+  mut self_close = false
+  mut attr_end = pos
+  if pos > attr_start and (str_byte_at s (pos - 1)) == 47
+    self_close = true
+    attr_end = pos - 1
+  attrs = s[attr_start:attr_end].trim
+  pos += 1
+  id = nodes.length
+  nodes.push (XmlNode { tag, attrs, text: "", children: [] })
+  if self_close
+    return XmlParseRes { id, pos }
+
+  mut children: Array[i64] = []
+  mut text_acc = ""
+  while pos < n
+    if (str_byte_at s pos) == 60
+      if pos + 1 < n and (str_byte_at s (pos + 1)) == 47
+        gt = string.index_of s[pos:] ">"
+        if gt >= 0
+          pos = pos + gt + 1
+        else
+          pos = n
+        break
+      elif pos + 3 < n and s[pos:(pos + 4)] == "<!--"
+        ec = string.index_of s[pos:] "-->"
+        if ec >= 0
+          pos = pos + ec + 3
+        else
+          pos = n
+        continue
+      else
+        cr = _xml_parse_elem nodes s pos
+        if not nodes[cr.id].tag.is_empty
+          children.push cr.id
+        if cr.pos <= pos
+          pos += 1
+        else
+          pos = cr.pos
+    else
+      lt = string.index_of s[pos:] "<"
+      if lt < 0
+        text_acc += s[pos:]
+        pos = n
+      else
+        text_acc += s[pos:(pos + lt)]
+        pos = pos + lt
+  mut nd = nodes[id]
+  nd.text = _xml_unescape text_acc
+  nd.children = children
+  nodes[id] = nd
+  XmlParseRes { id, pos }
+
+def _xml_child doc:XmlDoc nid:i64 name:String -> i64
+  if nid < 0 or nid >= doc.nodes.length
+    return -1
+  for cid in doc.nodes[nid].children
+    if doc.nodes[cid].tag == name
+      return cid
+  return -1
+
+def _xml_child_text doc:XmlDoc nid:i64 name:String -> String
+  cid = _xml_child doc nid name
+  if cid < 0
+    return ""
+  doc.nodes[cid].text
+
+def _decrypt_field_val inout sc:core_crypto.StreamCipher doc:XmlDoc val_id:i64 -> String
+  val_node = doc.nodes[val_id]
+  if (val_node.attrs.contains "Protected=\"True\"") or (val_node.attrs.contains "Protected='True'")
+    raw = core_crypto.base64_decode_bytes val_node.text.trim
+    if raw.is_empty
+      return ""
+    plain = core_crypto.stream_cipher_xor sc raw
+    return core_crypto.str_from_bytes plain
+  val_node.text
+
+def _parse_entry_xml inout sc:core_crypto.StreamCipher doc:XmlDoc eid:i64 grp_uuid:String grp_name:String in_rb:bool parse_hist:bool -> Entry
+  en = doc.nodes[eid]
+  mut e = Entry {
+    uuid: core_crypto.new_uuid,
+    group_uuid: grp_uuid,
+    group_name: grp_name,
+    title: "",
+    username: "",
+    password: "",
+    url: "",
+    notes: "",
+    tags: [],
+    icon_id: 0,
+    favorite: false,
+    totp_uri: "",
+    autotype_enabled: true,
+    autotype_sequence: "",
+    autotype_window: "",
+    auto_submit: false,
+    custom_fields: [],
+    created_secs: time_unix_secs,
+    modified_secs: time_unix_secs,
+    location_changed_secs: time_unix_secs,
+    expires: false,
+    expiry_secs: 0,
+    in_recycle_bin: in_rb,
+    prev_parent_uuid: "",
+    history: []
+  }
+
+  raw_u = _xml_child_text doc eid "UUID"
+  if not raw_u.is_empty
+    e.uuid = _b64_to_uuid raw_u
+  icon_s = _xml_child_text doc eid "IconID"
+  if not icon_s.is_empty
+    e.icon_id = string.parse_i64 icon_s 0
+  tags_s = _xml_child_text doc eid "Tags"
+  if not tags_s.is_empty
+    for tk in (tags_s.replace ";" ",").split ","
+      tt = tk.trim
+      if not tt.is_empty
+        e.tags.push tt
+        if tt.to_lower == "favorite"
+          e.favorite = true
+
+  tm_id = _xml_child doc eid "Times"
+  if tm_id >= 0
+    cs = _decode_kdbx_time (_xml_child_text doc tm_id "CreationTime")
+    ms = _decode_kdbx_time (_xml_child_text doc tm_id "LastModificationTime")
+    ls = _decode_kdbx_time (_xml_child_text doc tm_id "LocationChanged")
+    if cs > 0
+      e.created_secs = cs
+    if ms > 0
+      e.modified_secs = ms
+    if ls > 0
+      e.location_changed_secs = ls
+    ex_s = (_xml_child_text doc tm_id "Expires").trim.to_lower
+    e.expires = ex_s == "true"
+    e.expiry_secs = _decode_kdbx_time (_xml_child_text doc tm_id "ExpiryTime")
+
+  mut totp_seed = ""
+  mut totp_settings = ""
+  for cid in en.children
+    cn = doc.nodes[cid]
+    if cn.tag == "String"
+      k = _xml_child_text doc cid "Key"
+      mut v = ""
+      mut is_prot = false
+      vid = _xml_child doc cid "Value"
+      if vid >= 0
+        vn = doc.nodes[vid]
+        is_prot = (vn.attrs.contains "Protected=\"True\"") or (vn.attrs.contains "Protected='True'")
+        v = _decrypt_field_val sc doc vid
+      if k == "Title"
+        e.title = v
+      elif k == "UserName"
+        e.username = v
+      elif k == "Password"
+        e.password = v
+      elif k == "URL"
+        e.url = v
+      elif k == "Notes"
+        e.notes = v
+      elif k == "otp"
+        e.totp_uri = v
+      elif k == "TOTP Seed"
+        totp_seed = v
+      elif k == "TOTP Settings"
+        totp_settings = v
+      elif not k.is_empty
+        e.custom_fields.push (CustomField { key: k, value: v, is_protected: is_prot })
+    elif cn.tag == "AutoType"
+      en_s = (_xml_child_text doc cid "Enabled").trim.to_lower
+      e.autotype_enabled = en_s != "false"
+      e.autotype_sequence = _xml_child_text doc cid "DefaultSequence"
+      aid = _xml_child doc cid "Association"
+      if aid >= 0
+        e.autotype_window = _xml_child_text doc aid "Window"
+    elif cn.tag == "CustomData"
+      for item_id in cn.children
+        itn = doc.nodes[item_id]
+        if itn.tag == "Cart" or itn.tag == "Item"
+          ck = _xml_child_text doc item_id "Key"
+          cv = _xml_child_text doc item_id "Value"
+          if ck == "Latch-Auto-Submit"
+            e.auto_submit = cv.trim.to_lower == "true"
+          elif ck == "Latch-Previous-Parent-Group"
+            e.prev_parent_uuid = cv.trim
+
+  if e.totp_uri.is_empty and (not totp_seed.is_empty)
+    e.totp_uri = "otpauth://totp/${e.title}?secret=${totp_seed}"
+    if not totp_settings.is_empty
+      parts = totp_settings.split ";"
+      if parts.length >= 1
+        e.totp_uri = "${e.totp_uri}&period=${parts[0]}"
+      if parts.length >= 2
+        if parts[1].to_upper == "S"
+          e.totp_uri = "${e.totp_uri}&encoder=steam"
+        else
+          e.totp_uri = "${e.totp_uri}&digits=${parts[1]}"
+
+  if parse_hist
+    hid = _xml_child doc eid "History"
+    if hid >= 0
+      for he_id in doc.nodes[hid].children
+        if doc.nodes[he_id].tag == "Entry"
+          sub = _parse_entry_xml sc doc he_id grp_uuid grp_name in_rb false
+          e.history.push (HistoryItem {
+            modified: _fmt_iso sub.modified_secs,
+            modified_secs: sub.modified_secs,
+            title: sub.title,
+            username: sub.username,
+            password: sub.password,
+            url: sub.url,
+            notes: sub.notes,
+            totp_uri: sub.totp_uri,
+            tags: sub.tags,
+            custom_fields: sub.custom_fields
+          })
+  e
+
+def _walk_group_xml inout v:Vault inout sc:core_crypto.StreamCipher doc:XmlDoc gid:i64 parent_uuid:String in_rb_parent:bool -> ()
+  gn = doc.nodes[gid]
+  mut g_uuid = core_crypto.new_uuid
+  raw_u = _xml_child_text doc gid "UUID"
+  if not raw_u.is_empty
+    g_uuid = _b64_to_uuid raw_u
+  g_name = _xml_child_text doc gid "Name"
+  mut g_icon: i64 = 48
+  icon_s = _xml_child_text doc gid "IconID"
+  if not icon_s.is_empty
+    g_icon = string.parse_i64 icon_s 48
+  mut is_rb = in_rb_parent
+  if (not v.recyclebin_uuid.is_empty and g_uuid == v.recyclebin_uuid) or g_name == "Recycle Bin"
+    is_rb = true
+    if v.recyclebin_uuid.is_empty
+      v.recyclebin_uuid = g_uuid
+
+  if parent_uuid.is_empty
+    v.root_uuid = g_uuid
+    if v.name.is_empty and (not g_name.is_empty) and g_name != "Root"
+      v.name = g_name
+  else
+    v.groups.push (Group {
+      uuid: g_uuid,
+      parent_uuid,
+      name: g_name,
+      icon_id: g_icon,
+      is_recycle_bin: is_rb,
+      modified_secs: time_unix_secs
+    })
+
+  for cid in gn.children
+    ctag = doc.nodes[cid].tag
+    if ctag == "Entry"
+      e = _parse_entry_xml sc doc cid g_uuid g_name is_rb true
+      v.entries.push e
+    elif ctag == "Group"
+      _walk_group_xml v sc doc cid g_uuid is_rb
+  ()
+
+def _parse_inner_xml inout v:Vault xml_str:String is_chacha_stream:bool stream_key:Array[i64] -> ()
+  mut sc = core_crypto.stream_cipher_new is_chacha_stream stream_key
+  mut nodes: Array[XmlNode] = []
+  root_res = _xml_parse_elem nodes xml_str 0
+  doc = XmlDoc { nodes }
+  doc_id = root_res.id
+
+  meta_id = _xml_child doc doc_id "Meta"
+  if meta_id >= 0
+    dn = _xml_child_text doc meta_id "DatabaseName"
+    if not dn.is_empty
+      v.name = dn
+    dd = _xml_child_text doc meta_id "DatabaseDescription"
+    if not dd.is_empty
+      v.description = dd
+    rbe = (_xml_child_text doc meta_id "RecycleBinEnabled").trim.to_lower
+    v.recyclebin_enabled = rbe != "false"
+    rbu = _xml_child_text doc meta_id "RecycleBinUUID"
+    if not rbu.is_empty
+      v.recyclebin_uuid = _b64_to_uuid rbu
+    cd_id = _xml_child doc meta_id "CustomData"
+    if cd_id >= 0
+      for item_id in doc.nodes[cd_id].children
+        if doc.nodes[item_id].tag == "Item"
+          k = _xml_child_text doc item_id "Key"
+          val_s = _xml_child_text doc item_id "Value"
+          if k == "Latch-Browser-Associations" and not val_s.is_empty
+            jv = core_json.parse_json val_s
+            if (core_json.j_kind jv) == "arr"
+              for a in (core_json.j_items jv)
+                aid = core_json.j_str_or (core_json.j_get a "id") ""
+                akey = core_json.j_str_or (core_json.j_get a "key") ""
+                acat = core_json.j_str_or (core_json.j_get a "created_at") ""
+                if not aid.is_empty
+                  v.associations.push (BrowserAssociation { id: aid, key: akey, created_at: acat })
+
+  rt_id = _xml_child doc doc_id "Root"
+  if rt_id >= 0
+    rg_id = _xml_child doc rt_id "Group"
+    if rg_id >= 0
+      _walk_group_xml v sc doc rg_id "" false
+    dos_id = _xml_child doc rt_id "DeletedObjects"
+    if dos_id >= 0
+      for did in doc.nodes[dos_id].children
+        if doc.nodes[did].tag == "DeletedObject"
+          du = _xml_child_text doc did "UUID"
+          if not du.is_empty
+            dt = _decode_kdbx_time (_xml_child_text doc did "DeletionTime")
+            v.deleted_objects.push (DeletedObject { uuid: _b64_to_uuid du, deletion_secs: dt })
+  ()
+
+def _parse_variant_dict data:Array[i64] -> Array[Array[i64]]
+  ## Returns [kdf_type (0=aes,1=argon2d,2=argon2id), rounds/iters, mem_kib, lanes, salt...]
+  mut kdf_type: i64 = 2
+  mut iters: i64 = 3
+  mut mem_kib: i64 = 65536
+  mut lanes: i64 = 2
+  mut salt: Array[i64] = []
+  mut pos: i64 = 2
+  while pos < data.length
+    vt = data[pos] & 255
+    pos += 1
+    if vt == 0
+      break
+    if pos + 4 > data.length
+      break
+    klen = core_crypto.read_u32_le data pos
+    pos += 4
+    if pos + klen + 4 > data.length
+      break
+    kname = core_crypto.str_from_bytes (core_crypto.slice_bytes data pos (pos + klen))
+    pos += klen
+    vlen = core_crypto.read_u32_le data pos
+    pos += 4
+    if pos + vlen > data.length
+      break
+    val = core_crypto.slice_bytes data pos (pos + vlen)
+    pos += vlen
+    if kname == "\$UUID" and val.length == 16
+      if _bytes_eq val _aes_kdf_uuid
+        kdf_type = 0
+      elif _bytes_eq val _argon2d_kdf_uuid
+        kdf_type = 1
+      elif _bytes_eq val _argon2id_kdf_uuid
+        kdf_type = 2
+    elif kname == "S"
+      salt = val
+    elif kname == "I" or kname == "R"
+      if val.length >= 8
+        iters = core_crypto.read_u64_le val 0
+      elif val.length >= 4
+        iters = core_crypto.read_u32_le val 0
+    elif kname == "M" and val.length >= 8
+      mem_bytes = core_crypto.read_u64_le val 0
+      mem_kib = mem_bytes / 1024
+    elif kname == "P" and val.length >= 4
+      lanes = core_crypto.read_u32_le val 0
+  [ [kdf_type, iters, mem_kib, lanes], salt ]
+
+## Open an existing `.kdbx` vault (KDBX 4.x and KDBX 3.1).
+def vault_open path:String password:String keyfile_path:String -> Vault ! AppError
+  mut empty_b: Array[i64] = []
+  data = (core_security.read_file_bytes path) ?? empty_b
+  if data.length < 16
+    fail "Couldn't read vault file: $path"
+  sig1 = core_crypto.read_u32_le data 0
+  sig2 = core_crypto.read_u32_le data 4
+  if sig1 != 0x9aa2d903 or sig2 != 0xb54bfb67
+    fail "Not a valid KeePass (.kdbx) file."
+  ver_major = core_crypto.read_u16_le data 10
+  if ver_major != 3 and ver_major != 4
+    fail "Unsupported KDBX version $ver_major."
+
+  mut kf_bytes: Array[i64] = []
+  if not keyfile_path.trim.is_empty
+    kf_bytes = (core_security.read_file_bytes keyfile_path.trim) ?? empty_b
+    if kf_bytes.is_empty
+      fail "Couldn't read keyfile: $keyfile_path"
+
+  has_pw = not password.is_empty
+  if (not has_pw) and kf_bytes.is_empty
+    fail "Provide a master password, a key file, or both."
+
+  mut pos: i64 = 12
+  mut is_chacha = false
+  mut comp_gzip = true
+  mut master_seed: Array[i64] = []
+  mut enc_iv: Array[i64] = []
+  mut kdf_type: i64 = 2
+  mut iters: i64 = 3
+  mut mem_kib: i64 = 65536
+  mut lanes: i64 = 2
+  mut kdf_salt: Array[i64] = []
+  mut kdf_rounds_v3: i64 = 6000
+  mut transform_seed_v3: Array[i64] = []
+  mut stream_key_v3: Array[i64] = []
+  mut stream_id_v3: i64 = 2
+  mut stream_start_v3: Array[i64] = []
+
+  while pos < data.length
+    fid = data[pos] & 255
+    pos += 1
+    mut flen: i64 = 0
+    if ver_major == 4
+      if pos + 4 > data.length
+        break
+      flen = core_crypto.read_u32_le data pos
+      pos += 4
+    else
+      if pos + 2 > data.length
+        break
+      flen = core_crypto.read_u16_le data pos
+      pos += 2
+    if pos + flen > data.length
+      fail "Corrupt KDBX header."
+    fval = core_crypto.slice_bytes data pos (pos + flen)
+    pos += flen
+
+    if fid == 0
+      break
+    elif fid == 2
+      if _bytes_eq fval _chacha20_cipher_uuid
+        is_chacha = true
+    elif fid == 3 and flen >= 4
+      comp_gzip = (core_crypto.read_u32_le fval 0) == 1
+    elif fid == 4
+      master_seed = fval
+    elif fid == 5
+      transform_seed_v3 = fval
+    elif fid == 6 and flen >= 8
+      kdf_rounds_v3 = core_crypto.read_u64_le fval 0
+    elif fid == 7
+      enc_iv = fval
+    elif fid == 8
+      stream_key_v3 = fval
+    elif fid == 9
+      stream_start_v3 = fval
+    elif fid == 10 and flen >= 4
+      stream_id_v3 = core_crypto.read_u32_le fval 0
+    elif fid == 11
+      vd = _parse_variant_dict fval
+      meta_arr = vd[0]
+      kdf_type = meta_arr[0]
+      iters = meta_arr[1]
+      mem_kib = meta_arr[2]
+      lanes = meta_arr[3]
+      kdf_salt = vd[1]
+
+  header_end = pos
+  comp_key = _composite_key password kf_bytes has_pw
+
+  mut plain_payload: Array[i64] = []
+  mut inner_chacha = false
+  mut inner_stream_key: Array[i64] = []
+
+  if ver_major == 4
+    if pos + 64 > data.length
+      fail "Truncated KDBX 4 header MAC."
+    header_bytes = core_crypto.slice_bytes data 0 header_end
+    hdr_sha = core_crypto.slice_bytes data header_end (header_end + 32)
+    hdr_hmac = core_crypto.slice_bytes data (header_end + 32) (header_end + 64)
+    pos = header_end + 64
+
+    calc_sha = core_crypto.sha256_bytes header_bytes
+    if not (_bytes_eq calc_sha hdr_sha)
+      fail "KDBX header SHA-256 mismatch."
+
+    mut transformed: Array[i64] = []
+    if kdf_type == 0
+      transformed = core_crypto.aes_kdf_rounds comp_key kdf_salt iters
+    elif kdf_type == 1
+      transformed = core_crypto.argon2_derive "ARGON2D" comp_key kdf_salt iters mem_kib lanes 32
+    else
+      transformed = core_crypto.argon2_derive "ARGON2ID" comp_key kdf_salt iters mem_kib lanes 32
+    if transformed.length != 32
+      fail "Key derivation failed."
+
+    mut mk_in: Array[i64] = []
+    core_crypto.append_bytes mk_in master_seed
+    core_crypto.append_bytes mk_in transformed
+    master_key = core_crypto.sha256_bytes mk_in
+
+    mut hk_in: Array[i64] = []
+    core_crypto.append_bytes hk_in mk_in
+    hk_in.push 1
+    hmac_key64 = core_crypto.sha512_bytes hk_in
+
+    mut hbk_in: Array[i64] = [255, 255, 255, 255, 255, 255, 255, 255]
+    core_crypto.append_bytes hbk_in hmac_key64
+    hdr_hmac_key = core_crypto.sha512_bytes hbk_in
+    calc_hmac = core_crypto.hmac_sha256_bytes hdr_hmac_key header_bytes
+    if not (_bytes_eq calc_hmac hdr_hmac)
+      fail "Incorrect master password or key file."
+
+    ## Parse HMAC-authenticated blocks
+    mut enc_blocks: Array[i64] = []
+    mut bidx: i64 = 0
+    while pos < data.length
+      if pos + 36 > data.length
+        fail "Truncated KDBX 4 block."
+      b_hmac = core_crypto.slice_bytes data pos (pos + 32)
+      b_len = core_crypto.read_u32_le data (pos + 32)
+      pos += 36
+      if pos + b_len > data.length
+        fail "Truncated KDBX 4 block data."
+      b_data = core_crypto.slice_bytes data pos (pos + b_len)
+      pos += b_len
+
+      mut bk_in: Array[i64] = []
+      core_crypto.push_u64_le bk_in bidx
+      core_crypto.append_bytes bk_in hmac_key64
+      bk = core_crypto.sha512_bytes bk_in
+      mut msg_in: Array[i64] = []
+      core_crypto.push_u64_le msg_in bidx
+      core_crypto.push_u32_le msg_in b_len
+      core_crypto.append_bytes msg_in b_data
+      if not (_bytes_eq (core_crypto.hmac_sha256_bytes bk msg_in) b_hmac)
+        fail "Vault payload HMAC verification failed."
+      if b_len == 0
+        break
+      core_crypto.append_bytes enc_blocks b_data
+      bidx += 1
+
+    mut dec_bytes: Array[i64] = []
+    if is_chacha
+      dec_bytes = core_crypto.chacha20_xor master_key enc_iv 0 enc_blocks
+    else
+      dec_bytes = core_crypto.aes256_cbc_crypt false master_key enc_iv enc_blocks
+    if dec_bytes.is_empty
+      fail "Failed to decrypt vault payload."
+    if comp_gzip
+      plain_payload = core_crypto.gzip_decompress dec_bytes
+    else
+      plain_payload = dec_bytes
+
+    ## Inner header TLV
+    mut ipos: i64 = 0
+    while ipos < plain_payload.length
+      ifid = plain_payload[ipos] & 255
+      ipos += 1
+      if ipos + 4 > plain_payload.length
+        break
+      iflen = core_crypto.read_u32_le plain_payload ipos
+      ipos += 4
+      if ipos + iflen > plain_payload.length
+        break
+      ifval = core_crypto.slice_bytes plain_payload ipos (ipos + iflen)
+      ipos += iflen
+      if ifid == 0
+        break
+      elif ifid == 1 and iflen >= 4
+        inner_chacha = (core_crypto.read_u32_le ifval 0) == 3
+      elif ifid == 2
+        inner_stream_key = ifval
+    plain_payload = core_crypto.slice_bytes plain_payload ipos plain_payload.length
+  else
+    ## KDBX 3.1 read support
+    transformed = core_crypto.aes_kdf_rounds comp_key transform_seed_v3 kdf_rounds_v3
+    mut mk_in: Array[i64] = []
+    core_crypto.append_bytes mk_in master_seed
+    core_crypto.append_bytes mk_in transformed
+    master_key = core_crypto.sha256_bytes mk_in
+    enc_all = core_crypto.slice_bytes data header_end data.length
+    dec_all = core_crypto.aes256_cbc_crypt false master_key enc_iv enc_all
+    if dec_all.length < 32
+      fail "Incorrect master password or key file."
+    start_got = core_crypto.slice_bytes dec_all 0 32
+    if not stream_start_v3.is_empty and (not (_bytes_eq start_got stream_start_v3))
+      fail "Incorrect master password or key file."
+    ## Parse hashed blocks (u32 idx + 32B sha256 + u32 len + bytes)
+    mut bpos: i64 = 32
+    mut raw_gz: Array[i64] = []
+    while bpos + 40 <= dec_all.length
+      blen = core_crypto.read_u32_le dec_all (bpos + 36)
+      bpos += 40
+      if blen == 0
+        break
+      if bpos + blen > dec_all.length
+        break
+      core_crypto.append_bytes raw_gz (core_crypto.slice_bytes dec_all bpos (bpos + blen))
+      bpos += blen
+    if comp_gzip
+      plain_payload = core_crypto.gzip_decompress raw_gz
+    else
+      plain_payload = raw_gz
+    inner_chacha = stream_id_v3 == 3
+    inner_stream_key = stream_key_v3
+
+  xml_str = core_crypto.str_from_bytes plain_payload
+  if not (xml_str.contains "<KeePassFile")
+    fail "Decrypted vault payload is not valid KeePass XML."
+
+  mut v = Vault {
+    path,
+    password,
+    keyfile_path: keyfile_path.trim,
+    keyfile_bytes: kf_bytes,
+    name: "",
+    description: "",
+    root_uuid: "",
+    recyclebin_uuid: "",
+    recyclebin_enabled: true,
+    groups: [],
+    entries: [],
+    deleted_objects: [],
+    associations: [],
+    dirty: false,
+    sample_mode: false
+  }
+  _parse_inner_xml v xml_str inner_chacha inner_stream_key
+  if v.name.is_empty
+    base = fs.basename path
+    if base.ends_with ".kdbx"
+      v.name = base[0:(base.length - 5)]
+    else
+      v.name = base
+  v
+
+def _serialize_entry_xml inout sc:core_crypto.StreamCipher e:Entry include_hist:bool -> String
+  mut out = "<Entry>\n"
+  out += "<UUID>${_uuid_to_b64 e.uuid}</UUID>\n"
+  out += "<IconID>${e.icon_id}</IconID>\n"
+  mut tags = e.tags
+  if e.favorite
+    mut has_fav = false
+    for t in tags
+      if t.to_lower == "favorite"
+        has_fav = true
+    if not has_fav
+      tags.push "favorite"
+  out += "<Tags>${_xml_escape (tags.join ";")}</Tags>\n"
+  out += "<Times>\n"
+  out += "<CreationTime>${_encode_kdbx4_time e.created_secs}</CreationTime>\n"
+  out += "<LastModificationTime>${_encode_kdbx4_time e.modified_secs}</LastModificationTime>\n"
+  out += "<LastAccessTime>${_encode_kdbx4_time e.modified_secs}</LastAccessTime>\n"
+  out += "<LocationChanged>${_encode_kdbx4_time e.location_changed_secs}</LocationChanged>\n"
+  mut exp_str = "False"
+  if e.expires
+    exp_str = "True"
+  out += "<Expires>${exp_str}</Expires>\n"
+  out += "<ExpiryTime>${_encode_kdbx4_time e.expiry_secs}</ExpiryTime>\n"
+  out += "</Times>\n"
+
+  out += "<String><Key>Title</Key><Value>${_xml_escape e.title}</Value></String>\n"
+  out += "<String><Key>UserName</Key><Value>${_xml_escape e.username}</Value></String>\n"
+  pw_enc = core_crypto.base64_encode_bytes (core_crypto.stream_cipher_xor sc (core_crypto.bytes_from_str e.password))
+  out += "<String><Key>Password</Key><Value Protected=\"True\">${pw_enc}</Value></String>\n"
+  out += "<String><Key>URL</Key><Value>${_xml_escape e.url}</Value></String>\n"
+  out += "<String><Key>Notes</Key><Value>${_xml_escape e.notes}</Value></String>\n"
+  if not e.totp_uri.is_empty
+    otp_enc = core_crypto.base64_encode_bytes (core_crypto.stream_cipher_xor sc (core_crypto.bytes_from_str e.totp_uri))
+    out += "<String><Key>otp</Key><Value Protected=\"True\">${otp_enc}</Value></String>\n"
+  for cf in e.custom_fields
+    if cf.is_protected
+      cv_enc = core_crypto.base64_encode_bytes (core_crypto.stream_cipher_xor sc (core_crypto.bytes_from_str cf.value))
+      out += "<String><Key>${_xml_escape cf.key}</Key><Value Protected=\"True\">${cv_enc}</Value></String>\n"
+    else
+      out += "<String><Key>${_xml_escape cf.key}</Key><Value>${_xml_escape cf.value}</Value></String>\n"
+
+  mut at_en = "True"
+  if not e.autotype_enabled
+    at_en = "False"
+  out += "<AutoType><Enabled>${at_en}</Enabled><DefaultSequence>${_xml_escape e.autotype_sequence}</DefaultSequence>"
+  if not e.autotype_window.is_empty
+    out += "<Association><Window>${_xml_escape e.autotype_window}</Window><KeystrokeSequence></KeystrokeSequence></Association>"
+  out += "</AutoType>\n"
+
+  if e.auto_submit or (not e.prev_parent_uuid.is_empty)
+    out += "<CustomData>\n"
+    if e.auto_submit
+      out += "<Item><Key>Latch-Auto-Submit</Key><Value>true</Value></Item>\n"
+    if not e.prev_parent_uuid.is_empty
+      out += "<Item><Key>Latch-Previous-Parent-Group</Key><Value>${_xml_escape e.prev_parent_uuid}</Value></Item>\n"
+    out += "</CustomData>\n"
+
+  if include_hist and (not e.history.is_empty)
+    out += "<History>\n"
+    for h in e.history
+      he = Entry {
+        uuid: e.uuid,
+        group_uuid: e.group_uuid,
+        group_name: e.group_name,
+        title: h.title,
+        username: h.username,
+        password: h.password,
+        url: h.url,
+        notes: h.notes,
+        tags: h.tags,
+        icon_id: e.icon_id,
+        favorite: false,
+        totp_uri: h.totp_uri,
+        autotype_enabled: true,
+        autotype_sequence: "",
+        autotype_window: "",
+        auto_submit: false,
+        custom_fields: h.custom_fields,
+        created_secs: e.created_secs,
+        modified_secs: h.modified_secs,
+        location_changed_secs: e.location_changed_secs,
+        expires: false,
+        expiry_secs: 0,
+        in_recycle_bin: false,
+        prev_parent_uuid: "",
+        history: []
+      }
+      out += _serialize_entry_xml sc he false
+    out += "</History>\n"
+
+  out += "</Entry>\n"
+  out
+
+def _serialize_group_xml inout sc:core_crypto.StreamCipher v:Vault grp_uuid:String -> String
+  mut out = ""
+  for e in v.entries
+    if e.group_uuid == grp_uuid
+      out += _serialize_entry_xml sc e true
+  for g in v.groups
+    if g.parent_uuid == grp_uuid
+      out += "<Group>\n"
+      out += "<UUID>${_uuid_to_b64 g.uuid}</UUID>\n"
+      out += "<Name>${_xml_escape g.name}</Name>\n"
+      out += "<IconID>${g.icon_id}</IconID>\n"
+      out += "<Times><LastModificationTime>${_encode_kdbx4_time g.modified_secs}</LastModificationTime></Times>\n"
+      out += _serialize_group_xml sc v g.uuid
+      out += "</Group>\n"
+  out
+
+def _serialize_vault_xml inout sc:core_crypto.StreamCipher v:Vault -> String
+  mut out = "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n<KeePassFile>\n<Meta>\n"
+  out += "<Generator>Latch-Ben</Generator>\n"
+  out += "<DatabaseName>${_xml_escape v.name}</DatabaseName>\n"
+  out += "<DatabaseDescription>${_xml_escape v.description}</DatabaseDescription>\n"
+  mut rbe = "True"
+  if not v.recyclebin_enabled
+    rbe = "False"
+  out += "<RecycleBinEnabled>${rbe}</RecycleBinEnabled>\n"
+  if not v.recyclebin_uuid.is_empty
+    out += "<RecycleBinUUID>${_uuid_to_b64 v.recyclebin_uuid}</RecycleBinUUID>\n"
+  if not v.associations.is_empty
+    mut arr_items: Array[String] = []
+    for a in v.associations
+      arr_items.push "{\"id\":${core_json.q_str a.id},\"key\":${core_json.q_str a.key},\"created_at\":${core_json.q_str a.created_at}}"
+    assoc_json = "[${arr_items.join ","}]"
+    out += "<CustomData><Item><Key>Latch-Browser-Associations</Key><Value>${_xml_escape assoc_json}</Value></Item></CustomData>\n"
+  out += "</Meta>\n<Root>\n<Group>\n"
+  out += "<UUID>${_uuid_to_b64 v.root_uuid}</UUID>\n"
+  out += "<Name>${_xml_escape v.name}</Name>\n"
+  out += _serialize_group_xml sc v v.root_uuid
+  out += "</Group>\n"
+  if not v.deleted_objects.is_empty
+    out += "<DeletedObjects>\n"
+    for d in v.deleted_objects
+      out += "<DeletedObject><UUID>${_uuid_to_b64 d.uuid}</UUID><DeletionTime>${_encode_kdbx4_time d.deletion_secs}</DeletionTime></DeletedObject>\n"
+    out += "</DeletedObjects>\n"
+  out += "</Root>\n</KeePassFile>\n"
+  out
+
+def _push_tlv4 inout out:Array[i64] id:i64 val:Array[i64] -> ()
+  out.push (id & 255)
+  core_crypto.push_u32_le out val.length
+  core_crypto.append_bytes out val
+  ()
+
+def _push_vd_entry inout vd:Array[i64] vtype:i64 key:String val:Array[i64] -> ()
+  vd.push (vtype & 255)
+  kb = core_crypto.bytes_from_str key
+  core_crypto.push_u32_le vd kb.length
+  core_crypto.append_bytes vd kb
+  core_crypto.push_u32_le vd val.length
+  core_crypto.append_bytes vd val
+  ()
+
+## Save vault atomically in KDBX 4.0 format (Argon2id + ChaCha20 + GZip + HMAC-SHA256).
+def vault_save inout v:Vault -> () ! AppError
+  if v.sample_mode
+    v.dirty = false
+    return ()
+  if v.path.is_empty
+    fail "vault has no file path"
+  has_pw = not v.password.is_empty
+  if (not has_pw) and v.keyfile_bytes.is_empty
+    fail "vault has no master credentials"
+
+  master_seed = core_crypto.random_bytes 32
+  enc_iv = core_crypto.random_bytes 12
+  kdf_salt = core_crypto.random_bytes 32
+  inner_key = core_crypto.random_bytes 64
+
+  ## Build Argon2id KDF parameters VariantDictionary (64 MiB, 3 passes, 2 lanes)
+  mut vd: Array[i64] = [0x00, 0x01]
+  _push_vd_entry vd 0x42 "\$UUID" _argon2id_kdf_uuid
+  _push_vd_entry vd 0x42 "S" kdf_salt
+  mut p_b: Array[i64] = []
+  core_crypto.push_u32_le p_b 2
+  _push_vd_entry vd 0x04 "P" p_b
+  mut m_b: Array[i64] = []
+  core_crypto.push_u64_le m_b (64 * 1024 * 1024)
+  _push_vd_entry vd 0x05 "M" m_b
+  mut i_b: Array[i64] = []
+  core_crypto.push_u64_le i_b 3
+  _push_vd_entry vd 0x05 "I" i_b
+  mut v_b: Array[i64] = []
+  core_crypto.push_u32_le v_b 19
+  _push_vd_entry vd 0x04 "V" v_b
+  vd.push 0
+
+  mut hdr: Array[i64] = []
+  core_crypto.push_u32_le hdr 0x9aa2d903
+  core_crypto.push_u32_le hdr 0xb54bfb67
+  core_crypto.push_u16_le hdr 0
+  core_crypto.push_u16_le hdr 4
+  _push_tlv4 hdr 2 _chacha20_cipher_uuid
+  mut comp_b: Array[i64] = []
+  core_crypto.push_u32_le comp_b 1
+  _push_tlv4 hdr 3 comp_b
+  _push_tlv4 hdr 4 master_seed
+  _push_tlv4 hdr 7 enc_iv
+  _push_tlv4 hdr 11 vd
+  _push_tlv4 hdr 0 []
+
+  comp_key = _composite_key v.password v.keyfile_bytes has_pw
+  transformed = core_crypto.argon2_derive "ARGON2ID" comp_key kdf_salt 3 65536 2 32
+  if transformed.length != 32
+    fail "Argon2id key derivation failed"
+
+  mut mk_in: Array[i64] = []
+  core_crypto.append_bytes mk_in master_seed
+  core_crypto.append_bytes mk_in transformed
+  master_key = core_crypto.sha256_bytes mk_in
+  mut hk_in: Array[i64] = []
+  core_crypto.append_bytes hk_in mk_in
+  hk_in.push 1
+  hmac_key64 = core_crypto.sha512_bytes hk_in
+
+  hdr_sha = core_crypto.sha256_bytes hdr
+  mut hbk_in: Array[i64] = [255, 255, 255, 255, 255, 255, 255, 255]
+  core_crypto.append_bytes hbk_in hmac_key64
+  hdr_hmac_key = core_crypto.sha512_bytes hbk_in
+  hdr_hmac = core_crypto.hmac_sha256_bytes hdr_hmac_key hdr
+
+  ## Build inner header + XML
+  mut sc = core_crypto.stream_cipher_new true inner_key
+  xml_str = _serialize_vault_xml sc v
+  mut inner_plain: Array[i64] = []
+  mut sid_b: Array[i64] = []
+  core_crypto.push_u32_le sid_b 3
+  _push_tlv4 inner_plain 1 sid_b
+  _push_tlv4 inner_plain 2 inner_key
+  _push_tlv4 inner_plain 0 []
+  core_crypto.append_bytes inner_plain (core_crypto.bytes_from_str xml_str)
+
+  gz_payload = core_crypto.gzip_compress inner_plain
+  enc_payload = core_crypto.chacha20_xor master_key enc_iv 0 gz_payload
+
+  ## Build HMAC block 0 + terminating block 1
+  mut file_bytes: Array[i64] = []
+  core_crypto.append_bytes file_bytes hdr
+  core_crypto.append_bytes file_bytes hdr_sha
+  core_crypto.append_bytes file_bytes hdr_hmac
+
+  mut bk0_in: Array[i64] = []
+  core_crypto.push_u64_le bk0_in 0
+  core_crypto.append_bytes bk0_in hmac_key64
+  bk0 = core_crypto.sha512_bytes bk0_in
+  mut msg0: Array[i64] = []
+  core_crypto.push_u64_le msg0 0
+  core_crypto.push_u32_le msg0 enc_payload.length
+  core_crypto.append_bytes msg0 enc_payload
+  b0_hmac = core_crypto.hmac_sha256_bytes bk0 msg0
+  core_crypto.append_bytes file_bytes b0_hmac
+  core_crypto.push_u32_le file_bytes enc_payload.length
+  core_crypto.append_bytes file_bytes enc_payload
+
+  mut bk1_in: Array[i64] = []
+  core_crypto.push_u64_le bk1_in 1
+  core_crypto.append_bytes bk1_in hmac_key64
+  bk1 = core_crypto.sha512_bytes bk1_in
+  mut msg1: Array[i64] = []
+  core_crypto.push_u64_le msg1 1
+  core_crypto.push_u32_le msg1 0
+  b1_hmac = core_crypto.hmac_sha256_bytes bk1 msg1
+  core_crypto.append_bytes file_bytes b1_hmac
+  core_crypto.push_u32_le file_bytes 0
+
+  res = core_security.write_bytes_atomic_private v.path file_bytes
+  if not res.is_ok
+    fail "Failed to save vault to ${v.path}"
+  v.dirty = false
+  ()
+
+## Create a brand-new KDBX 4.0 vault.
+def vault_create path:String name:String password:String keyfile_path:String -> Vault ! AppError
+  mut kf_bytes: Array[i64] = []
+  if not keyfile_path.trim.is_empty
+    mut empty_b: Array[i64] = []
+    kf_bytes = (core_security.read_file_bytes keyfile_path.trim) ?? empty_b
+    if kf_bytes.is_empty
+      fail "Couldn't read keyfile: $keyfile_path"
+  if password.is_empty and kf_bytes.is_empty
+    fail "Provide a master password, a key file, or both."
+
+  mut vname = name.trim
+  if vname.is_empty
+    vname = "Personal Vault"
+  root_u = core_crypto.new_uuid
+  rb_u = core_crypto.new_uuid
+  now_s = time_unix_secs
+
+  mut groups: Array[Group] = [
+    Group { uuid: core_crypto.new_uuid, parent_uuid: root_u, name: "General", icon_id: 48, is_recycle_bin: false, modified_secs: now_s },
+    Group { uuid: core_crypto.new_uuid, parent_uuid: root_u, name: "Internet", icon_id: 1, is_recycle_bin: false, modified_secs: now_s },
+    Group { uuid: core_crypto.new_uuid, parent_uuid: root_u, name: "Email", icon_id: 19, is_recycle_bin: false, modified_secs: now_s },
+    Group { uuid: core_crypto.new_uuid, parent_uuid: root_u, name: "Banking", icon_id: 37, is_recycle_bin: false, modified_secs: now_s },
+    Group { uuid: core_crypto.new_uuid, parent_uuid: root_u, name: "Work", icon_id: 43, is_recycle_bin: false, modified_secs: now_s },
+    Group { uuid: rb_u, parent_uuid: root_u, name: "Recycle Bin", icon_id: 43, is_recycle_bin: true, modified_secs: now_s }
+  ]
+
+  mut v = Vault {
+    path,
+    password,
+    keyfile_path: keyfile_path.trim,
+    keyfile_bytes: kf_bytes,
+    name: vname,
+    description: "Created by Latch",
+    root_uuid: root_u,
+    recyclebin_uuid: rb_u,
+    recyclebin_enabled: true,
+    groups,
+    entries: [],
+    deleted_objects: [],
+    associations: [],
+    dirty: true,
+    sample_mode: false
+  }
+  sv = vault_save v
+  if not sv.is_ok
+    fail sv.error.message
+  v
+
+def _mk_sample_entry title:String user:String pw:String url:String notes:String otp:String tags:Array[String] icon:i64 grp_u:String grp_n:String fav:bool -> Entry
+  now_s = time_unix_secs
+  Entry {
+    uuid: core_crypto.new_uuid,
+    group_uuid: grp_u,
+    group_name: grp_n,
+    title,
+    username: user,
+    password: pw,
+    url,
+    notes,
+    tags,
+    icon_id: icon,
+    favorite: fav,
+    totp_uri: otp,
+    autotype_enabled: true,
+    autotype_sequence: "{USERNAME}{TAB}{PASSWORD}{ENTER}",
+    autotype_window: "*${title}*",
+    auto_submit: false,
+    custom_fields: [],
+    created_secs: now_s - 86400,
+    modified_secs: now_s,
+    location_changed_secs: now_s,
+    expires: false,
+    expiry_secs: 0,
+    in_recycle_bin: false,
+    prev_parent_uuid: "",
+    history: []
+  }
+
+def vault_sample -> Vault
+  root_u = core_crypto.new_uuid
+  g_dev_u = core_crypto.new_uuid
+  g_mail_u = core_crypto.new_uuid
+  g_bank_u = core_crypto.new_uuid
+  g_net_u = core_crypto.new_uuid
+  g_rb_u = core_crypto.new_uuid
+  now_s = time_unix_secs
+
+  groups = [
+    Group { uuid: g_dev_u, parent_uuid: root_u, name: "Developer", icon_id: 30, is_recycle_bin: false, modified_secs: now_s },
+    Group { uuid: g_mail_u, parent_uuid: root_u, name: "Email", icon_id: 19, is_recycle_bin: false, modified_secs: now_s },
+    Group { uuid: g_bank_u, parent_uuid: root_u, name: "Finance", icon_id: 37, is_recycle_bin: false, modified_secs: now_s },
+    Group { uuid: g_net_u, parent_uuid: root_u, name: "Internet", icon_id: 1, is_recycle_bin: false, modified_secs: now_s },
+    Group { uuid: g_rb_u, parent_uuid: root_u, name: "Recycle Bin", icon_id: 43, is_recycle_bin: true, modified_secs: now_s }
+  ]
+
+  mut gh = _mk_sample_entry "GitHub" "benwbooth" "K9#mP2vX!qL8nR4\$tW7z" "https://github.com/login" "Primary developer account. Hardware security keys registered as backup." "otpauth://totp/GitHub:benwbooth?secret=JBSWY3DPEHPK3PXP&issuer=GitHub" ["favorite", "dev", "2fa"] 30 g_dev_u "Developer" true
+  gh.history.push (HistoryItem {
+    modified: _fmt_iso (now_s - 604800),
+    modified_secs: now_s - 604800,
+    title: "GitHub",
+    username: "benwbooth",
+    password: "OldPass#2025!x9Q2",
+    url: "https://github.com/login",
+    notes: "Initial GitHub credentials",
+    totp_uri: "otpauth://totp/GitHub:benwbooth?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+    tags: ["favorite", "dev"],
+    custom_fields: []
+  })
+
+  entries = [
+    gh,
+    _mk_sample_entry "Cloudflare" "ben@booth.dev" "V4@rT8kN!wY2bM6#cJ9p" "https://dash.cloudflare.com" "DNS & R2 bucket management for personal projects." "otpauth://totp/Cloudflare:ben@booth.dev?secret=GEZDGNBVGY3TQOJQ&issuer=Cloudflare" ["dev", "cloud", "2fa"] 1 g_dev_u "Developer" false,
+    _mk_sample_entry "Tailscale" "ben@booth.dev" "Acorn-Cedar-Harbor742-Lantern-Moss-Quartz" "https://login.tailscale.com" "Mesh VPN tailnet admin console." "" ["dev", "infra"] 3 g_dev_u "Developer" false,
+    _mk_sample_entry "Fastmail" "ben@fastmail.com" "Z7!pQ3xF#nL9mD2@kV5w" "https://app.fastmail.com" "Main personal email + CalDAV/CardDAV app password for Almanac." "otpauth://totp/Fastmail:ben@fastmail.com?secret=MFRGGZDFMZTWQ2LK&issuer=Fastmail" ["favorite", "email", "2fa"] 19 g_mail_u "Email" true,
+    _mk_sample_entry "Vanguard" "ben_invest" "H6\$jK9mN2#pR5vT8!wX3" "https://investor.vanguard.com" "Retirement & brokerage accounts." "" ["favorite", "finance"] 37 g_bank_u "Finance" true,
+    _mk_sample_entry "NixOS Discourse" "benwbooth" "R2#tY5uI8!oP3aS6\$dF9" "https://discourse.nixos.org" "Community forum login." "" ["linux"] 1 g_net_u "Internet" false,
+    _mk_sample_entry "Home Router (OPNsense)" "root" "B8@nM4qW!eR7tY2#uI5o" "https://192.168.1.1" "Primary gateway & WireGuard endpoint." "" ["home", "network"] 3 g_net_u "Internet" false
+  ]
+
+  Vault {
+    path: "",
+    password: "",
+    keyfile_path: "",
+    keyfile_bytes: [],
+    name: "Personal Vault",
+    description: "Latch sample vault",
+    root_uuid: root_u,
+    recyclebin_uuid: g_rb_u,
+    recyclebin_enabled: true,
+    groups,
+    entries,
+    deleted_objects: [],
+    associations: [],
+    dirty: false,
+    sample_mode: true
+  }
+
+def vault_database_hash v:Vault -> String
+  core_crypto.bytes_to_hex (core_crypto.sha256_bytes (core_crypto.str_to_uuid_bytes v.root_uuid))
+
+def vault_group_name v:Vault grp_uuid:String -> String
+  if grp_uuid == v.root_uuid or grp_uuid.is_empty
+    return v.name
+  for g in v.groups
+    if g.uuid == grp_uuid
+      return g.name
+  "Vault"
+
+def vault_group_entry_count v:Vault grp_uuid:String -> i64
+  mut n: i64 = 0
+  for e in v.entries
+    if e.group_uuid == grp_uuid
+      n += 1
+  n
+
+def vault_find_entry v:Vault query:String -> Option[Entry]
+  q = query.trim
+  if q.is_empty
+    return None
+  for e in v.entries
+    if e.uuid == q
+      return Some e
+  ql = q.to_lower
+  for e in v.entries
+    if (not e.in_recycle_bin) and e.title.to_lower == ql
+      return Some e
+  for e in v.entries
+    if not e.in_recycle_bin
+      hay = "${e.title} ${e.username} ${e.url} ${e.tags.join " "}".to_lower
+      if hay.contains ql
+        return Some e
+  None
+
+def vault_search v:Vault query:String -> Array[Entry]
+  q = query.trim.to_lower
+  mut out: Array[Entry] = []
+  toks = q.split " "
+  for e in v.entries
+    if e.in_recycle_bin
+      continue
+    if q.is_empty
+      out.push e
+      continue
+    hay = "${e.title} ${e.username} ${e.url} ${e.notes} ${e.tags.join " "}".to_lower
+    mut ok = true
+    for tk in toks
+      t = tk.trim
+      if (not t.is_empty) and (not (hay.contains t))
+        ok = false
+        break
+    if ok
+      out.push e
+  out
+
+def vault_entry_totp e:Entry -> Option[core_totp.TotpCode]
+  if e.totp_uri.trim.is_empty
+    return None
+  res = core_totp.parse_totp_uri e.totp_uri
+  if res.is_ok
+    return Some (core_totp.generate_now res.unwrap)
+  None
+
+def vault_create_group inout v:Vault name:String parent_uuid:String -> Group ! AppError
+  trimmed = name.trim
+  if trimmed.is_empty
+    fail "Group name cannot be empty."
+  mut pu = parent_uuid
+  if pu.is_empty
+    pu = v.root_uuid
+  g = Group {
+    uuid: core_crypto.new_uuid,
+    parent_uuid: pu,
+    name: trimmed,
+    icon_id: 48,
+    is_recycle_bin: false,
+    modified_secs: time_unix_secs
+  }
+  v.groups.push g
+  v.dirty = true
+  g
+
+def vault_add_entry inout v:Vault e_in:Entry -> Entry
+  mut e = e_in
+  if e.uuid.is_empty
+    e.uuid = core_crypto.new_uuid
+  if e.group_uuid.is_empty
+    e.group_uuid = v.root_uuid
+  e.group_name = vault_group_name v e.group_uuid
+  now_s = time_unix_secs
+  e.created_secs = now_s
+  e.modified_secs = now_s
+  e.location_changed_secs = now_s
+  v.entries.push e
+  v.dirty = true
+  e
+
+def vault_update_entry inout v:Vault updated:Entry -> Entry ! AppError
+  mut idx: i64 = -1
+  mut i: i64 = 0
+  while i < v.entries.length
+    if v.entries[i].uuid == updated.uuid
+      idx = i
+      break
+    i += 1
+  if idx < 0
+    fail "Entry not found."
+  old = v.entries[idx]
+  mut e = updated
+  e.history = old.history
+  e.history.push (HistoryItem {
+    modified: _fmt_iso old.modified_secs,
+    modified_secs: old.modified_secs,
+    title: old.title,
+    username: old.username,
+    password: old.password,
+    url: old.url,
+    notes: old.notes,
+    totp_uri: old.totp_uri,
+    tags: old.tags,
+    custom_fields: old.custom_fields
+  })
+  if e.group_uuid.is_empty
+    e.group_uuid = old.group_uuid
+  e.group_name = vault_group_name v e.group_uuid
+  e.modified_secs = time_unix_secs
+  v.entries[idx] = e
+  v.dirty = true
+  e
+
+def vault_delete_entry inout v:Vault uuid:String permanent:bool -> () ! AppError
+  mut idx: i64 = -1
+  mut i: i64 = 0
+  while i < v.entries.length
+    if v.entries[i].uuid == uuid
+      idx = i
+      break
+    i += 1
+  if idx < 0
+    fail "Entry not found."
+  mut e = v.entries[idx]
+  if permanent or e.in_recycle_bin or (not v.recyclebin_enabled) or v.recyclebin_uuid.is_empty
+    mut next: Array[Entry] = []
+    mut j: i64 = 0
+    while j < v.entries.length
+      if j != idx
+        next.push v.entries[j]
+      j += 1
+    v.entries = next
+    v.deleted_objects.push (DeletedObject { uuid: e.uuid, deletion_secs: time_unix_secs })
+  else
+    e.prev_parent_uuid = e.group_uuid
+    e.group_uuid = v.recyclebin_uuid
+    e.group_name = "Recycle Bin"
+    e.in_recycle_bin = true
+    e.location_changed_secs = time_unix_secs
+    v.entries[idx] = e
+  v.dirty = true
+  ()
+
+def vault_restore_entry inout v:Vault uuid:String -> () ! AppError
+  mut idx: i64 = -1
+  mut i: i64 = 0
+  while i < v.entries.length
+    if v.entries[i].uuid == uuid
+      idx = i
+      break
+    i += 1
+  if idx < 0
+    fail "Entry not found."
+  mut e = v.entries[idx]
+  mut target_g = e.prev_parent_uuid
+  if target_g.is_empty or target_g == v.recyclebin_uuid
+    target_g = v.root_uuid
+  e.group_uuid = target_g
+  e.group_name = vault_group_name v target_g
+  e.in_recycle_bin = false
+  e.prev_parent_uuid = ""
+  e.location_changed_secs = time_unix_secs
+  v.entries[idx] = e
+  v.dirty = true
+  ()
+
+def vault_restore_history inout v:Vault uuid:String hist_idx:i64 -> Entry ! AppError
+  mut idx: i64 = -1
+  mut i: i64 = 0
+  while i < v.entries.length
+    if v.entries[i].uuid == uuid
+      idx = i
+      break
+    i += 1
+  if idx < 0
+    fail "Entry not found."
+  mut e = v.entries[idx]
+  if hist_idx < 0 or hist_idx >= e.history.length
+    fail "History snapshot not found."
+  h = e.history[hist_idx]
+  e.history.push (HistoryItem {
+    modified: _fmt_iso e.modified_secs,
+    modified_secs: e.modified_secs,
+    title: e.title,
+    username: e.username,
+    password: e.password,
+    url: e.url,
+    notes: e.notes,
+    totp_uri: e.totp_uri,
+    tags: e.tags,
+    custom_fields: e.custom_fields
+  })
+  e.title = h.title
+  e.username = h.username
+  e.password = h.password
+  e.url = h.url
+  e.notes = h.notes
+  e.totp_uri = h.totp_uri
+  e.tags = h.tags
+  e.custom_fields = h.custom_fields
+  e.modified_secs = time_unix_secs
+  v.entries[idx] = e
+  v.dirty = true
+  e
+
+def vault_enable_autotype_everywhere inout v:Vault -> i64
+  mut changed: i64 = 0
+  mut i: i64 = 0
+  while i < v.entries.length
+    mut e = v.entries[i]
+    if (not e.in_recycle_bin) and (not e.autotype_enabled)
+      e.autotype_enabled = true
+      e.modified_secs = time_unix_secs
+      v.entries[i] = e
+      changed += 1
+    i += 1
+  if changed > 0
+    v.dirty = true
+  changed
+
+## Two-way UUID + LastModificationTime merge with remote vault.
+def vault_merge inout local:Vault remote:Vault -> MergeSummary
+  mut added_e: i64 = 0
+  mut updated_e: i64 = 0
+  mut deleted_e: i64 = 0
+  mut added_g: i64 = 0
+
+  for rg in remote.groups
+    mut found = false
+    for lg in local.groups
+      if lg.uuid == rg.uuid
+        found = true
+        break
+    if not found
+      local.groups.push rg
+      added_g += 1
+
+  for re in remote.entries
+    mut found_idx: i64 = -1
+    mut i: i64 = 0
+    while i < local.entries.length
+      if local.entries[i].uuid == re.uuid
+        found_idx = i
+        break
+      i += 1
+    if found_idx < 0
+      mut del_by_local = false
+      for d in local.deleted_objects
+        if d.uuid == re.uuid and d.deletion_secs >= re.modified_secs
+          del_by_local = true
+          break
+      if not del_by_local
+        local.entries.push re
+        added_e += 1
+    else
+      le = local.entries[found_idx]
+      if re.modified_secs > le.modified_secs
+        mut merged = re
+        merged.history = le.history
+        merged.history.push (HistoryItem {
+          modified: _fmt_iso le.modified_secs,
+          modified_secs: le.modified_secs,
+          title: le.title,
+          username: le.username,
+          password: le.password,
+          url: le.url,
+          notes: le.notes,
+          totp_uri: le.totp_uri,
+          tags: le.tags,
+          custom_fields: le.custom_fields
+        })
+        local.entries[found_idx] = merged
+        updated_e += 1
+
+  for rd in remote.deleted_objects
+    mut i: i64 = 0
+    mut keep: Array[Entry] = []
+    mut removed_one = false
+    while i < local.entries.length
+      le = local.entries[i]
+      if le.uuid == rd.uuid and rd.deletion_secs > le.modified_secs
+        removed_one = true
+        deleted_e += 1
+      else
+        keep.push le
+      i += 1
+    if removed_one
+      local.entries = keep
+      local.deleted_objects.push rd
+
+  changed = (added_e + updated_e + deleted_e + added_g) > 0
+  if changed
+    local.dirty = true
+  MergeSummary { added_entries: added_e, updated_entries: updated_e, deleted_entries: deleted_e, added_groups: added_g, changed }

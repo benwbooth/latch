@@ -1,0 +1,192 @@
+## Auto-ported from BrowserSheet.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml:BrowserSheet.qml:6 (Sheet)
+ui.Sheet
+  id = bs
+  mut win: Any = None
+  mut browsers: Any = []
+  mut proxyPath: String = ""
+  mut socketPath: String = ""
+  mut extensionPath: String = ""
+  mut installHint: String = ""
+  title = "Browser Integration"
+  width = Math.min(parent ? parent.width - 40 : 640, Math.round(580 * Theme.pt))
+  # qml:BrowserSheet.qml:18
+  def openSheet -> Any
+    { installHint = "" open() refresh() }
+  # qml:BrowserSheet.qml:24
+  def refresh -> Any
+    { win.api("browser_status", { }, r => { bs.browsers = r.browsers or[] bs.proxyPath = r.proxyPath or "" bs.socketPath = r.socketPath or "" bs.extensionPath = r.extensionPath or "" }) }
+  # qml:BrowserSheet.qml:33
+  def installExtension browserId:Any -> Any
+    { win.api("browser_install_extension", { browser : browserId, kind : "latch" }, r => { bs.browsers = r.browsers or bs.browsers if(r.extension_path) { win.lt.copySecret(r.extension_path, false) } bs.installHint = r.instructions or "" win.toast.show(r.instructions or "Opened Latch Browser install guide.") }) }
+  # qml:BrowserSheet.qml:44 (Row)
+  ui.Row
+    width = parent.width
+    spacing = 10
+    # qml:BrowserSheet.qml:47 (GLabel)
+    ui.GLabel
+      width = parent.width -(openFolderBtn.visible ? openFolderBtn.width + 10 : 0)
+      anchors.verticalCenter = parent.verticalCenter
+      wrapMode = Text.Wrap
+      elide = Text.ElideNone
+      color = Theme.fgSecondary
+      font.pixelSize = Theme.small
+      text = "Click Install next to a browser to enable Latch’s native host, copy the extension path, and open the setup guide in that browser."
+    # qml:BrowserSheet.qml:56 (GButton)
+    ui.GButton
+      id = openFolderBtn
+      flat = false
+      visible = bs.extensionPath != = ""
+      anchors.verticalCenter = parent.verticalCenter
+      iconName = "folder-open"
+      text = "Extension Folder"
+      onClicked = win.lt.openUrl("file://" + bs.extensionPath)
+  # qml:BrowserSheet.qml:67 (Rectangle)
+  ui.Rect
+    visible = bs.installHint != = ""
+    width = parent.width
+    height = hintLbl.implicitHeight + 16
+    radius = Theme.radius
+    color = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+    border.width = 1
+    border.color = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.3)
+    # qml:BrowserSheet.qml:75 (GLabel)
+    ui.GLabel
+      id = hintLbl
+      x = 10
+      y = 8
+      width = parent.width - 20
+      wrapMode = Text.Wrap
+      elide = Text.ElideNone
+      font.pixelSize = Theme.small
+      color = Theme.accent
+      text = bs.installHint
+  # qml:BrowserSheet.qml:88 (Column)
+  ui.Column
+    width = parent.width
+    spacing = 6
+    # qml:BrowserSheet.qml:91 (GLabel)
+    ui.GLabel
+      text = "Browsers"
+      font.pixelSize = Theme.small
+      font.bold = true
+      color = Theme.fgSecondary
+    # qml:BrowserSheet.qml:92 (Repeater)
+    ui.List
+      model = bs.browsers
+      delegate:
+        # qml:BrowserSheet.qml:94 (Rectangle)
+        ui.Rect
+          mut modelData: Any = None
+          width = parent.width
+          height = 38
+          radius = Theme.radius
+          color = Theme.field
+          # qml:BrowserSheet.qml:100 (Row)
+          ui.Row
+            anchors.fill = parent
+            anchors.leftMargin = 10
+            anchors.rightMargin = 8
+            spacing = 8
+            # qml:BrowserSheet.qml:104 (GLabel)
+            ui.GLabel
+              width = parent.width - 270
+              anchors.verticalCenter = parent.verticalCenter
+              text = modelData.name +(modelData.detected ? "" : " (not found)")
+              color = modelData.detected ? Theme.fg : Theme.fgTertiary
+              elide = Text.ElideRight
+            # qml:BrowserSheet.qml:111 (GButton)
+            ui.GButton
+              flat = false
+              height = 24
+              anchors.verticalCenter = parent.verticalCenter
+              text = "Install"
+              tip = "Install Latch native host and open setup guide in " + modelData.name
+              onClicked = bs.installExtension(modelData.id)
+            # qml:BrowserSheet.qml:119 (Row)
+            ui.Row
+              anchors.verticalCenter = parent.verticalCenter
+              spacing = 5
+              # qml:BrowserSheet.qml:122 (GSwitch)
+              ui.GSwitch
+                checked = modelData.installed == = true
+                onToggled = win.api("browser_install", { browser : modelData.id, latch : checked, keepassxc_compat : modelData.keepassxc_compat_installed == = true }
+                =>:
+              # qml:BrowserSheet.qml:130 (GLabel)
+              ui.GLabel
+                text = "Latch"
+                font.pixelSize = Theme.small
+                anchors.verticalCenter = parent.verticalCenter
+            # qml:BrowserSheet.qml:132 (Row)
+            ui.Row
+              anchors.verticalCenter = parent.verticalCenter
+              spacing = 5
+              # qml:BrowserSheet.qml:135 (GSwitch)
+              ui.GSwitch
+                checked = modelData.keepassxc_compat_installed == = true
+                onToggled = win.api("browser_install", { browser : modelData.id, latch : modelData.installed == = true, keepassxc_compat : checked }
+                =>:
+              # qml:BrowserSheet.qml:143 (GLabel)
+              ui.GLabel
+                text = "KPXC"
+                font.pixelSize = Theme.small
+                anchors.verticalCenter = parent.verticalCenter
+  # qml:BrowserSheet.qml:151 (Column)
+  ui.Column
+    visible = win.unlocked
+    width = parent.width
+    spacing = 6
+    # qml:BrowserSheet.qml:155 (GLabel)
+    ui.GLabel
+      text = "Paired Browsers (" +(win.associations or[]).length + ")"; font.pixelSize : Theme.small; font.bold : true; color : Theme.fgSecondary
+    # qml:BrowserSheet.qml:156 (GLabel)
+    ui.GLabel
+      visible = (win.associations or[]).length == = 0
+      text = "No browsers paired with this vault yet. Click “Pair with Latch” in the Latch Browser popup."
+      font.pixelSize = Theme.small
+      color = Theme.fgTertiary
+      wrapMode = Text.Wrap
+      elide = Text.ElideNone
+      width = parent.width
+    # qml:BrowserSheet.qml:165 (Repeater)
+    ui.List
+      model = win.associations or[]
+      delegate:
+        # qml:BrowserSheet.qml:167 (Rectangle)
+        ui.Rect
+          mut modelData: Any = None
+          width = parent.width
+          height = 32
+          radius = Theme.radius
+          color = Theme.field
+          # qml:BrowserSheet.qml:173 (Row)
+          ui.Row
+            anchors.fill = parent
+            anchors.leftMargin = 10
+            anchors.rightMargin = 8
+            # qml:BrowserSheet.qml:176 (GLabel)
+            ui.GLabel
+              width = parent.width - 70
+              anchors.verticalCenter = parent.verticalCenter
+              text = modelData.id + " · " +(modelData.key or "").slice(0, 14) + "…"
+            # qml:BrowserSheet.qml:181 (GButton)
+            ui.GButton
+              flat = false
+              height = 22
+              text = "Revoke"
+              tint = Theme.danger
+              anchors.verticalCenter = parent.verticalCenter
+              onClicked = win.api("browser_revoke", { id : modelData.id }
+  # qml:BrowserSheet.qml:191 (GLabel)
+  ui.GLabel
+    width = parent.width
+    font.pixelSize = Theme.caption
+    font.family = Theme.mono
+    color = Theme.fgTertiary
+    elide = Text.ElideMiddle
+    text = "Proxy: " + bs.proxyPath
+  buttons = [PushButton { text : "Done"; primary : true; onClicked : bs.close() }

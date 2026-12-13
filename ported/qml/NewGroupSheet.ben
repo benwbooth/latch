@@ -1,0 +1,28 @@
+## Auto-ported from NewGroupSheet.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml:NewGroupSheet.qml:4 (Sheet)
+ui.Sheet
+  id = ngs
+  mut win: Any = None
+  title = "New Group"
+  # qml:NewGroupSheet.qml:9
+  def openFresh -> Any
+    { nameField.text = "" open() Qt.callLater(() => nameField.forceActiveFocus()) }
+  # qml:NewGroupSheet.qml:15
+  def submit -> Any
+    { const n = nameField.text.trim() if(!n) return win.api("create_group", { name : n },() => { win.toast.show("Created group \"" + n + "\".") ngs.close() }) }
+  # qml:NewGroupSheet.qml:24 (GField)
+  ui.GField
+    id = nameField
+    width = parent.width
+    placeholderText = "e.g. Work, Finance, Servers"
+    Keys.onReturnPressed = ngs.submit()
+  buttons = [PushButton { text : "Cancel"; onClicked : ngs.close() }
+  # qml:NewGroupSheet.qml:33 (PushButton)
+  ui.PushButton
+    text = "Create"
+    primary = true
+    onClicked = ngs.submit()

@@ -1,0 +1,153 @@
+## Auto-ported from main.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## `latch-proxy`: Native Messaging host connecting browser extensions
+## (Latch Browser and KeePassXC-Browser) to the running Latch desktop app.
+## 
+## Speaks Chrome/Firefox Native Messaging (4-byte native-endian length prefix +
+## UTF-8 JSON payload on stdin/stdout) and relays JSON frames over Latch's
+## per-user local socket (`$XDG_RUNTIME_DIR/io.github.benwbooth.Latch.BrowserServer`).
+# use anyhow::bail
+# use anyhow::Result
+# use std::io::{self,Read,Write}
+# use std::path::PathBuf
+# rs:main.rs:14
+def MAX_MSG_LEN -> i64
+  1024 * 1024
+# rs:main.rs:16
+def read_native_message inout stdin:Read -> Result[Option[Array[i64]]]
+  mut len_buf = array_repeat 0 4
+  _m0 = stdin.read_exact len_buf
+  match _m0
+    Ok ->
+      _mb1 = _m0.unwrap
+      0
+    Err ->
+      mut e = _m0.unwrap
+      if e.kind == io_ErrorKind_UnexpectedEof
+        return Ok None
+    Err ->
+      mut e = _m0.unwrap
+      return Err e
+  mut len = u32_from_ne_bytes len_buf
+  if (len == 0) or (len > MAX_MSG_LEN)
+    return Err (io_Error_new io_ErrorKind_InvalidData "invalid native message length: $len")
+  mut payload = array_repeat 0 len
+  stdin.read_exact payload?
+  Ok (Some payload)
+
+# rs:main.rs:35
+def write_native_message inout stdout:Write payload:Array[i64] -> Result[i64]
+  mut len = (payload.length).to_ne_bytes
+  stdout.write_all len?
+  stdout.write_all payload?
+  stdout.flush
+
+# rs:main.rs:43
+def socket_candidates -> Array[Path]
+  mut out = []
+  _if2 = var "XDG_RUNTIME_DIR"
+  if _if2.is_some
+    mut d = _if2.unwrap
+    if not d.is_empty
+      out.push ((Path d).join "io.github.benwbooth.Latch.BrowserServer")
+      out.push ((((Path d).join "app").join "org.keepassxc.KeePassXC").join "org.keepassxc.KeePassXC.BrowserServer")
+      out.push ((Path d).join "org.keepassxc.KeePassXC.BrowserServer")
+  out.push (temp_dir.join "io.github.benwbooth.Latch.BrowserServer")
+  out.push (temp_dir.join "org.keepassxc.KeePassXC.BrowserServer")
+  out
+
+# rs:main.rs:63
+def connect_latch -> Option[UnixStream]
+  socket_candidates.find_map (fn (path) = (connect path).ok)
+
+## Relay Latch's replies to the browser. Replies are raw JSON frames on the
+## socket, and one reply can arrive split over several reads, so partial
+## frames are kept until the rest arrives (dropping them lost the reply and
+## left every later request in the extension waiting forever).
+# rs:main.rs:74
+def relay_replies sock_read_in:UnixStream -> i64
+  mut sock_read = sock_read_in
+  mut buf = array_repeat 0 (64 * 1024)
+  mut pending: Array[i64] = []
+  while true
+    mut n = match_expr (sock_read.read buf)
+    pending.extend_from_slice buf[0:n]
+    mut consumed = 0
+    if true
+      mut des = serde_json_Deserializer_from_slice pending
+      while true
+        _wl3 = des.next
+        if _wl3.is_none
+          break
+        mut item = _wl3.unwrap
+        _m4 = item
+        match _m4
+          Ok ->
+            mut val = _m4.unwrap
+            consumed = des.byte_offset
+            _opt5 = serde_json_to_vec val
+            if _opt5.is_none
+              continue
+            mut bytes = _opt5.unwrap
+            if (write_native_message io_stdout.lock bytes).is_none
+              exit 0
+          Err ->
+            mut e = _m4.unwrap
+            if e.is_eof
+              break
+          Err ->
+            consumed = pending.length
+            break
+    pending.drain (0..consumed)
+    if pending.length > (2 * MAX_MSG_LEN)
+      break
+  exit 0
+
+# rs:main.rs:114
+def run -> Result[i64]
+  mut stdin = io_stdin.lock
+  mut sock: Option[UnixStream] = None
+  while true
+    _wl6 = read_native_message stdin?
+    if _wl6.is_none
+      break
+    mut payload = _wl6.unwrap
+    if sock.is_none
+      _if7 = connect_latch
+      if _if7.is_some
+        mut s = _if7.unwrap
+        mut reader = s.try_clone?
+        spawn (fn () = relay_replies reader)
+        sock = Some s
+    _opt8 = sock.as_mut
+    if _opt8.is_none
+      mut action = ((serde_json_from_slice payload).ok.and_then (fn (v) = v["action"] |> map str_to_string)).unwrap_or_default
+      mut err = json_macro "Latch is not running or browser integration is disabled."
+      write_native_message io_stdout.lock err?
+      continue
+    mut s = _opt8.unwrap
+    if (s.write_all payload).is_none or s.flush.is_none
+      break
+  _if9 = sock
+  if _if9.is_some
+    mut s = _if9.unwrap
+    s.shutdown Write
+  Ok 
+
+# rs:main.rs:154
+def run -> Result[i64]
+  bail_macro "Windows named pipe proxy support is configured via Latch installer"
+
+# rs:main.rs:158
+def main -> i64
+  match run
+    Err e ->
+      print "latch-proxy: $e"
+      exit 1
+    _ -> 0
+

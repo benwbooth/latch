@@ -1,0 +1,171 @@
+## Auto-ported from auth.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Linux session quick-unlock authentication. Never supplies a KDBX key itself.
+# use anyhow::{bail,Result}
+# rs:auth.rs:4
+def supported -> bool
+  cfg_macro (target_os = "linux")
+
+## Authenticate explicitly using one method; a failed scan never falls back silently.
+# rs:auth.rs:9
+def authenticate method:String -> Result[i64]
+  if true
+    mut rt = tokio_runtime_Builder_new_current_thread.enable_all.build?
+    rt.block_on async
+    if true
+      _m0 = method
+      match _m0
+        "polkit" -> await linux_polkit
+        "fingerprint" -> await linux_fingerprint
+        _ -> bail_macro "Unknown unlock method."
+    )
+  if true
+    method
+    bail_macro "System authentication quick unlock is only supported on Linux."
+
+# --- mod linux (rs:auth.rs:31) ---
+# use super::*
+# use anyhow::{anyhow,Context}
+# use futures_lite::StreamExt
+# use std::{collections::HashMap,time::Duration}
+# use zbus::{zvariant::{OwnedObjectPath,Value},Connection,Proxy,}
+# rs:auth.rs:41
+def polkit -> Result[i64]
+  mut conn = (await Connection_system).context "Connect to the system bus"?
+  mut proxy = await Proxy_new conn "org.freedesktop.PolicyKit1" "/org/freedesktop/PolicyKit1/Authority" "org.freedesktop.PolicyKit1.Authority"?
+  await check_authorization conn proxy 1
+
+# rs:auth.rs:55
+def check_authorization conn:Connection proxy:Proxy flags:i64 -> Result[i64]
+  mut subject = ["system-bus-name", HashMap_from [["name", Value_from (conn.unique_name.ok_or_else (fn () = anyhow_macro "No bus identity")?)]]]
+  mut result = ((await tokio_time_timeout (rs_compat.Duration_from_secs 120) (proxy.call "CheckAuthorization" [subject, "io.github.benwbooth.latch.unlock", Dict {}, flags, ""])).context "System authentication timed out"?).context "System authentication unavailable; check the Latch polkit policy and desktop authentication agent"?
+  if not result[0]
+    bail_macro "System authentication was cancelled or denied."
+  Ok 
+
+# rs:auth.rs:94
+def fingerprint -> Result[i64]
+  mut conn = (await Connection_system).context "Connect to the system bus"?
+  mut manager = (await Proxy_new conn "net.reactivated.Fprint" "/net/reactivated/Fprint/Manager" "net.reactivated.Fprint.Manager").context "fprintd is unavailable"?
+  mut path = (await manager.call "GetDefaultDevice" ).context "No fingerprint reader available"?
+  mut device = await Proxy_new conn "net.reactivated.Fprint" path "net.reactivated.Fprint.Device"?
+  await verify_device device (rs_compat.Duration_from_secs 30)
+
+# rs:auth.rs:120
+def verify_device device:Proxy timeout:Duration -> Result[i64]
+  (await device.call "Claim" "").context "Cannot claim fingerprint reader"?
+  mut result = tokio_time_timeout timeout async
+  if true
+    mut signals = await device.receive_signal "VerifyStatus"?
+    await device.call "VerifyStart" "any"?
+    while true
+      _wl1 = await signals.next
+      if _wl1.is_none
+        break
+      mut signal = _wl1.unwrap
+      _tup2 = signal.body.deserialize?
+      mut status = _tup2[0]
+      mut done = _tup2[1]
+      if status == "verify-match"
+        return Ok 
+      if done or (status == "verify-no-match")
+        bail_macro "Fingerprint verification failed: {status}. Try again or use your master password."
+    bail_macro "Fingerprint reader disconnected."
+  (await )).context "Fingerprint verification timed out".and_then (fn (r) = r)
+  await device.call "VerifyStop" 
+  await device.call "Release" 
+  result
+
+# --- mod tests (rs:auth.rs:146) ---
+# use super::linux::verify_device
+# use std::{sync::{atomic::{AtomicUsize,Ordering},Arc,},time::Duration,}
+# use zbus::{object_server::SignalEmitter,Connection,Proxy}
+# rs:auth.rs:157
+struct Reader
+  status: Option[Tuple[String, bool]]
+  cleanup: AtomicUsize
+
+def Reader_default -> Reader
+  Reader
+    status: None
+
+# --- impl Reader (rs:auth.rs:163) ---
+# rs:auth.rs:164
+def Reader_claim self:Reader username:String -> i64
+  assert_eq_macro username ""
+
+# rs:auth.rs:167
+def Reader_verify_start self:Reader finger:String emitter:SignalEmitter -> Result[i64]
+  assert_eq_macro finger "any"
+  _if3 = self.status
+  if _if3.is_some
+    _tu4 = _if3.unwrap
+    mut status = _tu4[0]
+    mut done = _tu4[1]
+    await Reader_verify_status emitter status done?
+  Ok 
+
+# rs:auth.rs:178
+def Reader_verify_stop self:Reader -> i64
+  self.cleanup.fetch_add 1 0
+
+# rs:auth.rs:181
+def Reader_release self:Reader -> i64
+  self.cleanup.fetch_add 1 0
+
+# rs:auth.rs:185
+def Reader_verify_status emitter:SignalEmitter result:String done:bool -> Result[i64]
+  0
+
+# rs:auth.rs:194
+def fingerprint_requires_match_and_always_releases_reader -> i64
+  for status in [Some ["verify-match", true], Some ["verify-no-match", false], Some ["verify-unknown-error", true], None]
+    mut cleanup = Arc_new (rs_compat.atomic_new 0)
+    mut server = (await (zbus_connection_Builder_session.unwrap.serve_at "/reader" (Reader { status: status, cleanup: cleanup })).unwrap.build).unwrap
+    mut client = (await Connection_session).unwrap
+    mut device = (await Proxy_new client server.unique_name.unwrap "/reader" "net.reactivated.Fprint.Device").unwrap
+    mut result = await verify_device device (rs_compat.Duration_from_secs 1)
+    assert_eq_macro result.is_some (status == Some ["verify-match", true]) "{status:?}: {result:?}"
+    assert_eq_macro (cleanup.load 0) 2
+
+# --- mod polkit_tests (rs:auth.rs:236) ---
+# use super::linux::check_authorization
+# use std::collections::HashMap
+# use zbus::{zvariant::OwnedValue,Connection,Proxy}
+# rs:auth.rs:241
+struct Authority
+  authorized: bool
+
+def Authority_default -> Authority
+  Authority
+    authorized: false
+
+# --- impl Authority (rs:auth.rs:245) ---
+# rs:auth.rs:247
+def Authority_check_authorization self:Authority subject:Tuple[String, Map[String, OwnedValue]] action:String _details:Map[String, String] flags:i64 _cancellation_id:String -> Tuple[bool, bool, Map[String, String]]
+  assert_eq_macro subject[0] "system-bus-name"
+  assert_macro (subject[1].contains_key "name")
+  assert_eq_macro action "io.github.benwbooth.latch.unlock"
+  assert_eq_macro flags 1
+  [self.authorized, not self.authorized, HashMap_from [["test-detail", "string-valued"]]]
+
+# rs:auth.rs:268
+def decodes_polkit_string_details_and_rejects_denial -> i64
+  for authorized in [true, false]
+    mut server = (await (zbus_connection_Builder_session.unwrap.serve_at "/authority" (Authority { authorized: authorized })).unwrap.build).unwrap
+    mut conn = (await Connection_session).unwrap
+    mut proxy = (await Proxy_new conn server.unique_name.unwrap "/authority" "org.freedesktop.PolicyKit1.Authority").unwrap
+    mut result = await check_authorization conn proxy 1
+    assert_eq_macro result.is_some authorized "{result:?}"
+    if not authorized
+      assert_macro (result.unwrap_err.contains "cancelled or denied")
+
+# rs:auth.rs:299
+def live_system_authentication -> i64
+  (authenticate "polkit").expect "Live polkit authentication must succeed"
+

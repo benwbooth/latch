@@ -1,0 +1,175 @@
+## Process hardening, secret zeroization, atomic 0600 file writes, and binary I/O.
+import ffi
+import fs
+import error
+from error import IoError
+import core_paths
+from core_crypto import random_u64
+
+## Harden process against memory inspection and core dumps (PR_SET_DUMPABLE = 0).
+def harden_process -> ()
+  unsafe
+    h = ffi.dlopen ""
+    fn_prctl = ffi.dlsym h "prctl"
+    if fn_prctl != 0
+      # PR_SET_DUMPABLE = 4
+      _ = ffi.call5 fn_prctl 4 0 0 0 0
+    fn_setrlimit = ffi.dlsym h "setrlimit"
+    if fn_setrlimit != 0
+      # RLIMIT_CORE = 4, struct rlimit { rlim_cur = 0, rlim_max = 0 }
+      rl = ffi.alloc 16
+      if rl != 0
+        ffi.memset rl 0 16
+        _ = ffi.call2 fn_setrlimit 4 rl
+        ffi.free rl
+  ()
+
+def ensure_private_dir dir:String -> ()
+  _ = fs.mkdir_p dir
+  _ = fs.chmod dir 448
+  ()
+
+def read_file_bytes path:String -> Array[i64] ! IoError
+  if not (fs.path_exists path)
+    fail "file not found: $path"
+  mut out: Array[i64] = []
+  mut ok = false
+  unsafe
+    h = ffi.dlopen ""
+    fn_open = ffi.dlsym h "open"
+    fn_lseek = ffi.dlsym h "lseek"
+    fn_read = ffi.dlsym h "read"
+    fn_close = ffi.dlsym h "close"
+    if fn_open != 0 and fn_lseek != 0 and fn_read != 0 and fn_close != 0
+      fd_raw = ffi.call2 fn_open (ffi.cstr path) 0
+      fd_u = fd_raw & 4294967295
+      mut fd = fd_u
+      if fd_u >= 2147483648
+        fd = fd_u - 4294967296
+      if fd >= 0
+        sz = ffi.call3 fn_lseek fd 0 2
+        _ = ffi.call3 fn_lseek fd 0 0
+        if sz >= 0
+          if sz == 0
+            ok = true
+          else
+            buf = ffi.alloc sz
+            if buf != 0
+              mut off: i64 = 0
+              while off < sz
+                n = ffi.call3 fn_read fd (buf + off) (sz - off)
+                if n <= 0
+                  break
+                off += n
+              mut i: i64 = 0
+              while i < off
+                out.push (ffi.read_u8 buf i)
+                i += 1
+              ffi.memset buf 0 sz
+              ffi.free buf
+              ok = true
+        _ = ffi.call1 fn_close fd
+  if not ok
+    fail "read failed: $path"
+  out
+
+def write_bytes_atomic_private path:String data:Array[i64] -> () ! IoError
+  parent = fs.parent_dir path
+  if not parent.is_empty and parent != "."
+    _ = (fs.mkdir_p parent)?
+  base = fs.basename path
+  r = random_u64
+  tmp = "$parent/.${base}.latch-tmp-${r}"
+  mut ok = false
+  unsafe
+    h = ffi.dlopen ""
+    fn_open = ffi.dlsym h "open"
+    fn_write = ffi.dlsym h "write"
+    fn_fsync = ffi.dlsym h "fsync"
+    fn_close = ffi.dlsym h "close"
+    fn_rename = ffi.dlsym h "rename"
+    if fn_open != 0 and fn_write != 0 and fn_close != 0 and fn_rename != 0
+      # O_WRONLY | O_CREAT | O_TRUNC = 1 | 64 | 512 = 577, mode 0600 = 384
+      fd_raw = ffi.call3 fn_open (ffi.cstr tmp) 577 384
+      fd_u = fd_raw & 4294967295
+      mut fd = fd_u
+      if fd_u >= 2147483648
+        fd = fd_u - 4294967296
+      if fd >= 0
+        n = data.length
+        mut written_ok = true
+        if n > 0
+          buf = ffi.alloc n
+          if buf != 0
+            mut i: i64 = 0
+            while i < n
+              ffi.write_u8 buf i (data[i] & 255)
+              i += 1
+            mut off: i64 = 0
+            while off < n
+              w = ffi.call3 fn_write fd (buf + off) (n - off)
+              if w <= 0
+                written_ok = false
+                break
+              off += w
+            ffi.memset buf 0 n
+            ffi.free buf
+          else
+            written_ok = false
+        if fn_fsync != 0
+          _ = ffi.call1 fn_fsync fd
+        _ = ffi.call1 fn_close fd
+        if written_ok
+          rr = (ffi.call2 fn_rename (ffi.cstr tmp) (ffi.cstr path)) & 4294967295
+          if rr == 0
+            ok = true
+  if not ok
+    _ = fs.remove_file tmp
+    fail "atomic write failed: $path"
+  ()
+
+def write_text_atomic_private path:String content:String -> () ! IoError
+  mut data: Array[i64] = []
+  n = content.length
+  mut i: i64 = 0
+  while i < n
+    data.push (str_byte_at content i)
+    i += 1
+  write_bytes_atomic_private path data
+
+def zeroize_bytes inout b:Array[i64] -> ()
+  mut i: i64 = 0
+  while i < b.length
+    b[i] = 0
+    i += 1
+  ()
+
+def backup_vault_file vault_path:String label:String keep:i64 -> ()
+  if not (fs.path_exists vault_path)
+    return ()
+  dir = core_paths.backups_dir
+  ensure_private_dir dir
+  base = fs.basename vault_path
+  mut stem = base
+  if stem.ends_with ".kdbx"
+    stem = stem[0:(stem.length - 5)]
+  ts = time_unix_secs
+  dest = "$dir/${stem}-${ts}-${label}.kdbx"
+  mut empty_b: Array[i64] = []
+  bytes = (read_file_bytes vault_path) ?? empty_b
+  if not bytes.is_empty
+    _ = write_bytes_atomic_private dest bytes
+  ## Prune older backups for this stem
+  items = fs.list_dir dir
+  mut matching: Array[String] = []
+  pfx = "${stem}-"
+  for name in items
+    if name.starts_with pfx and name.ends_with ".kdbx"
+      matching.push name
+  if matching.length > keep
+    mut drop_n = matching.length - keep
+    mut idx: i64 = 0
+    while idx < drop_n
+      _ = fs.remove_file "$dir/${matching[idx]}"
+      idx += 1
+  ()

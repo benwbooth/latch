@@ -1,0 +1,144 @@
+## UnlockView: centered macOS Tahoe / Hearth Liquid Glass unlock card.
+import ui
+import ui_theme
+import ui_state
+import core_services
+
+def build_unlock_view st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  mut card_w: i64 = 480
+  if win_w - 48 < card_w
+    card_w = win_w - 48
+  if card_w < 300
+    card_w = 300
+
+  mut children: Array[ui.El] = []
+
+  ## Header: Lock icon badge + Title + Subtitle
+  badge = ui.Card pad=0 spacing=0 width=48 height=48 radius=13 bg=(ui.color_rgb 32 104 224) border=(ui.rgba 255 255 255 55) children=[
+    ui.Spacer flex=1,
+    ui.Row spacing=0 pad=0 height=24 children=[
+      ui.Spacer flex=1,
+      ui.Icon name="object-locked-symbolic|system-lock-screen-symbolic" width=24 height=24 fg=(ui.color_rgb 255 255 255),
+      ui.Spacer flex=1
+    ],
+    ui.Spacer flex=1
+  ]
+  hdr_text = ui.Column spacing=3 pad=0 flex=1 children=[
+    ui.Label text="Latch" size=21 bold=true height=26 fg=th.fg,
+    ui.Label text="KeePass-compatible vault with native cloud sync" size=12 height=18 fg=th.fg_sec
+  ]
+  children.push (ui.Row spacing=14 pad=0 height=52 children=[badge, hdr_text])
+
+  ## Recent Vaults pills
+  if not st.settings.recent_vaults.is_empty
+    mut rec_rows: Array[ui.El] = []
+    mut count: i64 = 0
+    for rv in st.settings.recent_vaults
+      if count >= 2
+        break
+      is_active = st.uv_vault_path == rv.path
+      mut bg = th.field_bg
+      mut bd = ui.rgba 0 0 0 0
+      mut ico_fg = th.fg_sec
+      mut title_fg = th.fg
+      if is_active
+        bg = ui.rgba th.accent.r th.accent.g th.accent.b 42
+        bd = th.accent
+        ico_fg = th.accent
+      mut nm = rv.name
+      if nm.is_empty
+        nm = "Vault"
+      row_card = ui.Card pad=7 spacing=0 width=0 height=38 radius=7 bg=bg border=bd action="unlock:recent:${rv.path}" children=[
+        ui.Row spacing=8 pad=0 height=24 children=[
+          ui.Icon name="object-locked-symbolic|lock-symbolic" width=14 height=14 fg=ico_fg,
+          ui.Column spacing=1 pad=0 flex=1 children=[
+            ui.Label text=nm size=12 bold=is_active height=14 fg=title_fg,
+            ui.Label text=rv.path size=10 height=11 fg=th.fg_sec
+          ]
+        ]
+      ]
+      rec_rows.push row_card
+      count += 1
+    children.push (ui.Column spacing=4 pad=0 children=[
+      ui.Label text="Recent Vaults" size=11 bold=true height=15 fg=th.fg_sec,
+      ui.Column spacing=4 pad=0 children=rec_rows
+    ])
+
+  ## Vault File (.kdbx)
+  children.push (ui.Column spacing=3 pad=0 children=[
+    ui.Label text="Vault File (.kdbx)" size=11 height=15 fg=th.fg_sec,
+    ui.Row spacing=8 pad=0 height=34 children=[
+      ui.TextField text=st.uv_vault_path placeholder="/path/to/Passwords.kdbx" focused=(st.focused_field == "uv_path") width=(card_w - 134) action="focus:uv_path",
+      ui.Button text="Browse…" width=86 height=34 pad=8 radius=10 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="unlock:browse_vault"
+    ]
+  ])
+
+  if core_services.keyring_supported and (st.settings.save_password_in_keyring or st.settings.quick_unlock)
+    mut hint_txt = "Unlock once with your master password or keyfile to enable quick unlock for this session."
+    if st.settings.save_password_in_keyring
+      hint_txt = "Unlock once with your master password to save it in your login keychain for quick unlock."
+    children.push (ui.WrapLabel text=hint_txt size=11 fg=th.fg_sec)
+
+  ## Master Password
+  mut pw_shown = ui_theme.mask_dots st.uv_password
+  if st.uv_show_pass
+    pw_shown = st.uv_password
+  mut eye_lbl = "Show"
+  if st.uv_show_pass
+    eye_lbl = "Hide"
+  children.push (ui.Column spacing=3 pad=0 children=[
+    ui.Label text="Master Password" size=11 height=15 fg=th.fg_sec,
+    ui.Row spacing=8 pad=0 height=34 children=[
+      ui.TextField text=pw_shown placeholder="Enter master password" focused=(st.focused_field == "uv_pw") width=(card_w - 106) action="focus:uv_pw",
+      ui.Button text=eye_lbl width=58 height=34 pad=8 radius=10 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="unlock:toggle_show"
+    ]
+  ])
+
+  ## Optional Key File
+  children.push (ui.Column spacing=3 pad=0 children=[
+    ui.Label text="Key File (optional)" size=11 height=15 fg=th.fg_sec,
+    ui.Row spacing=8 pad=0 height=34 children=[
+      ui.TextField text=st.uv_keyfile_path placeholder="None (optional .keyx / keyfile)" focused=(st.focused_field == "uv_kf") width=(card_w - 134) action="focus:uv_kf",
+      ui.Button text="Pick…" width=86 height=34 pad=8 radius=10 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="unlock:browse_keyfile"
+    ]
+  ])
+
+  ## Remember in keychain switch
+  if core_services.keyring_supported
+    children.push (ui.Row spacing=8 pad=0 height=24 children=[
+      ui.Switch label="Save password in login keychain" checked=st.uv_remember_keyring width=260 action="unlock:toggle_keyring"
+    ])
+
+  ## Error message
+  if not st.uv_error.is_empty
+    children.push (ui.WrapLabel text=st.uv_error size=12 bold=false fg=th.danger)
+
+  ## Primary Unlock pill button
+  can_unlock = (not st.uv_vault_path.trim.is_empty) and ((not st.uv_password.is_empty) or (not st.uv_keyfile_path.trim.is_empty))
+  if can_unlock
+    children.push (ui.Button text="Unlock" width=(card_w - 40) height=36 radius=18 size=14 bold=true primary=true enabled=true action="unlock:submit")
+  else
+    children.push (ui.Button text="Unlock" width=(card_w - 40) height=36 radius=18 size=14 bold=true primary=true enabled=false has_bg=true bg=(ui.color_rgb 22 72 128) has_fg=true fg=(ui.color_rgb 255 255 255) action="unlock:submit")
+
+  children.push (ui.Divider)
+
+  ## Secondary actions row
+  children.push (ui.Row spacing=8 pad=0 height=30 children=[
+    ui.Spacer flex=1,
+    ui.Button text="New Vault…" height=28 pad=12 radius=14 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:create_vault",
+    ui.Button text="Open from Cloud…" height=28 pad=12 radius=14 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:open_cloud",
+    ui.Button text="Try Sample" height=28 pad=10 radius=14 size=12 has_bg=false has_fg=true fg=th.fg action="unlock:sample",
+    ui.Spacer flex=1
+  ])
+
+  card = ui.Card pad=20 spacing=9 width=card_w radius=16 bg=th.glass_bg border=th.glass_rim children=children
+
+  ui.Column spacing=0 pad=0 flex=1 has_bg=true bg=th.window_bg children=[
+    ui.Spacer flex=1,
+    ui.Row spacing=0 pad=0 children=[
+      ui.Spacer flex=1,
+      card,
+      ui.Spacer flex=1
+    ],
+    ui.Spacer flex=1
+  ]

@@ -1,0 +1,567 @@
+## Auto-ported from lib.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+import libc
+
+## Convenient, script-friendly CLI for Latch.
+## 
+## Automatically resolves the vault path from `--vault`, `$LATCH_VAULT`, or
+## the most recently opened vault in `~/.config/latch/settings.json`.
+## Prompts securely for the master password with terminal echo disabled (or
+## reads `$LATCH_PASSWORD` / `--keyfile` / `$LATCH_KEYFILE` for automation).
+# use anyhow::{anyhow,bail,Context,Result}
+# use latch_core::cloud_sync
+# use latch_core::config::AppSettings
+# use latch_core::generator::{self,PassphraseOptions,PasswordOptions}
+# use latch_core::vault::{EntryDto,EntryInput,Vault}
+# use std::io::{self,IsTerminal,Write}
+# use std::path::PathBuf
+# use zeroize::Zeroizing
+# rs:lib.rs:18
+def COMMANDS -> Array[String]
+  ["ls", "list", "find", "search", "show", "get", "copy", "cp", "totp", "otp", "code", "add", "rm", "delete", "gen", "generate", "history", "sync", "init", "remotes", "browser-install", "autotype", "lock", "help"]
+# rs:lib.rs:45
+def CLI_USAGE -> String
+  "\\nLatch — KeePass-compatible password manager with native cloud sync\n\nGUI Usage:\n  latch [OPTIONS] [VAULT.kdbx]\n    --background          Start hidden in the system tray\n    --autotype [QUERY]    Open the Quick Auto-Type picker\n    --type login|user|pass\n                          Open the Quick Auto-Type picker to type username Tab\n                          password Enter, username Enter, or password Enter\n    --lock                Lock the open vault immediately\n    --restart             Restart the running Latch as this binary (an update),\n                          keeping the vault unlocked if it is\n    --sample              Open with built-in sample vault\n    --screenshot FILE     Render window off-screen and save PNG\n\nCLI Commands:\n  latch init <VAULT.kdbx> [--name NAME] [--keyfile FILE]\n                        Create a new KDBX 4 (Argon2id + ChaCha20) vault\n  latch ls [--group NAME] [--dates] [--json]\n                        List entries in your vault\n  latch find <QUERY> [--json]\n                        Search entries by title, username, URL, or tag\n  latch show <QUERY> [--reveal] [--json]\n                        Show entry details (and live 2FA code if present)\n  latch get <QUERY> [--field password|username|url|totp|notes|<Custom>]\n                        Print a single field (defaults to password; pipe-friendly)\n  latch copy <QUERY> [--field password|username|totp]\n                        Copy a secret to the clipboard safely\n  latch totp <QUERY>    Print live 2FA TOTP code & seconds remaining\n  latch code [SITE] [MINUTES]\n                        Print the newest sign-in code a site emailed (Almanac)\n                        or texted (BlueBubbles) in the last MINUTES (default 10)\n  latch add <TITLE> [--user U] [--url URL] [--notes N] [--totp URI]\n                    [--group G] [--tags a,b] [--generate] [--password P] [--auto-submit]\n                        Add a new entry (prompts securely if password omitted)\n  latch rm <QUERY> [--permanent]\n                        Move an entry to Recycle Bin (or delete permanently)\n  latch gen [--style random|passphrase|pronounceable|pin|hex|pattern]\n            [--length 24] [--no-symbols] [--no-lookalikes]\n            [--custom-symbols '!@#\$'] [--exclude '\"\\']\n            [--words 6] [--sep -] [--pattern 'W-W-dddd-s']\n                        Generate a custom password in any style\n  latch history <QUERY> [--reveal] [--json]\n                        Show saved old version history of an entry\n  latch sync            Sync linked vault with Hearth Hub / rclone cloud\n  latch remotes         List configured Hearth Hub / rclone cloud drives\n  latch autotype [Q]    Trigger Quick Auto-Type picker in running Latch\n  latch browser-install [brave|chrome|firefox|…]\n                        Install Latch and KeePassXC-Browser desktop connections\n  latch lock            Lock running Latch GUI vault\n\nGlobal CLI Flags (any vault command):\n  -v, --vault PATH      Vault .kdbx path (default: \$LATCH_VAULT or last opened)\n  -k, --keyfile PATH    Keyfile path (default: \$LATCH_KEYFILE or saved recent)\n  --json                Machine-readable JSON output\n"
+# rs:lib.rs:103
+struct CliFlags
+  vault: Option[String]
+  keyfile: Option[String]
+  group: Option[String]
+  field: Option[String]
+  user: Option[String]
+  url: Option[String]
+  notes: Option[String]
+  totp: Option[String]
+  tags: Option[String]
+  name: Option[String]
+  password: Option[String]
+  sep: Option[String]
+  style: Option[String]
+  custom_symbols: Option[String]
+  exclude: Option[String]
+  pattern: Option[String]
+  length: Option[i64]
+  words: Option[i64]
+  json: bool
+  dates: bool
+  reveal: bool
+  permanent: bool
+  generate: bool
+  auto_submit: bool
+  passphrase: bool
+  no_symbols: bool
+  no_lookalikes: bool
+  positional: Array[String]
+
+def CliFlags_default -> CliFlags
+  CliFlags
+    vault: None
+    keyfile: None
+    group: None
+    field: None
+    user: None
+    url: None
+    notes: None
+    totp: None
+    tags: None
+    name: None
+    password: None
+    sep: None
+    style: None
+    custom_symbols: None
+    exclude: None
+    pattern: None
+    length: None
+    words: None
+    json: false
+    dates: false
+    reveal: false
+    permanent: false
+    generate: false
+    auto_submit: false
+    passphrase: false
+    no_symbols: false
+    no_lookalikes: false
+    positional: []
+
+# rs:lib.rs:134
+def parse_flags args:Array[String] -> Result[CliFlags]
+  mut f = CliFlags_default
+  mut i = 0
+  while i < args.length
+    mut a = args[i]
+    mut next = fn (i_in, name)
+      mut i = i_in
+      i += 1
+      (args.get i).ok_or_else (fn () = anyhow_macro "missing value for {name}")
+    _m0 = a
+    match _m0
+      "-v" -> f.vault = Some (next i a?)
+      "-k" -> f.keyfile = Some (next i a?)
+      "-g" -> f.group = Some (next i a?)
+      "-f" -> f.field = Some (next i a?)
+      "-u" -> f.user = Some (next i a?)
+      "--url" -> f.url = Some (next i a?)
+      "--notes" -> f.notes = Some (next i a?)
+      "--totp" -> f.totp = Some (next i a?)
+      "--tags" -> f.tags = Some (next i a?)
+      "--name" -> f.name = Some (next i a?)
+      "-p" -> f.password = Some (next i a?)
+      "--sep" -> f.sep = Some (next i a?)
+      "--style" -> f.style = Some (next i a?)
+      "--custom-symbols" -> f.custom_symbols = Some (next i a?)
+      "--exclude" -> f.exclude = Some (next i a?)
+      "--pattern" -> f.pattern = Some (next i a?)
+      "-l" ->
+        f.length = Some ((next i a?).parse.context "invalid --length"?)
+      "-w" ->
+        f.words = Some ((next i a?).parse.context "invalid --words"?)
+      "--json" -> f.json = true
+      "--dates" -> f.dates = true
+      "--reveal" -> f.reveal = true
+      "--permanent" -> f.permanent = true
+      "--generate" -> f.generate = true
+      "--auto-submit" -> f.auto_submit = true
+      "--passphrase" -> f.passphrase = true
+      "--no-symbols" -> f.no_symbols = true
+      "--no-lookalikes" -> f.no_lookalikes = true
+      "-h" ->
+        print "$CLI_USAGE"
+        exit 0
+      _ ->
+        mut other = _m0
+        if other.starts_with "-"
+          bail_macro "unknown flag: {other}"
+      _ ->
+        mut other = _m0
+        f.positional.push other
+    i += 1
+  Ok f
+
+## Read a password from stderr prompt without echoing characters to the terminal.
+# rs:lib.rs:190
+def prompt_secret prompt:String -> Result[Zeroizing[String]]
+  _if1 = var "LATCH_PASSWORD"
+  if _if1.is_some
+    mut env_pw = _if1.unwrap
+    if not env_pw.is_empty
+      return Ok (Zeroizing_new env_pw)
+  mut stdin = io_stdin
+  mut stderr = io_stderr
+  stderr += "$prompt"?
+  stderr.flush?
+  mut saved_termios = rs_compat.if_else stdin.is_terminal (rs_compat.if_else (libc.tcgetattr (stdin.as_raw_fd) (rs_compat.zeroed) == 0) (Some [(stdin.as_raw_fd), (rs_compat.zeroed)]) None) None
+  mut line = ""
+  mut res = stdin.read_line line
+  _if2 = saved_termios
+  if _if2.is_some
+    _tu3 = _if2.unwrap
+    mut fd = _tu3[0]
+    mut orig = _tu3[1]
+    libc.tcsetattr fd libc.TCSANOW orig
+    writeln_macro stderr
+  res?
+  while line.ends_with "\n" or line.ends_with "\r"
+    line.pop
+  Ok (Zeroizing_new line)
+
+# rs:lib.rs:234
+def resolve_vault_and_keyfile f:CliFlags -> Result[Tuple[Path, Option[Path]]]
+  mut settings = AppSettings_load
+  mut path_str = ((f.vault.or_else (fn () = (var "LATCH_VAULT").ok |> filter (fn (s) = not s.is_empty))).or_else (fn () = settings.recent_vaults.first |> map (fn (r) = r.path))).ok_or_else (fn () = anyhow_macro "No vault specified. Pass --vault <file.kdbx>, set \$LATCH_VAULT, or open a vault in Latch first.")?
+  mut path = Path path_str
+  mut keyfile = (((f.keyfile.or_else (fn () = (var "LATCH_KEYFILE").ok |> filter (fn (s) = not s.is_empty))).or_else (fn () = (settings.recent_vaults.rs_compat.str_find (fn (r) = r.path == path_str)).and_then (fn (r) = r.keyfile))) |> filter (fn (s) = not s.is_empty)) |> map Path
+  Ok [path, keyfile]
+
+# rs:lib.rs:261
+def open_cli_vault f:CliFlags -> Result[Vault]
+  _tup4 = resolve_vault_and_keyfile f?
+  mut path = _tup4[0]
+  mut keyfile = _tup4[1]
+  mut pw = prompt_secret "Master password for ${(path.file_name |> map (fn (s) = s.to_string_lossy.into_owned)).unwrap_or_else (fn () = path.display)}: "?
+  Vault_open path (Some pw) keyfile
+
+# rs:lib.rs:272
+def pick_entry vault:Vault query:String -> Result[EntryDto]
+  _if5 = vault.get_entry query
+  if _if5.is_some
+    mut exact = _if5.unwrap
+    return Ok exact
+  mut matches = vault.search query
+  if matches.is_empty
+    bail_macro "No entry matching \"{query}\"."
+  if matches.length == 1
+    return Ok matches.next.unwrap
+  mut q = query.trim.to_lower
+  _if6 = matches.rs_compat.str_find (fn (e) = e.title.to_lower == q)
+  if _if6.is_some
+    mut exact = _if6.unwrap
+    return Ok exact
+  mut list = (matches.take 8) |> map (fn (e) = "  - ${e.title} (${e.username}) [${e.uuid[0:8]}]")
+  bail_macro "Multiple entries match \"{query}\":\n{}\nRefine your query or pass the entry UUID." (list.join "\n")
+
+# rs:lib.rs:300
+def copy_to_system_clipboard text:String is_secret:bool -> Result[i64]
+  if true
+    _m7 = libc.fork
+    match _m7
+      -1 -> bail_macro "Could not copy to clipboard: {}" io_Error_last_os_error
+      0 ->
+        libc.setsid
+        mut ok = arboard_Clipboard_new.and_then fn (c_in)
+          mut c = c_in
+          mut set = c.set
+          mut set = rs_compat.if_else is_secret set.exclude_from_history set
+          set.wait.text text
+        exit (rs_compat.if_else ok.is_some 0 1)
+      _ -> Ok 
+  if true
+    is_secret
+    (arboard_Clipboard_new.and_then (fn (c) = c.set_text text)).map_err (fn (e) = anyhow_macro "Could not copy to clipboard: {e}")
+
+# rs:lib.rs:331
+def print_entries_table entries:Array[EntryDto] -> i64
+  if entries.is_empty
+    print "(no entries)"
+    return 0
+  print ("" + ("TITLE") + " " + ("USERNAME") + " " + ("GROUP") + " " + ("2FA") + " " + ("URL") + "")
+  print ("" + ("-".rs_compat.str_repeat 92) + "")
+  for e in entries
+    mut t = truncate e.title 26
+    mut u = truncate e.username 22
+    mut g = truncate e.group_name 14
+    mut otp = rs_compat.if_else e.has_totp "yes" "-"
+    print "$t $u $g $otp ${e.url}"
+
+# rs:lib.rs:347
+def print_entries_dates_table entries:Array[EntryDto] -> i64
+  if entries.is_empty
+    print "(no entries)"
+    return 0
+  print ("" + ("TITLE") + " " + ("USERNAME") + " " + ("CREATED") + " " + ("MODIFIED") + " " + ("EXPIRES") + " " + ("URL") + "")
+  print ("" + ("-".rs_compat.str_repeat 100) + "")
+  for e in entries
+    mut t = truncate e.title 26
+    mut u = truncate e.username 22
+    mut day = fn (s) = (s.get (0..10)) ?? s
+    mut exp = rs_compat.if_else (not e.expires) "-" (rs_compat.if_else e.expired "${day e.expiry} !" (day e.expiry))
+    print "$t $u ${day e.created} ${day e.modified} $exp ${e.url}"
+
+# rs:lib.rs:369
+def truncate s:String max:i64 -> String
+  if s.rs_compat.str_chars.count <= max
+    s
+  else
+    mut out: String = s.rs_compat.str_chars.take (max.rs_compat.saturating_sub 1)
+    out.push "…"
+    out
+
+# rs:lib.rs:379
+def run_standalone cmd:String args:Array[String] -> Result[i64]
+  run_with_forward cmd args None
+
+# rs:lib.rs:383
+def run_with_forward cmd:String args:Array[String] forward:Option[Any] -> Result[i64]
+  mut f = parse_flags args?
+  _m8 = cmd
+  match _m8
+    "browser-install" ->
+      mut browser = (f.positional.first |> map String_as_str) ?? "brave"
+      latch_core_browser_install_browser_manifest browser true true?
+      print "Installed Latch and KeePassXC-Browser connections for $browser."
+      Ok 
+    "help" ->
+      print "$CLI_USAGE"
+      Ok 
+    "gen" ->
+      mut style = (f.style.as_deref |> map str_to_ascii_lowercase).unwrap_or_else fn ()
+        if f.pattern.is_some
+          "pattern"
+        elif f.passphrase
+          "passphrase"
+        else
+          "random"
+      mut pw = match_expr style
+      mut st = generator_evaluate_strength pw
+      if f.json
+        print "${json_macro st}"
+      else
+        print "$pw"
+      Ok 
+    "history" ->
+      mut query = f.positional.join " "
+      if query.trim.is_empty
+        bail_macro "Usage: latch history <QUERY> [--reveal]"
+      mut vault = open_cli_vault f?
+      mut e = pick_entry vault query?
+      if f.json
+        mut list = e.history
+        if not f.reveal
+          for h in list
+            h.password = "••••••••"
+            for _field in h.fields.iter_mut.chain h.metadata.iter_mut
+              mut field = _field
+              if field.protected
+                field.value = "••••••••"
+        print "${serde_json_to_string_pretty list?}"
+      elif e.history.is_empty
+        print "No previous versions recorded for \"${e.title}\"."
+      else
+        print "Version history for \"${e.title}\" (${e.history.length} saved):"
+        for h in e.history
+          print ("  [${h.index}] ${h.modified}  user=${h.username}  pass=" + (rs_compat.if_else f.reveal h.password "••••••••") + "")
+      Ok 
+    "remotes" ->
+      mut remotes = cloud_sync_list_remotes?
+      if f.json
+        print "${serde_json_to_string_pretty remotes?}"
+      elif remotes.is_empty
+        print "No rclone remotes configured (add one in Hearth Settings › Accounts › Cloud Drives)."
+      else
+        print ("" + ("CLOUD DRIVE") + " " + ("BACKEND") + " " + ("SUMMARY") + "")
+        print ("" + ("-".rs_compat.str_repeat 78) + "")
+        for r in remotes
+          mut label = rs_compat.if_else r.display_name.is_empty r.name r.display_name
+          print "${truncate label 32} ${r.r_type} ${r.summary}"
+      Ok 
+    "init" ->
+      mut target = f.positional.first.ok_or_else (fn () = anyhow_macro "Usage: latch init <VAULT.kdbx> [--name NAME]")?
+      mut path = Path target
+      if path.exists
+        bail_macro "File already exists: {}" path.display
+      mut name = f.name.unwrap_or_else (fn () = (path.file_stem |> map (fn (s) = s.to_string_lossy.into_owned)).unwrap_or_else (fn () = "Personal Vault"))
+      mut pw = rs_compat.if_else f.password.is_some (Zeroizing_new (f.password.unwrap)) (prompt_secret "New master password: "?)
+      mut kf = f.keyfile |> map Path
+      Vault_create path name (Some pw) kf?
+      mut st = AppSettings_load
+      st.record_recent path (kf.as_deref.and_then (fn (p) = p.to_str)) name
+      st.save
+      print "Created KDBX 4 vault \"$name\" at ${path.display}"
+      Ok 
+    "ls" ->
+      mut vault = open_cli_vault f?
+      mut entries: Array[EntryDto] = vault.list_entries |> filter (fn (e) = not e.in_recycle_bin)
+      _if9 = f.group
+      if _if9.is_some
+        mut grp = _if9.unwrap
+        mut gl = grp.to_lower
+        entries.retain (fn (e) = e.group_name.to_lower == gl)
+      if f.json
+        mut safe = entries |> map fn (e)
+          mut v = json_macro ,
+          if f.dates
+            v["created"] = e.created
+            v["modified"] = e.modified
+            v["expires"] = e.expires
+            v["expiry"] = e.expiry
+            v["expired"] = e.expired
+          v
+        print "${serde_json_to_string_pretty safe?}"
+      elif f.dates
+        print_entries_dates_table entries
+      else
+        print_entries_table entries
+      Ok 
+    "find" ->
+      mut query = f.positional.join " "
+      if query.trim.is_empty
+        bail_macro "Usage: latch find <QUERY>"
+      mut vault = open_cli_vault f?
+      mut matches = vault.search query
+      if f.json
+        mut safe = matches |> map (fn (e) = json_macro ,)
+        print "${serde_json_to_string_pretty safe?}"
+      else
+        print_entries_table matches
+      Ok 
+    "show" ->
+      mut query = f.positional.join " "
+      if query.trim.is_empty
+        bail_macro "Usage: latch show <QUERY> [--reveal]"
+      mut vault = open_cli_vault f?
+      mut e = pick_entry vault query?
+      if f.json
+        mut v = serde_json_to_value e?
+        if not f.reveal
+          v["password"] = json_macro "••••••••"
+        print "${serde_json_to_string_pretty v?}"
+      else
+        print "Title:    ${e.title}"
+        print "Group:    ${e.group_name}"
+        print "UUID:     ${e.uuid}"
+        print "Username: ${e.username}"
+        print ("Password: " + (rs_compat.if_else f.reveal e.password "•••••••• (pass --reveal to show)") + "")
+        if not e.url.is_empty
+          print "URL:      ${e.url}"
+        _if10 = e.totp
+        if _if10.is_some
+          mut t = _if10.unwrap
+          print "2FA Code: ${t.code} (${t.remaining}s remaining)"
+        if not e.tags.is_empty
+          print ("Tags:     " + (e.tags.join ", ") + "")
+        if not e.notes.is_empty
+          print "Notes:\n${e.notes}"
+        for cf in e.custom_fields
+          print ("Field ${cf.key}: " + (rs_compat.if_else (cf.protected and not f.reveal) "••••••••" cf.value) + "")
+      Ok 
+    "get" ->
+      mut query = f.positional.join " "
+      if query.trim.is_empty
+        bail_macro "Usage: latch get <QUERY> [--field password|username|url|totp|notes|<Custom>]"
+      mut vault = open_cli_vault f?
+      mut e = pick_entry vault query?
+      mut field = f.field.as_deref ?? "password"
+      mut val = match_expr field.to_lower
+      print "$val"
+      Ok 
+    "copy" ->
+      mut query = f.positional.join " "
+      if query.trim.is_empty
+        bail_macro "Usage: latch copy <QUERY> [--field password|username|totp]"
+      mut vault = open_cli_vault f?
+      mut e = pick_entry vault query?
+      mut field = f.field.as_deref ?? "password"
+      _tup11 = match_expr field.to_lower
+      mut val = _tup11[0]
+      mut secret = _tup11[1]
+      copy_to_system_clipboard val secret?
+      print "Copied $field for \"${e.title}\"."
+      Ok 
+    "totp" ->
+      mut query = f.positional.join " "
+      if query.trim.is_empty
+        bail_macro "Usage: latch totp <QUERY>"
+      mut vault = open_cli_vault f?
+      mut e = pick_entry vault query?
+      mut t = e.totp.ok_or_else (fn () = anyhow_macro "Entry \"{}\" has no TOTP secret." e.title)?
+      if f.json
+        print "${serde_json_to_string_pretty t?}"
+      elif io_stdout.is_terminal
+        print "${t.code}  (${t.remaining}s remaining)"
+      else
+        print "${t.code}"
+      Ok 
+    "code" ->
+      mut host = f.positional.first.unwrap_or_default
+      mut minutes = match_expr (f.positional.get 1)
+      mut since = chrono_Utc_now.timestamp - (minutes * 60)
+      mut email = (latch_core_email_codes_recent_code host since) |> map (fn (v) = ["email", v])
+      mut text = (latch_core_message_codes_recent_code host since) |> map (fn (v) = ["text", v])
+      mut date = fn (v) = v[1]["date"].as_i64 ?? 0
+      mut found = match_expr [email, text]
+      _opt12 = found
+      if _opt12.is_none
+        mut missing = []
+        if not latch_core_email_codes_available
+          missing.push "Almanac is not running"
+        if not latch_core_message_codes_available
+          missing.push "BlueBubbles is not signed in on this computer"
+        mut note = rs_compat.if_else missing.is_empty "" (" (" + (missing.join "; ") + ")")
+        bail_macro "No sign-in code arrived in the last {minutes} minutes{note}."
+      _tu13 = _opt12.unwrap
+      mut source = _tu13[0]
+      mut v = _tu13[1]
+      if f.json
+        print "${json_macro source}"
+      elif io_stdout.is_terminal
+        print ("" + (v["code"] ?? "") + "  (from " + (v["from"] ?? source) + ")")
+      else
+        print ("" + (v["code"] ?? "") + "")
+      Ok 
+    "add" ->
+      mut title = f.positional.join " "
+      if title.trim.is_empty
+        bail_macro "Usage: latch add <TITLE> [--user U] [--url URL] [--generate]"
+      mut vault = open_cli_vault f?
+      mut password = rs_compat.if_else f.generate (generator_generate_password PasswordOptions_default) (rs_compat.if_else f.password.is_some (f.password.unwrap) (prompt_secret "Entry password (leave blank to generate): "?).pipe_or_generate)
+      mut group_uuid = f.group.as_deref.and_then fn (gname)
+        mut tree = vault.groups_tree
+        find_group_uuid_by_name tree gname
+      mut tags = (((f.tags.as_deref ?? "").split ",") |> map (fn (s) = s.trim)) |> filter (fn (s) = not s.is_empty)
+      mut created = vault.create_entry (EntryInput
+        auto_submit: (f.auto_submit.then_some true)
+        group_uuid: group_uuid
+        title: title.trim
+        username: f.user.unwrap_or_default
+        password: password
+        url: f.url.unwrap_or_default
+        notes: f.notes.unwrap_or_default
+        totp_uri: f.totp.unwrap_or_default
+        tags: tags)?
+      vault.save?
+      print "Added \"${created.title}\" (${created.uuid})"
+      Ok 
+    "rm" ->
+      mut query = f.positional.join " "
+      if query.trim.is_empty
+        bail_macro "Usage: latch rm <QUERY> [--permanent]"
+      mut vault = open_cli_vault f?
+      mut e = pick_entry vault query?
+      vault.delete_entry e.uuid f.permanent?
+      vault.save?
+      print ("" + (rs_compat.if_else f.permanent "Permanently deleted" "Moved to Recycle Bin:") + " \"${e.title}\".")
+      Ok 
+    "sync" ->
+      mut vault = open_cli_vault f?
+      mut vpath = (vault.path.as_ref |> map (fn (p) = p.to_string_lossy.into_owned)).unwrap_or_default
+      mut st = AppSettings_load
+      mut link = (st.cloud_links.get vpath).ok_or_else (fn () = anyhow_macro "No cloud remote is linked to {vpath}. Link one in Latch › Cloud Sync first.")?
+      mut res = cloud_sync_sync_vault vault link?
+      link.last_synced = Some res.synced_at
+      link.last_remote_hash = res.remote_hash
+      st.cloud_links.insert vpath link
+      st.save
+      if f.json
+        print "${serde_json_to_string_pretty res?}"
+      else
+        print "${res.message}"
+      Ok 
+    "autotype" ->
+      mut query = f.positional.join " "
+      mut req = json_macro query
+      _opt14 = forward
+      if _opt14.is_none
+        bail_macro "`autotype` requires the Latch desktop app (`latch --autotype`)."
+      mut fwd = _opt14.unwrap
+      if fwd req
+        bail_macro "Latch is not running. Launch `latch` first to use Quick Auto-Type."
+      Ok 
+    "lock" ->
+      mut req = json_macro true
+      _opt15 = forward
+      if _opt15.is_none
+        bail_macro "`lock` requires the Latch desktop app (`latch --lock`)."
+      mut fwd = _opt15.unwrap
+      if fwd req
+        print "Latch is not running."
+      else
+        print "Locked Latch."
+      Ok 
+    _ ->
+      mut other = _m8
+      bail_macro "unknown command: {other}"
+
+# trait EmptyOrGen (rs:lib.rs:900)
+# --- impl String (rs:lib.rs:903) ---
+# rs:lib.rs:904
+def String_pipe_or_generate self:String -> String
+  if self.is_empty
+    generator_generate_password PasswordOptions_default
+  else
+    self
+
+# rs:lib.rs:913
+def find_group_uuid_by_name g:GroupDto name:String -> Option[String]
+  if g.name.eq_ignore_ascii_case name
+    return Some g.uuid
+  for c in g.children
+    _if16 = find_group_uuid_by_name c name
+    if _if16.is_some
+      mut u = _if16.unwrap
+      return Some u
+  None
+

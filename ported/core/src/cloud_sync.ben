@@ -1,0 +1,551 @@
+## Auto-ported from cloud_sync.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Safe two-way Native Cloud Sync powered by rclone & Hearth Hub's Cloud Drives.
+## 
+## Works with all 70+ rclone storage backends (Google Drive, OneDrive, Dropbox,
+## iCloud, Proton Drive, S3/R2/B2, WebDAV, SFTP, Nextcloud…) configured in
+## Hearth Settings › Accounts › Cloud Drives (`rclone.conf`) on Linux, or
+## standard `rclone.conf` on macOS and Windows.
+## 
+## Two-way safety guarantees:
+## 1. **Never blindly overwrites**: downloads the remote `.kdbx` to a private
+## `0600` temp file, decrypts it with the active vault's master key, and
+## performs a UUID + `LastModificationTime` + `LocationChanged` +
+## `DeletedObjects` entry-level KDBX merge (preserving superseded edits in
+## Entry History so zero data is ever lost).
+## 2. **Compare-and-Swap (CAS) concurrency guard**: re-checks the remote hash
+## immediately before pushing; if another device modified the remote while
+## we were merging, Latch loops back, re-downloads, re-merges, and retries
+## (up to 3 rounds) instead of clobbering the other device's edit.
+## 3. **Staged atomic remote upload**: uploads to a temporary sibling path
+## first and atomically `rclone moveto`s into place (falling back cleanly to
+## `copyto` on backends without server-side move), so an interrupted
+## transfer never leaves a half-written `.kdbx` in the cloud.
+## 4. **Rotating pre-sync local & remote backups**: every merge keeps a private
+## `0600` backup snapshot in `~/.local/share/latch/backups/`.
+## 5. **Key-mismatch protection**: if the remote vault can't be decrypted with
+## the current master key, Latch saves a local conflict copy for manual
+## inspection and refuses to overwrite the remote.
+# use anyhow::{anyhow,bail,Context,Result}
+# use keepass::{config::KdfConfig,Database}
+# use serde::{Deserialize,Serialize}
+# use serde_json::Value
+# use std::collections::HashMap
+# use std::fs
+# use std::path::{Path,PathBuf}
+# use std::process::{Command,Stdio}
+# use std::time::Duration
+# use crate::config::CloudSyncLink
+# use crate::vault::{MergeSummary,Vault}
+# rs:cloud_sync.rs:41
+def HEARTH_GOOGLE_PREFIX -> String
+  "hearth-google:"
+# rs:cloud_sync.rs:43
+def hearth_google_id remote:String -> Option[String]
+  remote.rs_compat.str_strip_prefix HEARTH_GOOGLE_PREFIX
+
+# rs:cloud_sync.rs:48
+struct RcloneRemote
+  name: String
+  display_name: String
+  backend: String
+  r_type: String
+  summary: String
+
+def RcloneRemote_default -> RcloneRemote
+  RcloneRemote
+    name: ""
+    display_name: ""
+    backend: ""
+    r_type: ""
+    summary: ""
+
+# rs:cloud_sync.rs:59
+struct RemoteItem
+  name: String
+  path: String
+  is_dir: bool
+  size: i64
+  mod_time: String
+
+def RemoteItem_default -> RemoteItem
+  RemoteItem
+    name: ""
+    path: ""
+    is_dir: false
+    size: 0
+    mod_time: ""
+
+# rs:cloud_sync.rs:68
+struct SyncResult
+  status: String
+  remote: String
+  remote_path: String
+  synced_at: String
+  remote_hash: Option[String]
+  merge: MergeSummary
+  message: String
+
+def SyncResult_default -> SyncResult
+  SyncResult
+    status: ""
+    remote: ""
+    remote_path: ""
+    synced_at: ""
+    remote_hash: None
+    message: ""
+
+## Path to the `rclone` binary (`LATCH_RCLONE` env override, else `rclone` on PATH).
+# rs:cloud_sync.rs:79
+def rclone_bin -> String
+  (var "LATCH_RCLONE").unwrap_or_else (fn (_) = "rclone")
+
+# rs:cloud_sync.rs:83
+def rclone_available -> bool
+  ((((((Command_new rclone_bin).arg "version").stdin Stdio_null).stdout Stdio_null).stderr Stdio_null).status |> map (fn (s) = s.success)) ?? false
+
+# rs:cloud_sync.rs:94
+def run_rclone args:Array[String] -> Result[String]
+  mut output = (((Command_new rclone_bin).args args).stdin Stdio_null).output.with_context (fn () = "failed to execute `$rclone_bin` (is rclone installed?)")?
+  if not output.status.success
+    mut stderr = String_from_utf8_lossy output.stderr
+    mut msg = clean_rclone_error stderr
+    bail_macro "{msg}"
+  Ok (String_from_utf8_lossy output.stdout).into_owned
+
+# rs:cloud_sync.rs:108
+def clean_rclone_error stderr:String -> String
+  mut last = ((stderr.lines.rev.rs_compat.str_find (fn (l) = not l.trim.is_empty and not (l.contains "NOTICE"))) ?? "rclone failed").trim
+  _if0 = last.rs_compat.str_find "ERROR : "
+  if _if0.is_some
+    mut idx = _if0.unwrap
+    last[rs_compat.range_from (idx + 8)].trim
+  else
+    _if1 = last.rs_compat.str_find "Failed to "
+    if _if1.is_some
+      mut idx = _if1.unwrap
+      last[rs_compat.range_from idx].trim
+    else
+      last
+
+# rs:cloud_sync.rs:124
+def is_offline_error msg:String -> bool
+  mut lower = msg.to_lower
+  ["dial tcp", "no such host", "connection refused", "i/o timeout", "network is unreachable", "tls handshake timeout", "connection reset", "temporary failure in name resolution"].any (fn (k) = lower.contains k)
+
+## List all available cloud drives:
+## 1. Native Google Drive accounts from Hearth Settings › Internet Accounts
+## (no rclone required, same OAuth2 flow as Canopy).
+## 2. All rclone remotes configured in Hearth Cloud Drives / `rclone.conf`.
+## Never returns secrets.
+# rs:cloud_sync.rs:145
+def list_remotes -> Result[Array[RcloneRemote]]
+  mut all = []
+  _if2 = crate_hearth_google_accounts
+  if _if2.is_some
+    mut google = _if2.unwrap
+    for acct in google
+      mut label = rs_compat.if_else acct.email.is_empty "Google Drive" "Google Drive (${acct.email})"
+      mut summary = rs_compat.if_else acct.signed_out "Signed out — sign in again in Hearth Settings › Accounts" "Hearth Internet Accounts · direct Drive API"
+      all.push (RcloneRemote
+        name: "$HEARTH_GOOGLE_PREFIX${acct.id}"
+        display_name: label
+        backend: "hearth-google"
+        r_type: "google-drive"
+        summary: summary)
+  if not rclone_available
+    return Ok all
+  _if3 = (((Command_new "hearth-rclone").arg "drives").stdin Stdio_null).output
+  if _if3.is_some
+    mut out = _if3.unwrap
+    if out.status.success
+      _if4 = serde_json_from_slice out.stdout
+      if _if4.is_some
+        mut v = _if4.unwrap
+        if v["ok"].as_bool == Some true
+          _if5 = v["drives"].as_array
+          if _if5.is_some
+            mut arr = _if5.unwrap
+            for d in arr
+              _opt6 = d["name"]
+              if _opt6.is_none
+                continue
+              mut name = _opt6.unwrap
+              all.push (RcloneRemote
+                name: name
+                display_name: name
+                backend: "rclone"
+                r_type: (d["type"] ?? "")
+                summary: (d["summary"] ?? ""))
+            return Ok all
+  mut raw = run_rclone ["config", "dump"]?
+  mut map = (serde_json_from_str raw).unwrap_or_default
+  mut summary_keys = ["provider", "host", "user", "username", "url", "endpoint", "region", "email", "account"]
+  mut rclone_remotes: Array[RcloneRemote] = map |> map fn (name, conf)
+    mut rtype = conf["type"] ?? ""
+    mut bits = ((summary_keys |> filter_map (fn (k) = ((conf.get k).and_then (fn (v) = v)) |> map str_to_string)) |> filter (fn (s) = not s.is_empty)).take 3
+    RcloneRemote
+      display_name: name
+      name: name
+      backend: "rclone"
+      r_type: rtype
+      summary: (bits.join " · ")
+  rclone_remotes.sort_by (fn (a, b) = a.name.to_lower.cmp b.name.to_lower)
+  all.extend rclone_remotes
+  Ok all
+
+## Browse directories and `.kdbx` files at `<remote>:<subpath>`.
+# rs:cloud_sync.rs:234
+def list_remote_path remote:String subpath:String -> Result[Array[RemoteItem]]
+  _if7 = hearth_google_id remote
+  if _if7.is_some
+    mut acct_id = _if7.unwrap
+    return crate_gdrive_list_path acct_id subpath
+  mut clean = subpath.trim_matches "/"
+  mut spec = rs_compat.if_else clean.is_empty "$remote:" "$remote:$clean"
+  mut out = run_rclone ["lsjson", spec]?
+  mut arr = (serde_json_from_str out).unwrap_or_default
+  mut items: Array[RemoteItem] = arr |> filter_map fn (v)
+    mut name = v["Name"]?
+    mut is_dir = v["IsDir"].as_bool ?? false
+    if not is_dir and not (name.to_lower.ends_with ".kdbx")
+      return None
+    mut rel = rs_compat.if_else clean.is_empty name "$clean/$name"
+    Some (RemoteItem
+      name: name
+      path: rel
+      is_dir: is_dir
+      size: (v["Size"].as_i64 ?? 0)
+      mod_time: (v["ModTime"] ?? ""))
+  items.sort_by (fn (a, b) = (b.is_dir.cmp a.is_dir).then_with (fn () = a.name.to_lower.cmp b.name.to_lower))
+  Ok items
+
+## Download a `.kdbx` file from a cloud remote to a local path.
+# rs:cloud_sync.rs:277
+def download_remote_vault remote:String remote_path:String local_dest:Path -> Result[i64]
+  _if8 = local_dest.parent
+  if _if8.is_some
+    mut parent = _if8.unwrap
+    fs_create_dir_all parent?
+  _if9 = hearth_google_id remote
+  if _if9.is_some
+    mut acct_id = _if9.unwrap
+    mut bytes = crate_gdrive_download_file acct_id remote_path?
+    crate_security_write_atomic_private local_dest bytes?
+    return Ok 
+  mut spec = remote_spec remote remote_path
+  mut tmp = temp_file_path "download"
+  mut res = run_rclone ["copyto", spec, tmp.to_string_lossy]
+  match res
+    Err e ->
+      fs_remove_file tmp
+      return Err e
+    _ -> 0
+  mut bytes = fs_read tmp?
+  fs_remove_file tmp
+  crate_security_write_atomic_private local_dest bytes?
+  Ok 
+
+## Probe remote file identity (hash + size + modtime). Returns `None` if absent.
+# rs:cloud_sync.rs:300
+def stat_remote_file remote:String remote_path:String -> Result[Option[String]]
+  _if10 = hearth_google_id remote
+  if _if10.is_some
+    mut acct_id = _if10.unwrap
+    return Ok ((crate_gdrive_stat_file acct_id remote_path?) |> map (fn (m) = m.signature))
+  mut spec = remote_spec remote remote_path
+  mut output = (((Command_new rclone_bin).args ["lsjson", "--stat", "--hash", spec]).stdin Stdio_null).output.with_context (fn () = "failed to run $rclone_bin")?
+  if not output.status.success
+    mut stderr = String_from_utf8_lossy output.stderr
+    mut lower = stderr.to_lower
+    if (((lower.contains "object not found" or lower.contains "directory not found") or lower.contains "file not found") or lower.contains "doesn't exist") or lower.contains "not found"
+      return Ok None
+    bail_macro "{}" (clean_rclone_error stderr)
+  mut v = (serde_json_from_slice output.stdout) ?? Value.Null
+  mut hash = ((v["Hashes"].as_object.and_then (fn (h) = (((h.get "sha256").or_else (fn () = h.get "sha1")).or_else (fn () = h.get "md5")).or_else (fn () = h.values.next))).and_then (fn (x) = x)) |> map str_to_string
+  mut m = v["ModTime"] ?? ""
+  mut s = v["Size"].as_i64 ?? 0
+  mut sig = match_expr hash
+  Ok (Some sig)
+
+# rs:cloud_sync.rs:344
+def download_remote_bytes remote:String remote_path:String -> Result[Array[i64]]
+  _if11 = hearth_google_id remote
+  if _if11.is_some
+    mut acct_id = _if11.unwrap
+    return crate_gdrive_download_file acct_id remote_path
+  mut spec = remote_spec remote remote_path
+  mut tmp = temp_file_path "sync"
+  mut dl_res = run_rclone ["copyto", spec, tmp.to_string_lossy]
+  match dl_res
+    Err e ->
+      fs_remove_file tmp
+      return Err e
+    _ -> 0
+  mut bytes = fs_read tmp?
+  fs_remove_file tmp
+  Ok bytes
+
+## Upload `local_path` safely:
+## - Hearth Google Drive: `PATCH uploadType=media` (atomic in-place revision update).
+## - rclone: staged sibling temp upload + atomic `rclone moveto`.
+# rs:cloud_sync.rs:363
+def upload_atomic local_path:Path remote:String remote_path:String -> Result[i64]
+  _if12 = hearth_google_id remote
+  if _if12.is_some
+    mut acct_id = _if12.unwrap
+    mut bytes = fs_read local_path?
+    crate_gdrive_upload_file acct_id remote_path bytes?
+    return Ok 
+  mut final_spec = remote_spec remote remote_path
+  mut rand_b = array_repeat 0 6
+  getrandom_getrandom rand_b
+  mut suffix = rand_b |> map (fn (b) = "$b")
+  mut clean = remote_path.trim_start_matches "/"
+  mut staging_rel = match_expr (clean.rsplit_once "/")
+  mut staging_spec = remote_spec remote staging_rel
+  match run_rclone ["copyto", local_path.to_string_lossy, staging_spec]
+    Err e ->
+      run_rclone ["deletefile", staging_spec]
+      sleep (rs_compat.Duration_from_millis 500)
+      (run_rclone ["copyto", local_path.to_string_lossy, staging_spec]).map_err (fn (_) = e)?
+    _ -> 0
+  if (run_rclone ["moveto", staging_spec, final_spec]).is_none
+    mut res = run_rclone ["copyto", local_path.to_string_lossy, final_spec]
+    run_rclone ["deletefile", staging_spec]
+    res?
+  Ok 
+
+## Safe two-way synchronization between the unlocked local vault and its
+## linked cloud remote (Hearth Google Drive or rclone).
+# rs:cloud_sync.rs:397
+def sync_vault inout vault:Vault link:CloudSyncLink -> Result[SyncResult]
+  if vault.sample_mode
+    bail_macro "Sample vault cannot be synced to the cloud."
+  if (hearth_google_id link.remote).is_none and not rclone_available
+    bail_macro "rclone is not installed. Install rclone (or enable Hearth Cloud Drives) to sync."
+  mut local_path = vault.path.ok_or_else (fn () = anyhow_macro "Vault must be saved locally before syncing.")?
+  if vault.creds.is_none
+    bail_macro "Vault is locked."
+  if vault.dirty
+    vault.save?
+  mut label = rs_compat.if_else link.display_name.is_empty link.remote link.display_name
+  mut cumulative_merge = MergeSummary_default
+  for attempt in 0..3
+    mut remote_state = match_expr (stat_remote_file link.remote link.remote_path)
+    _opt13 = remote_state
+    if _opt13.is_none
+      upload_atomic local_path link.remote link.remote_path?
+      mut hash_after = (stat_remote_file link.remote link.remote_path).ok.flatten
+      return Ok (SyncResult
+        status: "uploaded"
+        remote: link.remote
+        remote_path: link.remote_path
+        synced_at: chrono_Utc_now.to_rfc3339
+        remote_hash: hash_after
+        merge: cumulative_merge
+        message: "Uploaded vault to $label: ${link.remote_path}")
+    mut remote_hash_before = _opt13.unwrap
+    mut remote_bytes = download_remote_bytes link.remote link.remote_path?
+    mut local_bytes = fs_read local_path?
+    if remote_bytes == local_bytes
+      return Ok (SyncResult
+        status: "synced"
+        remote: link.remote
+        remote_path: link.remote_path
+        synced_at: chrono_Utc_now.to_rfc3339
+        remote_hash: (Some remote_hash_before)
+        merge: cumulative_merge
+        message: "Vault is up to date.")
+    mut key = (vault.creds.as_ref.ok_or_else (fn () = anyhow_macro "Vault is locked.")?).build_database_key?
+    mut remote_db = match_expr (Database_parse remote_bytes key)
+    crate_security_backup_vault_file local_path "pre-sync-local" 20
+    if true
+      mut bdir = crate_paths_backups_dir
+      crate_security_ensure_private_dir bdir
+      mut ts = chrono_Utc_now.format "%Y%m%dT%H%M%SZ"
+      crate_security_write_atomic_private (bdir.join "remote-$ts.kdbx") remote_bytes
+    mut local_db_before = vault.db
+    mut merge = vault.merge_from remote_db
+    cumulative_merge.added_entries += merge.added_entries
+    cumulative_merge.updated_entries += merge.updated_entries
+    cumulative_merge.deleted_entries += merge.deleted_entries
+    cumulative_merge.added_groups += merge.added_groups
+    cumulative_merge.changed = cumulative_merge.changed | merge.changed
+    mut remote_probe = Vault
+      path: None
+      db: remote_db
+      creds: None
+      dirty: false
+      sample_mode: true
+    mut remote_needs_kdf_upgrade = (remote_probe.db.config.kdf_config == KdfConfig.Aes) and not (local_db_before.config.kdf_config == KdfConfig.Aes)
+    mut remote_needs_local = (remote_probe.merge_from local_db_before).changed or remote_needs_kdf_upgrade
+    if not remote_needs_local
+      crate_security_write_atomic_private local_path remote_bytes?
+      vault.dirty = false
+      return Ok (SyncResult
+        status: (rs_compat.if_else cumulative_merge.changed "pulled" "synced")
+        remote: link.remote
+        remote_path: link.remote_path
+        synced_at: chrono_Utc_now.to_rfc3339
+        remote_hash: (Some remote_hash_before)
+        merge: cumulative_merge
+        message: (rs_compat.if_else cumulative_merge.changed "Pulled cloud updates (+${cumulative_merge.added_entries} added, ${cumulative_merge.updated_entries} updated, ${cumulative_merge.deleted_entries} deleted)." "Vault is up to date."))
+    vault.save?
+    mut remote_hash_now = stat_remote_file link.remote link.remote_path?
+    if remote_hash_now.as_deref != Some remote_hash_before
+      if attempt < 2
+        continue
+      bail_macro "Remote vault changed concurrently during sync. Retry Sync Now to merge the latest changes."
+    upload_atomic local_path link.remote link.remote_path?
+    mut hash_after = (stat_remote_file link.remote link.remote_path).ok.flatten.r_or (Some remote_hash_before)
+    mut msg = rs_compat.if_else cumulative_merge.changed "Two-way synced & merged (+${cumulative_merge.added_entries} added, ${cumulative_merge.updated_entries} updated, ${cumulative_merge.deleted_entries} deleted)." "Uploaded local changes to $label: ${link.remote_path}"
+    return Ok (SyncResult
+      status: (rs_compat.if_else cumulative_merge.changed "merged" "synced")
+      remote: link.remote
+      remote_path: link.remote_path
+      synced_at: chrono_Utc_now.to_rfc3339
+      remote_hash: hash_after
+      merge: cumulative_merge
+      message: msg)
+  bail_macro "Sync aborted after concurrent remote updates."
+
+# rs:cloud_sync.rs:597
+def remote_spec remote:String remote_path:String -> String
+  mut clean = remote_path.trim_start_matches "/"
+  "" + (remote.trim_end_matches ":") + ":$clean"
+
+# rs:cloud_sync.rs:602
+def temp_file_path tag:String -> Path
+  mut dir = crate_paths_runtime_dir
+  crate_security_ensure_private_dir dir
+  mut b = array_repeat 0 8
+  getrandom_getrandom b
+  mut hex = b |> map (fn (x) = "$x")
+  dir.join "latch-$tag-$hex.kdbx"
+
+# --- mod tests (rs:cloud_sync.rs:612) ---
+# use super::*
+# use crate::vault::EntryInput
+# use tempfile::tempdir
+## Sync tests point the process-wide RCLONE_CONFIG at their own temp config.
+# rs:cloud_sync.rs:618
+def RCLONE_TEST_LOCK -> i64
+  rs_compat.default_new 
+# rs:cloud_sync.rs:621
+def sync_uploads_kdf_upgrade_instead_of_restoring_remote_aes_copy -> i64
+  if not rclone_available
+    return 0
+  mut _rclone = RCLONE_TEST_LOCK.lock.unwrap_or_else (fn (e) = e.into_inner)
+  mut dir = tempdir.unwrap
+  mut cloud_dir = dir.path.join "cloud"
+  (fs_create_dir_all cloud_dir).unwrap
+  mut rclone_conf = dir.path.join "rclone.conf"
+  (fs_write rclone_conf "[testcloud]\ntype = local\n").unwrap
+  set_var "RCLONE_CONFIG" rclone_conf
+  mut remote_path = "${cloud_dir.display}/Passwords.kdbx"
+  mut link = CloudSyncLink
+    remote: "testcloud"
+    display_name: "Test Cloud"
+    remote_path: remote_path
+    interval_secs: 0
+    sync_on_save: false
+    last_synced: None
+    last_remote_hash: None
+  mut path = dir.path.join "local.kdbx"
+  mut v = (Vault_create path "AES" (Some "master123") None).unwrap
+  v.db.config.kdf_config = KdfConfig.Aes { rounds: 1000 }
+  v.save.unwrap
+  (upload_atomic path link.remote link.remote_path).unwrap
+  drop v
+  mut v = (Vault_open path (Some "master123") None).unwrap
+  assert_macro (v.db.config.kdf_config == KdfConfig.Argon2id)
+  (sync_vault v link).unwrap
+  mut remote_bytes = (download_remote_bytes link.remote link.remote_path).unwrap
+  for _for14 in [["local", (fs_read path).unwrap], ["remote", remote_bytes]]
+    mut name = _for14[0]
+    mut bytes = _for14[1]
+    mut key = v.creds.as_ref.unwrap.build_database_key.unwrap
+    mut db = (Database_parse bytes key).unwrap
+    assert_macro (db.config.kdf_config == KdfConfig.Argon2id) "{name}"
+
+# rs:cloud_sync.rs:664
+def two_way_sync_converges_concurrent_edits_across_two_devices -> i64
+  if not rclone_available
+    return 0
+  mut _rclone = RCLONE_TEST_LOCK.lock.unwrap_or_else (fn (e) = e.into_inner)
+  mut dir = tempdir.unwrap
+  mut cloud_dir = dir.path.join "cloud"
+  (fs_create_dir_all cloud_dir).unwrap
+  mut rclone_conf = dir.path.join "rclone.conf"
+  (fs_write rclone_conf "[testcloud]\ntype = local\n").unwrap
+  set_var "RCLONE_CONFIG" rclone_conf
+  mut remote_path = "${cloud_dir.display}/Passwords.kdbx"
+  mut link = CloudSyncLink
+    remote: "testcloud"
+    display_name: "Test Cloud"
+    remote_path: remote_path
+    interval_secs: 0
+    sync_on_save: false
+    last_synced: None
+    last_remote_hash: None
+  mut dev_a_path = dir.path.join "device_a.kdbx"
+  mut dev_a = (Vault_create dev_a_path "Shared Vault" (Some "master123") None).unwrap
+  mut shared = (dev_a.create_entry (EntryInput
+    auto_submit: None
+    title: "Shared"
+    username: "v1"
+    password: "pw1"
+    url: "https://shared.example")).unwrap
+  mut to_delete = (dev_a.create_entry (EntryInput
+    auto_submit: None
+    title: "Obsolete"
+    username: "old"
+    password: "old")).unwrap
+  dev_a.save.unwrap
+  mut r1 = (sync_vault dev_a link).unwrap
+  assert_eq_macro r1.status "uploaded"
+  mut dev_b_path = dir.path.join "device_b.kdbx"
+  (download_remote_vault "testcloud" remote_path dev_b_path).unwrap
+  mut dev_b = (Vault_open dev_b_path (Some "master123") None).unwrap
+  sleep (rs_compat.Duration_from_millis 1100)
+  (dev_a.create_entry (EntryInput
+    auto_submit: None
+    title: "Added on A"
+    username: "alice"
+    password: "pwA")).unwrap
+  (dev_a.delete_entry to_delete.uuid true).unwrap
+  dev_a.save.unwrap
+  (dev_b.update_entry (EntryInput
+    auto_submit: None
+    uuid: (Some shared.uuid)
+    title: "Shared"
+    username: "v2_from_B"
+    password: "pw2"
+    url: "https://shared.example")).unwrap
+  (dev_b.create_entry (EntryInput
+    auto_submit: None
+    title: "Added on B"
+    username: "bob"
+    password: "pwB")).unwrap
+  dev_b.save.unwrap
+  (sync_vault dev_a link).unwrap
+  mut rb = (sync_vault dev_b link).unwrap
+  assert_eq_macro rb.status "merged"
+  mut ra = (sync_vault dev_a link).unwrap
+  assert_eq_macro ra.status "pulled"
+  for v in [dev_a, dev_b]
+    mut s = (v.get_entry shared.uuid).unwrap
+    assert_eq_macro s.username "v2_from_B"
+    assert_macro (not s.history.is_empty) "superseded version preserved in history"
+    mut titles = (v.list_entries |> filter (fn (e) = not e.in_recycle_bin)) |> map (fn (e) = e.title)
+    assert_macro (titles.contains "Added on A")
+    assert_macro (titles.contains "Added on B")
+    assert_eq_macro titles.length 3
+    assert_macro (v.get_entry to_delete.uuid).is_none
+

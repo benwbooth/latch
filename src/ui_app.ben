@@ -1,0 +1,1188 @@
+## Top-level BenUI window composition, action dispatch, keyboard editing, & global menu spec.
+import ui
+import fs
+import env
+import string
+import core_paths
+import core_vault
+import core_config
+import core_generator
+import core_cloud_sync
+import core_browser
+import core_autotype
+import core_services
+import ui_theme
+import ui_state
+import ui_unlock
+import ui_workspace
+import ui_sheets
+
+def build_global_menu_spec st:ui_state.AppState -> String
+  mut en_un = "0"
+  if st.unlocked
+    en_un = "1"
+  mut en_sel = "0"
+  if st.unlocked and (ui_state.selected_entry st).is_some
+    en_sel = "1"
+  mut sb_chk = "0"
+  if st.sidebar_shown
+    sb_chk = "1"
+  mut lines: Array[String] = [
+    "M\tLatch",
+    "I\tmenu:settings\tSettings…\t1\t0\t0\tpreferences-system",
+    "S",
+    "I\tmenu:lock\tLock Vault\t$en_un\t0\t0\tsystem-lock-screen",
+    "S",
+    "I\twindow:close\tQuit Latch\t1\t0\t0\tapplication-exit",
+    "M\tVault",
+    "I\tmenu:new_vault\tNew Vault…\t1\t0\t0\tdocument-new",
+    "I\tmenu:open_cloud\tOpen from Cloud…\t1\t0\t0\tfolder-cloud",
+    "S",
+    "I\tmenu:cloud\tCloud Sync Settings…\t$en_un\t0\t0\tfolder-cloud",
+    "I\tmenu:new_group\tNew Group…\t$en_un\t0\t0\tfolder-new",
+    "I\tmenu:check_logins\tCheck Logins…\t$en_un\t0\t0\tsecurity-medium",
+    "M\tEntry",
+    "I\tmenu:new_entry\tNew Entry\t$en_un\t0\t0\tlist-add",
+    "I\tmenu:edit_entry\tEdit Entry\t$en_sel\t0\t0\tdocument-edit",
+    "I\tmenu:delete_entry\tDelete Entry\t$en_sel\t0\t0\tuser-trash",
+    "S",
+    "I\tmenu:copy_user\tCopy Username\t$en_sel\t0\t0\tedit-copy",
+    "I\tmenu:copy_pass\tCopy Password\t$en_sel\t0\t0\tedit-copy",
+    "I\tmenu:copy_totp\tCopy 2FA Code\t$en_sel\t0\t0\tclock",
+    "M\tView",
+    "I\tmenu:toggle_sidebar\tShow Sidebar\t$en_un\t1\t$sb_chk\tsidebar-show",
+    "M\tTools",
+    "I\tmenu:gen\tPassword Generator…\t1\t0\t0\tview-refresh",
+    "I\tmenu:browser\tBrowser Integration…\t1\t0\t0\tinternet-web-browser",
+    "I\tmenu:autotype_cfg\tGlobal Hotkeys & Auto-Type…\t1\t0\t0\tinput-keyboard"
+  ]
+  lines.join "\n"
+
+def _toolbar_icon_btn icon:String tip_txt:String action:String th:ui_theme.LatchTheme -> ui.El
+  ui.Button text="@icon:$icon" width=30 height=30 pad=6 radius=8 has_bg=true bg=(ui.rgba 0 0 0 0) has_fg=true fg=th.fg action=action
+
+def build_window_tree st:ui_state.AppState win_w:i64 win_h:i64 -> ui.UiTree
+  th = ui_theme.build_theme st.settings
+
+  ## Toolbar left controls
+  mut title_txt = "Latch"
+  if st.unlocked
+    title_txt = st.vault.name
+  mut left_ch: Array[ui.El] = []
+  if st.unlocked
+    left_ch.push (_toolbar_icon_btn "sidebar-show-symbolic|view-left-pane" "Sidebar" "sidebar:toggle" th)
+  left_ch.push (ui.Label text=title_txt size=15 bold=true height=22 fg=th.fg)
+  if st.unlocked and st.vault.sample_mode
+    left_ch.push (ui.Row spacing=0 pad=6 height=18 radius=9 has_bg=true bg=(ui.rgba th.accent.r th.accent.g th.accent.b 48) children=[
+      ui.Label text="SAMPLE" size=9 bold=true width=44 height=14 align=1 fg=th.accent
+    ])
+  left_ch.push (ui.Spacer flex=1)
+
+  ## Toolbar right action buttons + ChromeButtons
+  mut right_ch: Array[ui.El] = []
+  if st.unlocked
+    right_ch.push (_toolbar_icon_btn "view-refresh-symbolic|view-refresh" "Generator" "sheet:generator" th)
+    right_ch.push (_toolbar_icon_btn "cloud-download-symbolic|folder-cloud-symbolic|folder-sync-symbolic" "Cloud Sync" "sheet:cloud_sync" th)
+  right_ch.push (_toolbar_icon_btn "globe-symbolic|globe" "Browser" "sheet:browser" th)
+  right_ch.push (_toolbar_icon_btn "input-keyboard-symbolic|input-keyboard" "Auto-Type" "sheet:autotype" th)
+  if st.unlocked
+    right_ch.push (_toolbar_icon_btn "system-lock-screen-symbolic|object-locked-symbolic" "Lock" "vault:lock" th)
+  right_ch.push (_toolbar_icon_btn "application-menu-symbolic|open-menu-symbolic" "Menu" "menu:toggle" th)
+  right_ch.push (ui.ChromeButtons)
+
+  mut tb_ch: Array[ui.El] = []
+  for lc in left_ch
+    tb_ch.push lc
+  for rc in right_ch
+    tb_ch.push rc
+
+  toolbar = ui.Column spacing=0 pad=0 children=[
+    ui.Row spacing=6 pad=10 height=50 has_bg=true bg=th.toolbar_bg action="window:drag" children=tb_ch,
+    ui.Divider
+  ]
+
+  mut body = ui.Row spacing=0 pad=0 flex=1 children=[]
+  if not st.unlocked
+    body = ui_unlock.build_unlock_view st th win_w (win_h - 51)
+  else
+    mut panes: Array[ui.El] = []
+    if st.sidebar_shown
+      panes.push (ui_workspace.build_sidebar st th)
+      panes.push (ui.Column spacing=0 pad=0 width=1 has_bg=true bg=th.separator children=[])
+    panes.push (ui_workspace.build_entry_list st th)
+    panes.push (ui.Column spacing=0 pad=0 width=1 has_bg=true bg=th.separator children=[])
+    panes.push (ui_workspace.build_entry_detail st th)
+    body = ui.Row spacing=0 pad=0 flex=1 children=panes
+
+  mut root_ch: Array[ui.El] = [toolbar, body]
+  if not st.active_sheet.is_empty
+    root_ch.push (ui.Popup x=0 y=0 width=win_w dismiss_action="sheet:close" children=[
+      ui.Row spacing=0 pad=0 width=win_w height=win_h has_bg=true bg=(ui.rgba 0 0 0 150) action="sheet:close" children=[]
+    ])
+    root_ch.push (ui_sheets.build_active_sheet st th win_w win_h)
+  if st.menu_open
+    root_ch.push (ui_sheets.build_app_menu st th win_w)
+  if st.ctx_menu_open
+    root_ch.push (ui_sheets.build_entry_context_menu st th)
+  if not st.toast_msg.is_empty
+    root_ch.push (ui_sheets.build_toast st th win_w win_h)
+
+  root = ui.Column spacing=0 pad=0 has_bg=true bg=th.window_bg children=root_ch
+  ui.build_themed root th.ui_theme win_w win_h
+
+def _select_first_filtered inout st:ui_state.AppState -> ()
+  shown = ui_state.filtered_entries st
+  if shown.is_empty
+    st.selected_uuid = ""
+  else
+    mut found = false
+    for e in shown
+      if e.uuid == st.selected_uuid
+        found = true
+        break
+    if not found
+      st.selected_uuid = shown[0].uuid
+  ()
+
+def _open_cloud_sheet inout st:ui_state.AppState pull:bool -> ()
+  st.cs_pull_mode = pull
+  st.cs_error = ""
+  st.cs_remotes = core_cloud_sync.list_remotes
+  if not st.cs_remotes.is_empty
+    st.cs_sel_remote = st.cs_remotes[0].name
+    st.cs_sel_display = st.cs_remotes[0].display_name
+    st.cs_subpath = ""
+    st.cs_items = core_cloud_sync.list_remote_items st.cs_sel_remote ""
+  else
+    st.cs_sel_remote = ""
+    st.cs_sel_display = ""
+    st.cs_items = []
+  if not pull
+    lk = core_config.settings_get_cloud_link st.settings st.vault.path
+    if lk.is_some
+      l = lk.unwrap
+      st.cs_sel_remote = l.remote
+      st.cs_sel_display = l.display_name
+      st.cs_remote_path = l.remote_path
+      st.cs_sync_on_save = l.sync_on_save
+  st.active_sheet = "cloud_sync"
+  ()
+
+def _save_vault_and_toast inout st:ui_state.AppState ok_msg:String -> ()
+  if not st.vault.sample_mode
+    sv = core_vault.vault_save st.vault
+    if not sv.is_ok
+      st.toast_msg = "Save failed: ${sv.error.msg}"
+      return ()
+  st.toast_msg = ok_msg
+  st.toast_undo_uuid = ""
+  ()
+
+def _copy_entry_field inout st:ui_state.AppState uuid:String kind:String -> ()
+  for e in st.vault.entries
+    if e.uuid == uuid
+      if kind == "user"
+        _ = core_services.copy_to_clipboard e.username false 0
+        st.toast_msg = "Copied username for ${e.title}."
+      elif kind == "pass"
+        _ = core_services.copy_to_clipboard e.password true st.settings.clipboard_clear_secs
+        st.toast_msg = "Copied password (clears in ${st.settings.clipboard_clear_secs}s)."
+      elif kind == "url"
+        _ = core_services.copy_to_clipboard e.url false 0
+        st.toast_msg = "Copied website URL."
+      elif kind == "notes"
+        _ = core_services.copy_to_clipboard e.notes true st.settings.clipboard_clear_secs
+        st.toast_msg = "Copied notes."
+      elif kind == "totp"
+        tc = core_vault.vault_entry_totp e
+        if tc.is_some
+          _ = core_services.copy_to_clipboard tc.unwrap.code true st.settings.clipboard_clear_secs
+          st.toast_msg = "Copied 2FA code for ${e.title}."
+      return ()
+  ()
+
+def _do_unlock inout st:ui_state.AppState -> ()
+  vp = st.uv_vault_path.trim
+  if vp.is_empty
+    st.uv_error = "Choose a .kdbx vault file first."
+    return ()
+  if st.uv_password.is_empty and st.uv_keyfile_path.trim.is_empty
+    st.uv_error = "Enter your master password or pick a keyfile."
+    return ()
+  res = core_vault.vault_open vp st.uv_password st.uv_keyfile_path.trim
+  if not res.is_ok
+    mut em = res.error.msg
+    if em.is_empty
+      em = "Incorrect master password or key file."
+    st.uv_error = em
+    return ()
+  st.vault = res.unwrap
+  st.unlocked = true
+  st.uv_error = ""
+  if st.uv_remember_keyring and (not st.uv_password.is_empty)
+    _ = core_services.keyring_store_password vp st.uv_password
+  st.uv_password = ""
+  core_config.settings_record_recent st.settings vp st.uv_keyfile_path.trim st.vault.name
+  core_config.settings_save st.settings
+  st.filter_kind = "all"
+  st.filter_group_uuid = ""
+  st.search_query = ""
+  _select_first_filtered st
+  st.focused_field = "search"
+  ()
+
+def _fp_refresh inout st:ui_state.AppState -> ()
+  st.fp_error = ""
+  mut dirs: Array[String] = []
+  mut files: Array[String] = []
+  items = fs.list_dir st.fp_dir
+  for nm in items
+    if nm.starts_with "."
+      continue
+    mut full = "${st.fp_dir}/$nm"
+    if st.fp_dir == "/"
+      full = "/$nm"
+    if fs_is_dir full
+      dirs.push "D:$nm"
+    else
+      low = nm.to_lower
+      if st.fp_target == "uv_vault"
+        if low.ends_with ".kdbx"
+          files.push "F:$nm"
+      else
+        files.push "F:$nm"
+  mut out: Array[String] = []
+  for d in dirs
+    out.push d
+  for f in files
+    out.push f
+  st.fp_entries = out
+  ()
+
+def _lock_vault inout st:ui_state.AppState -> ()
+  st.unlocked = false
+  st.editing_entry = false
+  st.selected_uuid = ""
+  st.show_password = false
+  st.active_sheet = ""
+  st.menu_open = false
+  st.ctx_menu_open = false
+  st.vault = core_vault.vault_sample
+  st.uv_password = ""
+  st.focused_field = "uv_pw"
+  st.toast_msg = "Vault locked."
+  ()
+
+def dispatch_action inout st:ui_state.AppState act:String -> ()
+  if act.is_empty
+    return ()
+  if act == "window:close"
+    st.should_quit = true
+    return ()
+  if act == "window:minimize"
+    ui.window_minimize
+    return ()
+  if act == "window:maximize"
+    ui.window_toggle_maximize
+    return ()
+  if act == "window:drag"
+    ui.window_start_move
+    return ()
+
+  if act == "sheet:noop" or act == "menu:noop" or act == "ctx:noop"
+    return ()
+  if act == "menu:toggle"
+    st.menu_open = not st.menu_open
+    st.ctx_menu_open = false
+    return ()
+  if act == "menu:close"
+    st.menu_open = false
+    return ()
+  if act == "ctx:close"
+    st.ctx_menu_open = false
+    return ()
+  if act == "sheet:close" or act == "popup:close"
+    st.active_sheet = ""
+    return ()
+  if act == "toast:dismiss"
+    st.toast_msg = ""
+    st.toast_undo_uuid = ""
+    return ()
+  if act.starts_with "toast:undo:"
+    u = act[11:]
+    _ = core_vault.vault_restore_entry st.vault u
+    st.selected_uuid = u
+    _save_vault_and_toast st "Entry restored from Recycle Bin."
+    return ()
+
+  if act.starts_with "focus:"
+    st.focused_field = act[6:]
+    return ()
+
+  if act == "sidebar:toggle" or act == "menu:toggle_sidebar"
+    st.menu_open = false
+    st.sidebar_shown = not st.sidebar_shown
+    return ()
+
+  ## Menu actions
+  if act.starts_with "menu:"
+    st.menu_open = false
+    if act == "menu:settings"
+      st.ss_appearance = st.settings.appearance
+      st.ss_auto_lock_mins = st.settings.auto_lock_secs / 60
+      st.ss_clip_clear_secs = st.settings.clipboard_clear_secs
+      st.ss_quick_unlock = st.settings.quick_unlock
+      st.ss_save_keyring = st.settings.save_password_in_keyring
+      st.ss_lock_screen = st.settings.lock_on_screen_lock
+      st.ss_lock_sleep = st.settings.lock_on_sleep
+      st.ss_lock_close = st.settings.lock_on_close
+      st.ss_close_tray = st.settings.close_to_tray
+      st.ss_min_tray = st.settings.minimize_to_tray
+      st.active_sheet = "settings"
+    elif act == "menu:lock"
+      _lock_vault st
+    elif act == "menu:new_vault"
+      st.cv_error = ""
+      st.active_sheet = "create_vault"
+      st.focused_field = "cv_name"
+    elif act == "menu:open_cloud"
+      _open_cloud_sheet st true
+    elif act == "menu:cloud"
+      _open_cloud_sheet st false
+    elif act == "menu:new_group"
+      st.ng_name = ""
+      st.ng_error = ""
+      st.active_sheet = "new_group"
+      st.focused_field = "ng_name"
+    elif act == "menu:new_entry"
+      ui_state.begin_edit_entry st None
+    elif act == "menu:edit_entry"
+      sel = ui_state.selected_entry st
+      if sel.is_some
+        ui_state.begin_edit_entry st sel
+    elif act == "menu:delete_entry"
+      if not st.selected_uuid.is_empty
+        dispatch_action st "entry:delete:${st.selected_uuid}"
+    elif act == "menu:copy_user"
+      _copy_entry_field st st.selected_uuid "user"
+    elif act == "menu:copy_pass"
+      _copy_entry_field st st.selected_uuid "pass"
+    elif act == "menu:copy_totp"
+      _copy_entry_field st st.selected_uuid "totp"
+    elif act == "menu:gen"
+      st.gen_apply_to_draft = false
+      ui_state.gen_regenerate st
+      st.active_sheet = "generator"
+    elif act == "menu:browser"
+      st.bs_browsers = core_browser.detect_browsers
+      st.bs_hint = ""
+      st.active_sheet = "browser"
+    elif act == "menu:autotype_cfg"
+      st.at_seq_draft = st.settings.default_autotype_sequence
+      st.at_portal_ok = core_autotype.has_portal_restore_token
+      st.at_error = ""
+      st.active_sheet = "autotype"
+    elif act == "menu:quick_at"
+      st.qat_query = ""
+      st.qat_sel_idx = 0
+      st.active_sheet = "quick_autotype"
+      st.focused_field = "qat_query"
+    elif act == "menu:check_logins"
+      st.lc_items = core_services.audit_vault_logins st.vault
+      st.active_sheet = "login_check"
+    elif act == "menu:autotype_all"
+      n = core_vault.vault_enable_autotype_everywhere st.vault
+      _save_vault_and_toast st "Enabled Auto-Type on $n entry(s)."
+    return ()
+
+  ## UnlockView actions
+  if act == "unlock:sample"
+    st.vault = core_vault.vault_sample
+    st.unlocked = true
+    st.uv_error = ""
+    st.filter_kind = "all"
+    st.filter_group_uuid = ""
+    _select_first_filtered st
+    st.focused_field = "search"
+    return ()
+  if act == "unlock:toggle_show"
+    st.uv_show_pass = not st.uv_show_pass
+    return ()
+  if act == "unlock:toggle_keyring"
+    st.uv_remember_keyring = not st.uv_remember_keyring
+    return ()
+  if act == "unlock:submit"
+    _do_unlock st
+    return ()
+  if act.starts_with "unlock:recent:"
+    p = act[14:]
+    st.uv_vault_path = p
+    for r in st.settings.recent_vaults
+      if r.path == p
+        st.uv_keyfile_path = r.keyfile
+        break
+    st.focused_field = "uv_pw"
+    return ()
+  if act == "unlock:browse_vault"
+    st.fp_target = "uv_vault"
+    if not st.uv_vault_path.trim.is_empty
+      pd = fs.parent_dir st.uv_vault_path.trim
+      if fs_is_dir pd
+        st.fp_dir = pd
+    _fp_refresh st
+    st.active_sheet = "file_picker"
+    return ()
+  if act == "unlock:browse_keyfile"
+    st.fp_target = "uv_kf"
+    if not st.uv_keyfile_path.trim.is_empty
+      pd = fs.parent_dir st.uv_keyfile_path.trim
+      if fs_is_dir pd
+        st.fp_dir = pd
+    _fp_refresh st
+    st.active_sheet = "file_picker"
+    return ()
+  if act == "fp:up"
+    pd = fs.parent_dir st.fp_dir
+    if pd == "."
+      st.fp_dir = "/"
+    else
+      st.fp_dir = pd
+    _fp_refresh st
+    return ()
+  if act.starts_with "fp:cd:"
+    nm = act[6:]
+    mut next_d = "${st.fp_dir}/$nm"
+    if st.fp_dir == "/"
+      next_d = "/$nm"
+    if fs_is_dir next_d
+      st.fp_dir = next_d
+      _fp_refresh st
+    return ()
+  if act.starts_with "fp:pick:"
+    nm = act[8:]
+    mut full = "${st.fp_dir}/$nm"
+    if st.fp_dir == "/"
+      full = "/$nm"
+    if st.fp_target == "uv_vault"
+      st.uv_vault_path = full
+      st.focused_field = "uv_pw"
+    elif st.fp_target == "uv_kf"
+      st.uv_keyfile_path = full
+    st.active_sheet = ""
+    return ()
+
+  ## Sheets open shortcuts
+  if act == "sheet:create_vault"
+    st.cv_error = ""
+    st.active_sheet = "create_vault"
+    st.focused_field = "cv_name"
+    return ()
+  if act == "sheet:open_cloud"
+    _open_cloud_sheet st true
+    return ()
+  if act == "sheet:cloud_sync"
+    _open_cloud_sheet st false
+    return ()
+  if act == "sheet:generator"
+    st.gen_apply_to_draft = false
+    ui_state.gen_regenerate st
+    st.active_sheet = "generator"
+    return ()
+  if act == "sheet:gen_apply"
+    st.gen_apply_to_draft = true
+    ui_state.gen_regenerate st
+    st.active_sheet = "generator"
+    return ()
+  if act == "sheet:browser"
+    st.bs_browsers = core_browser.detect_browsers
+    st.bs_hint = ""
+    st.active_sheet = "browser"
+    return ()
+  if act == "sheet:autotype"
+    st.at_seq_draft = st.settings.default_autotype_sequence
+    st.at_portal_ok = core_autotype.has_portal_restore_token
+    st.at_error = ""
+    st.active_sheet = "autotype"
+    return ()
+  if act == "sheet:new_group"
+    st.ng_name = ""
+    st.ng_error = ""
+    st.active_sheet = "new_group"
+    st.focused_field = "ng_name"
+    return ()
+  if act == "sheet:history"
+    st.active_sheet = "history"
+    return ()
+
+  if act == "vault:lock"
+    _lock_vault st
+    return ()
+
+  ## Sidebar filters & Search
+  if act == "filter:all"
+    st.filter_kind = "all"
+    st.filter_group_uuid = ""
+    st.editing_entry = false
+    _select_first_filtered st
+    return ()
+  if act == "filter:favorites"
+    st.filter_kind = "favorites"
+    st.filter_group_uuid = ""
+    st.editing_entry = false
+    _select_first_filtered st
+    return ()
+  if act == "filter:totp"
+    st.filter_kind = "totp"
+    st.filter_group_uuid = ""
+    st.editing_entry = false
+    _select_first_filtered st
+    return ()
+  if act == "filter:weak"
+    st.filter_kind = "weak"
+    st.filter_group_uuid = ""
+    st.editing_entry = false
+    _select_first_filtered st
+    return ()
+  if act.starts_with "filter:group:"
+    st.filter_kind = "group"
+    st.filter_group_uuid = act[13:]
+    st.editing_entry = false
+    _select_first_filtered st
+    return ()
+  if act == "search:clear"
+    st.search_query = ""
+    _select_first_filtered st
+    return ()
+
+  ## Entry selection & CRUD
+  if act.starts_with "sel:"
+    st.selected_uuid = act[4:]
+    st.editing_entry = false
+    st.show_password = false
+    return ()
+  if act == "entry:new"
+    ui_state.begin_edit_entry st None
+    return ()
+  if act == "entry:toggle_pw"
+    st.show_password = not st.show_password
+    return ()
+  if act.starts_with "entry:edit:" or act.starts_with "ctx:edit:"
+    st.ctx_menu_open = false
+    mut u = act[11:]
+    if act.starts_with "ctx:edit:"
+      u = act[9:]
+    st.selected_uuid = u
+    ui_state.begin_edit_entry st (ui_state.selected_entry st)
+    return ()
+  if act.starts_with "entry:open_url:" or act.starts_with "ctx:open_url:"
+    st.ctx_menu_open = false
+    mut u = act[15:]
+    if act.starts_with "ctx:open_url:"
+      u = act[13:]
+    for e in st.vault.entries
+      if e.uuid == u
+        core_services.open_external_url e.url
+        break
+    return ()
+  if act.starts_with "entry:autotype:" or act.starts_with "ctx:autotype:"
+    st.ctx_menu_open = false
+    mut u = act[15:]
+    if act.starts_with "ctx:autotype:"
+      u = act[13:]
+    for e in st.vault.entries
+      if e.uuid == u
+        st.toast_msg = core_autotype.perform_autotype e "default" st.settings.default_autotype_sequence 150
+        break
+    return ()
+  if act.starts_with "entry:restore:" or act.starts_with "ctx:restore:"
+    st.ctx_menu_open = false
+    mut u = act[14:]
+    if act.starts_with "ctx:restore:"
+      u = act[12:]
+    _ = core_vault.vault_restore_entry st.vault u
+    st.selected_uuid = u
+    _save_vault_and_toast st "Entry restored."
+    return ()
+  if act.starts_with "entry:delete:" or act.starts_with "ctx:delete:"
+    st.ctx_menu_open = false
+    mut u = act[13:]
+    if act.starts_with "ctx:delete:"
+      u = act[11:]
+    mut is_perm = false
+    mut etitle = ""
+    for e in st.vault.entries
+      if e.uuid == u
+        is_perm = e.in_recycle_bin
+        etitle = e.title
+        break
+    if is_perm
+      st.confirm_title = "Delete \"$etitle\" permanently?"
+      st.confirm_msg = "It will be erased from the vault and can't be restored."
+      st.confirm_ok_label = "Delete Forever"
+      st.confirm_action_id = "delete_perm"
+      st.confirm_target_uuid = u
+      st.active_sheet = "confirm"
+    else
+      _ = core_vault.vault_delete_entry st.vault u false
+      _select_first_filtered st
+      _save_vault_and_toast st "Moved \"$etitle\" to Recycle Bin."
+      st.toast_undo_uuid = u
+    return ()
+
+  if act == "confirm:ok"
+    if st.confirm_action_id == "delete_perm"
+      _ = core_vault.vault_delete_entry st.vault st.confirm_target_uuid true
+      st.active_sheet = ""
+      _select_first_filtered st
+      _save_vault_and_toast st "Deleted entry permanently."
+    return ()
+
+  ## Copy actions
+  if act.starts_with "copy:user:" or act.starts_with "ctx:copy_user:"
+    st.ctx_menu_open = false
+    mut u = act[10:]
+    if act.starts_with "ctx:copy_user:"
+      u = act[14:]
+    _copy_entry_field st u "user"
+    return ()
+  if act.starts_with "copy:pass:" or act.starts_with "ctx:copy_pass:"
+    st.ctx_menu_open = false
+    mut u = act[10:]
+    if act.starts_with "ctx:copy_pass:"
+      u = act[14:]
+    _copy_entry_field st u "pass"
+    return ()
+  if act.starts_with "copy:totp:" or act.starts_with "ctx:copy_totp:"
+    st.ctx_menu_open = false
+    mut u = act[10:]
+    if act.starts_with "ctx:copy_totp:"
+      u = act[14:]
+    _copy_entry_field st u "totp"
+    return ()
+  if act.starts_with "copy:url:" or act.starts_with "ctx:copy_url:"
+    st.ctx_menu_open = false
+    mut u = act[9:]
+    if act.starts_with "ctx:copy_url:"
+      u = act[13:]
+    _copy_entry_field st u "url"
+    return ()
+  if act.starts_with "copy:notes:"
+    _copy_entry_field st act[11:] "notes"
+    return ()
+
+  ## Draft editor actions
+  if act == "draft:cancel"
+    st.editing_entry = false
+    return ()
+  if act == "draft:toggle_pw"
+    st.show_draft_password = not st.show_draft_password
+    return ()
+  if act == "draft:toggle_fav"
+    st.draft_favorite = not st.draft_favorite
+    return ()
+  if act == "draft:toggle_at"
+    st.draft_at_enabled = not st.draft_at_enabled
+    return ()
+  if act == "draft:toggle_submit"
+    st.draft_auto_submit = not st.draft_auto_submit
+    return ()
+  if act.starts_with "draft:group:"
+    st.draft_group_uuid = act[12:]
+    return ()
+  if act == "draft:save"
+    if st.draft_title.trim.is_empty
+      st.toast_msg = "Give this item a title first."
+      return ()
+    mut tags: Array[String] = []
+    for raw_t in st.draft_tags.split ","
+      tt = raw_t.trim
+      if not tt.is_empty
+        tags.push tt
+    mut empty_cf: Array[CustomField] = []
+    mut empty_h: Array[HistoryItem] = []
+    mut e = Entry {
+      uuid: st.draft_uuid,
+      group_uuid: st.draft_group_uuid,
+      group_name: core_vault.vault_group_name st.vault st.draft_group_uuid,
+      title: st.draft_title.trim,
+      username: st.draft_username,
+      password: st.draft_password,
+      url: st.draft_url.trim,
+      notes: st.draft_notes,
+      tags,
+      icon_id: 0,
+      favorite: st.draft_favorite,
+      totp_uri: st.draft_totp_uri.trim,
+      autotype_enabled: st.draft_at_enabled,
+      autotype_sequence: st.draft_at_seq.trim,
+      autotype_window: "*${st.draft_title.trim}*",
+      auto_submit: st.draft_auto_submit,
+      custom_fields: empty_cf,
+      created_secs: time_unix_secs,
+      modified_secs: time_unix_secs,
+      location_changed_secs: time_unix_secs,
+      expires: false,
+      expiry_secs: 0,
+      in_recycle_bin: false,
+      prev_parent_uuid: "",
+      history: empty_h
+    }
+    if st.draft_uuid.is_empty
+      created = core_vault.vault_add_entry st.vault e
+      st.selected_uuid = created.uuid
+      st.editing_entry = false
+      _save_vault_and_toast st "Created entry \"${created.title}\"."
+    else
+      res = core_vault.vault_update_entry st.vault e
+      if res.is_ok
+        st.selected_uuid = res.unwrap.uuid
+      st.editing_entry = false
+      _save_vault_and_toast st "Saved changes."
+    return ()
+
+  ## GeneratorSheet actions
+  if act == "gen:regen"
+    ui_state.gen_regenerate st
+    return ()
+  if act.starts_with "gen:mode:"
+    st.gen_mode = string.parse_i64 act[9:] 0
+    ui_state.gen_regenerate st
+    return ()
+  if act.starts_with "gen:preset:"
+    p = act[11:]
+    if p == "strong"
+      st.gen_mode = 0
+      st.gen_len = 24
+      st.gen_lower = true
+      st.gen_upper = true
+      st.gen_digits = true
+      st.gen_symbols = true
+      st.gen_no_lookalikes = false
+    elif p == "legacy"
+      st.gen_mode = 0
+      st.gen_len = 16
+      st.gen_no_lookalikes = true
+      st.gen_custom_sym = "!@#\$%"
+    elif p == "phrase"
+      st.gen_mode = 1
+      st.gen_pp_words = 5
+      st.gen_pp_case = "title"
+      st.gen_pp_num = true
+    elif p == "apple"
+      st.gen_mode = 2
+      st.gen_pr_groups = 3
+      st.gen_pr_glen = 6
+    elif p == "pin"
+      st.gen_mode = 3
+      st.gen_pin_hex_is_hex = false
+      st.gen_pin_hex_len = 6
+    elif p == "hex256"
+      st.gen_mode = 3
+      st.gen_pin_hex_is_hex = true
+      st.gen_pin_hex_len = 64
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:len_inc"
+    if st.gen_len < 128
+      st.gen_len += 2
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:len_dec"
+    if st.gen_len > 6
+      st.gen_len -= 2
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:tog_lower"
+    st.gen_lower = not st.gen_lower
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:tog_upper"
+    st.gen_upper = not st.gen_upper
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:tog_digits"
+    st.gen_digits = not st.gen_digits
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:tog_symbols"
+    st.gen_symbols = not st.gen_symbols
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:tog_lookalikes"
+    st.gen_no_lookalikes = not st.gen_no_lookalikes
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:pp_inc"
+    if st.gen_pp_words < 14
+      st.gen_pp_words += 1
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:pp_dec"
+    if st.gen_pp_words > 3
+      st.gen_pp_words -= 1
+    ui_state.gen_regenerate st
+    return ()
+  if act.starts_with "gen:pp_case:"
+    st.gen_pp_case = act[12:]
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:tog_pp_num"
+    st.gen_pp_num = not st.gen_pp_num
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:tog_pp_sym"
+    st.gen_pp_sym = not st.gen_pp_sym
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:tog_pr_cap"
+    st.gen_pr_cap = not st.gen_pr_cap
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:tog_pr_digit"
+    st.gen_pr_digit = not st.gen_pr_digit
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:pin_mode"
+    st.gen_pin_hex_is_hex = false
+    st.gen_pin_hex_len = 6
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:hex_mode"
+    st.gen_pin_hex_is_hex = true
+    st.gen_pin_hex_len = 64
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:ph_inc"
+    st.gen_pin_hex_len += 2
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:ph_dec"
+    if st.gen_pin_hex_len > 4
+      st.gen_pin_hex_len -= 2
+    ui_state.gen_regenerate st
+    return ()
+  if act == "gen:copy"
+    _ = core_services.copy_to_clipboard st.gen_output true st.settings.clipboard_clear_secs
+    st.toast_msg = "Generated password copied."
+    st.active_sheet = ""
+    return ()
+  if act == "gen:apply"
+    st.draft_password = st.gen_output
+    st.active_sheet = ""
+    return ()
+
+  ## CreateVaultSheet
+  if act == "cv:create"
+    if st.cv_path.trim.is_empty
+      st.cv_error = "Choose where to save the .kdbx file."
+      return ()
+    if st.cv_pw1.is_empty
+      st.cv_error = "Enter a master password."
+      return ()
+    if st.cv_pw1 != st.cv_pw2
+      st.cv_error = "Master passwords do not match."
+      return ()
+    res = core_vault.vault_create st.cv_path.trim st.cv_name.trim st.cv_pw1 st.cv_kf.trim
+    if not res.is_ok
+      st.cv_error = "Could not create vault at ${st.cv_path}."
+      return ()
+    st.vault = res.unwrap
+    st.unlocked = true
+    st.active_sheet = ""
+    core_config.settings_record_recent st.settings st.cv_path.trim st.cv_kf.trim st.vault.name
+    core_config.settings_save st.settings
+    st.cv_pw1 = ""
+    st.cv_pw2 = ""
+    st.toast_msg = "Created KDBX 4 vault \"${st.vault.name}\"."
+    return ()
+
+  ## NewGroupSheet
+  if act == "ng:create"
+    res = core_vault.vault_create_group st.vault st.ng_name ""
+    if not res.is_ok
+      st.ng_error = "Group name cannot be empty."
+      return ()
+    g = res.unwrap
+    st.active_sheet = ""
+    st.filter_kind = "group"
+    st.filter_group_uuid = g.uuid
+    _select_first_filtered st
+    _save_vault_and_toast st "Created group \"${g.name}\"."
+    return ()
+
+  ## CloudSyncSheet
+  if act == "cs:refresh"
+    _open_cloud_sheet st st.cs_pull_mode
+    return ()
+  if act.starts_with "cs:pick_remote:"
+    st.cs_sel_remote = act[15:]
+    st.cs_subpath = ""
+    st.cs_items = core_cloud_sync.list_remote_items st.cs_sel_remote ""
+    return ()
+  if act.starts_with "cs:cd:"
+    st.cs_subpath = act[6:]
+    st.cs_items = core_cloud_sync.list_remote_items st.cs_sel_remote st.cs_subpath
+    return ()
+  if act.starts_with "cs:pick_file:"
+    st.cs_remote_path = act[13:]
+    return ()
+  if act == "cs:tog_auto"
+    st.cs_sync_on_save = not st.cs_sync_on_save
+    return ()
+  if act == "cs:link_sync"
+    lk = CloudSyncLink {
+      vault_path: st.vault.path,
+      remote: st.cs_sel_remote,
+      display_name: st.cs_sel_display,
+      remote_path: st.cs_remote_path.trim,
+      interval_secs: 300,
+      sync_on_save: st.cs_sync_on_save,
+      last_synced: "",
+      last_remote_hash: ""
+    }
+    core_config.settings_set_cloud_link st.settings lk
+    core_config.settings_save st.settings
+    sr = core_cloud_sync.sync_vault st.vault lk
+    if sr.is_ok
+      st.active_sheet = ""
+      st.toast_msg = sr.unwrap.message
+    else
+      st.cs_error = "Sync failed (check rclone remote)."
+    return ()
+  if act == "cs:pull"
+    rp = st.cs_remote_path.trim
+    if st.cs_sel_remote.is_empty or rp.is_empty
+      st.cs_error = "Choose a remote drive and vault path."
+      return ()
+    mut fname = fs.basename rp
+    if fname.is_empty
+      fname = "CloudVault.kdbx"
+    ddir = core_paths.data_dir
+    dest = "$ddir/vaults/$fname"
+    pr = core_cloud_sync.pull_vault st.cs_sel_remote rp dest
+    if not pr.is_ok
+      st.cs_error = "Download failed from ${st.cs_sel_remote}:$rp"
+      return ()
+    st.uv_vault_path = dest
+    lk = CloudSyncLink {
+      vault_path: dest,
+      remote: st.cs_sel_remote,
+      display_name: st.cs_sel_display,
+      remote_path: rp,
+      interval_secs: 300,
+      sync_on_save: true,
+      last_synced: "${time_unix_secs}",
+      last_remote_hash: ""
+    }
+    core_config.settings_set_cloud_link st.settings lk
+    core_config.settings_save st.settings
+    st.active_sheet = ""
+    st.focused_field = "uv_pw"
+    st.toast_msg = "Downloaded $fname. Enter master password to unlock."
+    return ()
+
+  ## BrowserSheet
+  if act.starts_with "bs:install:"
+    bid = act[11:]
+    _ = core_browser.install_browser_manifest bid true false
+    st.bs_browsers = core_browser.detect_browsers
+    st.bs_hint = "Installed Latch native host manifest for $bid."
+    return ()
+  if act.starts_with "bs:tog_latch:"
+    bid = act[13:]
+    for b in st.bs_browsers
+      if b.id == bid
+        _ = core_browser.install_browser_manifest bid (not b.installed) b.keepassxc_compat_installed
+        break
+    st.bs_browsers = core_browser.detect_browsers
+    return ()
+  if act.starts_with "bs:tog_kpxc:"
+    bid = act[12:]
+    for b in st.bs_browsers
+      if b.id == bid
+        _ = core_browser.install_browser_manifest bid b.installed (not b.keepassxc_compat_installed)
+        break
+    st.bs_browsers = core_browser.detect_browsers
+    return ()
+  if act.starts_with "bs:revoke:"
+    aid = act[10:]
+    mut kept: Array[core_vault.BrowserAssociation] = []
+    for a in st.vault.associations
+      if a.id != aid
+        kept.push a
+    st.vault.associations = kept
+    st.vault.dirty = true
+    _save_vault_and_toast st "Revoked paired browser."
+    return ()
+
+  ## AutoTypeSheet & QuickAutoTypeWindow
+  if act == "at:authorize"
+    ok = core_autotype.authorize_portal
+    st.at_portal_ok = ok
+    if ok
+      st.toast_msg = "RemoteDesktop portal authorized."
+    else
+      st.at_error = "xdg-desktop-portal not reachable."
+    return ()
+  if act == "at:save"
+    st.settings.default_autotype_sequence = st.at_seq_draft.trim
+    core_config.settings_save st.settings
+    st.active_sheet = ""
+    st.toast_msg = "Auto-Type settings saved."
+    return ()
+  if act.starts_with "qat:type:"
+    u = act[9:]
+    st.active_sheet = ""
+    for e in st.vault.entries
+      if e.uuid == u
+        st.toast_msg = core_autotype.perform_autotype e st.qat_mode st.settings.default_autotype_sequence 200
+        break
+    return ()
+
+  ## SettingsSheet
+  if act.starts_with "ss:app:"
+    st.ss_appearance = act[7:]
+    return ()
+  if act == "ss:al_inc"
+    st.ss_auto_lock_mins += 5
+    return ()
+  if act == "ss:al_dec"
+    if st.ss_auto_lock_mins >= 5
+      st.ss_auto_lock_mins -= 5
+    else
+      st.ss_auto_lock_mins = 0
+    return ()
+  if act == "ss:cl_inc"
+    st.ss_clip_clear_secs += 5
+    return ()
+  if act == "ss:cl_dec"
+    if st.ss_clip_clear_secs >= 5
+      st.ss_clip_clear_secs -= 5
+    else
+      st.ss_clip_clear_secs = 0
+    return ()
+  if act == "ss:tog_qu"
+    st.ss_quick_unlock = not st.ss_quick_unlock
+    return ()
+  if act == "ss:tog_kr"
+    st.ss_save_keyring = not st.ss_save_keyring
+    return ()
+  if act == "ss:tog_ls"
+    st.ss_lock_screen = not st.ss_lock_screen
+    return ()
+  if act == "ss:tog_sl"
+    st.ss_lock_sleep = not st.ss_lock_sleep
+    return ()
+  if act == "ss:tog_lc"
+    st.ss_lock_close = not st.ss_lock_close
+    return ()
+  if act == "ss:tog_ct"
+    st.ss_close_tray = not st.ss_close_tray
+    return ()
+  if act == "ss:save"
+    st.settings.appearance = st.ss_appearance
+    st.settings.auto_lock_secs = st.ss_auto_lock_mins * 60
+    st.settings.clipboard_clear_secs = st.ss_clip_clear_secs
+    st.settings.quick_unlock = st.ss_quick_unlock
+    st.settings.save_password_in_keyring = st.ss_save_keyring
+    st.settings.lock_on_screen_lock = st.ss_lock_screen
+    st.settings.lock_on_sleep = st.ss_lock_sleep
+    st.settings.lock_on_close = st.ss_lock_close
+    st.settings.close_to_tray = st.ss_close_tray
+    core_config.settings_save st.settings
+    st.active_sheet = ""
+    st.toast_msg = "Settings saved."
+    return ()
+
+  ## HistorySheet & LoginCheckSheet
+  if act.starts_with "hist:restore:"
+    idx = string.parse_i64 act[13:] 0
+    _ = core_vault.vault_restore_history st.vault st.selected_uuid idx
+    st.active_sheet = ""
+    _save_vault_and_toast st "Restored previous entry version."
+    return ()
+  if act.starts_with "lc:jump:"
+    st.selected_uuid = act[8:]
+    st.active_sheet = ""
+    st.editing_entry = false
+    return ()
+  ()
+
+def handle_key_event inout st:ui_state.AppState kc:i64 ch:String -> ()
+  if kc == 1
+    if st.menu_open
+      st.menu_open = false
+    elif st.ctx_menu_open
+      st.ctx_menu_open = false
+    elif not st.active_sheet.is_empty
+      st.active_sheet = ""
+    elif st.editing_entry
+      st.editing_entry = false
+    return ()
+
+  if kc == 28
+    if st.active_sheet == "create_vault"
+      dispatch_action st "cv:create"
+      return ()
+    if st.active_sheet == "new_group"
+      dispatch_action st "ng:create"
+      return ()
+    if st.active_sheet == "quick_autotype"
+      q = st.qat_query.trim.to_lower
+      for e in st.vault.entries
+        if e.in_recycle_bin
+          continue
+        if q.is_empty or ("${e.title} ${e.username} ${e.url}".to_lower.contains q)
+          dispatch_action st "qat:type:${e.uuid}"
+          return ()
+      return ()
+    if not st.unlocked and st.active_sheet.is_empty
+      _do_unlock st
+      return ()
+
+  f = st.focused_field
+  if f == "uv_path"
+    st.uv_vault_path = ui.key_edit st.uv_vault_path kc ch
+  elif f == "uv_pw"
+    st.uv_password = ui.key_edit st.uv_password kc ch
+  elif f == "uv_kf"
+    st.uv_keyfile_path = ui.key_edit st.uv_keyfile_path kc ch
+  elif f == "search"
+    st.search_query = ui.key_edit st.search_query kc ch
+    _select_first_filtered st
+  elif f == "draft_title"
+    st.draft_title = ui.key_edit st.draft_title kc ch
+  elif f == "draft_user"
+    st.draft_username = ui.key_edit st.draft_username kc ch
+  elif f == "draft_pw"
+    st.draft_password = ui.key_edit st.draft_password kc ch
+  elif f == "draft_url"
+    st.draft_url = ui.key_edit st.draft_url kc ch
+  elif f == "draft_totp"
+    st.draft_totp_uri = ui.key_edit st.draft_totp_uri kc ch
+  elif f == "draft_tags"
+    st.draft_tags = ui.key_edit st.draft_tags kc ch
+  elif f == "draft_notes"
+    st.draft_notes = ui.key_edit st.draft_notes kc ch
+  elif f == "draft_at_seq"
+    st.draft_at_seq = ui.key_edit st.draft_at_seq kc ch
+  elif f == "cv_name"
+    st.cv_name = ui.key_edit st.cv_name kc ch
+  elif f == "cv_path"
+    st.cv_path = ui.key_edit st.cv_path kc ch
+  elif f == "cv_pw1"
+    st.cv_pw1 = ui.key_edit st.cv_pw1 kc ch
+  elif f == "cv_pw2"
+    st.cv_pw2 = ui.key_edit st.cv_pw2 kc ch
+  elif f == "ng_name"
+    st.ng_name = ui.key_edit st.ng_name kc ch
+  elif f == "gen_pattern"
+    st.gen_pattern = ui.key_edit st.gen_pattern kc ch
+    ui_state.gen_regenerate st
+  elif f == "cs_path"
+    st.cs_remote_path = ui.key_edit st.cs_remote_path kc ch
+  elif f == "at_seq"
+    st.at_seq_draft = ui.key_edit st.at_seq_draft kc ch
+  elif f == "qat_query"
+    st.qat_query = ui.key_edit st.qat_query kc ch
+  ()

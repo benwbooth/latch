@@ -1,0 +1,213 @@
+## Clean pure-BenLang JSON parser & builder (arena-backed, zero recursive struct issues).
+import string
+import json
+
+struct JsonNode
+  kind: String
+  str_v: String
+  int_v: i64
+  bool_v: bool
+  items: Array[i64]
+  keys: Array[String]
+  vals: Array[i64]
+
+struct JsonDoc
+  nodes: Array[JsonNode]
+
+struct JsonVal
+  doc: JsonDoc
+  id: i64
+
+struct JsonParseRes
+  id: i64
+  pos: i64
+
+def _add_node inout nodes:Array[JsonNode] kind:String str_v:String int_v:i64 bool_v:bool -> i64
+  id = nodes.length
+  nodes.push (JsonNode { kind, str_v, int_v, bool_v, items: [], keys: [], vals: [] })
+  id
+
+def _skip_ws s:String pos_in:i64 -> i64
+  mut pos = pos_in
+  n = s.length
+  while pos < n
+    c = str_byte_at s pos
+    if c == 32 or c == 9 or c == 10 or c == 13
+      pos += 1
+    else
+      break
+  pos
+
+def _parse_str s:String pos_in:i64 -> Array[String]
+  n = s.length
+  mut pos = pos_in + 1
+  mut out = ""
+  while pos < n
+    c = str_byte_at s pos
+    if c == 34
+      return [out, "${pos + 1}"]
+    if c == 92 and pos + 1 < n
+      pos += 1
+      e = str_byte_at s pos
+      if e == 110
+        out += "\n"
+      elif e == 114
+        out += "\r"
+      elif e == 116
+        out += "\t"
+      else
+        out += str_from_byte e
+      pos += 1
+    else
+      out += str_from_byte c
+      pos += 1
+  [out, "$pos"]
+
+def _parse_val inout nodes:Array[JsonNode] s:String pos_in:i64 -> JsonParseRes
+  n = s.length
+  mut pos = _skip_ws s pos_in
+  if pos >= n
+    return JsonParseRes { id: _add_node nodes "null" "" 0 false, pos }
+  c = str_byte_at s pos
+  if c == 34
+    sr = _parse_str s pos
+    id = _add_node nodes "str" sr[0] 0 false
+    return JsonParseRes { id, pos: string.parse_i64 sr[1] (pos + 1) }
+  if c == 123
+    id = _add_node nodes "obj" "" 0 false
+    pos += 1
+    pos = _skip_ws s pos
+    if pos < n and (str_byte_at s pos) == 125
+      return JsonParseRes { id, pos: pos + 1 }
+    mut keys: Array[String] = []
+    mut vals: Array[i64] = []
+    while pos < n
+      pos = _skip_ws s pos
+      if pos >= n or (str_byte_at s pos) != 34
+        break
+      kr = _parse_str s pos
+      pos = _skip_ws s (string.parse_i64 kr[1] (pos + 1))
+      if pos < n and (str_byte_at s pos) == 58
+        pos += 1
+      vr = _parse_val nodes s pos
+      keys.push kr[0]
+      vals.push vr.id
+      pos = _skip_ws s vr.pos
+      if pos < n and (str_byte_at s pos) == 44
+        pos += 1
+      elif pos < n and (str_byte_at s pos) == 125
+        pos += 1
+        break
+      else
+        break
+    mut nd = nodes[id]
+    nd.keys = keys
+    nd.vals = vals
+    nodes[id] = nd
+    return JsonParseRes { id, pos }
+  if c == 91
+    id = _add_node nodes "arr" "" 0 false
+    pos += 1
+    pos = _skip_ws s pos
+    if pos < n and (str_byte_at s pos) == 93
+      return JsonParseRes { id, pos: pos + 1 }
+    mut items: Array[i64] = []
+    while pos < n
+      vr = _parse_val nodes s pos
+      items.push vr.id
+      pos = _skip_ws s vr.pos
+      if pos < n and (str_byte_at s pos) == 44
+        pos += 1
+      elif pos < n and (str_byte_at s pos) == 93
+        pos += 1
+        break
+      else
+        break
+    mut nd = nodes[id]
+    nd.items = items
+    nodes[id] = nd
+    return JsonParseRes { id, pos }
+  if (s[pos:]).starts_with "true"
+    return JsonParseRes { id: _add_node nodes "bool" "true" 1 true, pos: pos + 4 }
+  if (s[pos:]).starts_with "false"
+    return JsonParseRes { id: _add_node nodes "bool" "false" 0 false, pos: pos + 5 }
+  if (s[pos:]).starts_with "null"
+    return JsonParseRes { id: _add_node nodes "null" "" 0 false, pos: pos + 4 }
+  start = pos
+  while pos < n
+    ch = str_byte_at s pos
+    if ch == 44 or ch == 125 or ch == 93 or ch == 32 or ch == 10 or ch == 13 or ch == 9
+      break
+    pos += 1
+  raw_num = s[start:pos]
+  mut iv: i64 = 0
+  dot = string.index_of raw_num "."
+  if dot >= 0
+    iv = string.parse_i64 raw_num[0:dot] 0
+  else
+    iv = string.parse_i64 raw_num 0
+  JsonParseRes { id: _add_node nodes "int" raw_num iv false, pos }
+
+def parse_json s:String -> JsonVal
+  mut nodes: Array[JsonNode] = []
+  res = _parse_val nodes s 0
+  JsonVal { doc: JsonDoc { nodes }, id: res.id }
+
+def j_kind v:JsonVal -> String
+  if v.id < 0 or v.id >= v.doc.nodes.length
+    return "null"
+  v.doc.nodes[v.id].kind
+
+def j_get v:JsonVal key:String -> JsonVal
+  if v.id < 0 or v.id >= v.doc.nodes.length
+    return JsonVal { doc: v.doc, id: -1 }
+  nd = v.doc.nodes[v.id]
+  if nd.kind != "obj"
+    return JsonVal { doc: v.doc, id: -1 }
+  mut i: i64 = 0
+  while i < nd.keys.length
+    if nd.keys[i] == key
+      return JsonVal { doc: v.doc, id: nd.vals[i] }
+    i += 1
+  JsonVal { doc: v.doc, id: -1 }
+
+def j_items v:JsonVal -> Array[JsonVal]
+  mut out: Array[JsonVal] = []
+  if v.id < 0 or v.id >= v.doc.nodes.length
+    return out
+  nd = v.doc.nodes[v.id]
+  for cid in nd.items
+    out.push (JsonVal { doc: v.doc, id: cid })
+  out
+
+def j_keys v:JsonVal -> Array[String]
+  if v.id < 0 or v.id >= v.doc.nodes.length
+    return []
+  v.doc.nodes[v.id].keys
+
+def j_str_or v:JsonVal fallback:String -> String
+  if v.id < 0 or v.id >= v.doc.nodes.length
+    return fallback
+  nd = v.doc.nodes[v.id]
+  if nd.kind == "str"
+    return nd.str_v
+  fallback
+
+def j_int_or v:JsonVal fallback:i64 -> i64
+  if v.id < 0 or v.id >= v.doc.nodes.length
+    return fallback
+  nd = v.doc.nodes[v.id]
+  if nd.kind == "int"
+    return nd.int_v
+  fallback
+
+def j_bool_or v:JsonVal fallback:bool -> bool
+  if v.id < 0 or v.id >= v.doc.nodes.length
+    return fallback
+  nd = v.doc.nodes[v.id]
+  if nd.kind == "bool"
+    return nd.bool_v
+  fallback
+
+def q_str s:String -> String
+  json.quote s

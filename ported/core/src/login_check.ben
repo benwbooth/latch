@@ -1,0 +1,203 @@
+## Auto-ported from login_check.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## "Check Logins": the browser extension signs in to each chosen entry's site
+## in a window of its own and reports what happened, so stale accounts and
+## wrong passwords show up in one list.
+## 
+## Latch only hands out jobs and keeps the results. The extension drives the
+## browser: Latch starts a run by opening `TRIGGER_URL` (a `.invalid` host
+## that never resolves), which the extension notices and then asks for jobs
+## over its encrypted connection (`latch-login-check-next`), reporting each
+## result back (`latch-login-check-result`). Results hold no secrets and are
+## kept across runs in `login-check.json`, newest per entry.
+# use serde::{Deserialize,Serialize}
+# use std::collections::{HashMap,VecDeque}
+# use std::path::PathBuf
+## Opening this in the browser starts a run in the Latch extension.
+# rs:login_check.rs:17
+def TRIGGER_URL -> String
+  "http://latch-login-check.invalid/start"
+# rs:login_check.rs:20
+struct CheckResult
+  uuid: String
+  title: String
+  url: String
+  status: String
+  detail: String
+  final_url: String
+  checked_at: String
+
+def CheckResult_default -> CheckResult
+  CheckResult
+    uuid: ""
+    title: ""
+    url: ""
+    status: ""
+    detail: ""
+    final_url: ""
+    checked_at: ""
+
+# rs:login_check.rs:34
+struct LoginCheckRun
+  queue: Array[String]
+  total: i64
+  done: i64
+  current: Option[Tuple[i64, String, String]]
+  next_id: i64
+  running: bool
+  error: Option[String]
+  started: Option[Instant]
+
+def LoginCheckRun_default -> LoginCheckRun
+  LoginCheckRun
+    queue: []
+    total: 0
+    done: 0
+    current: None
+    next_id: 0
+    running: false
+    error: None
+    started: None
+
+# --- impl LoginCheckRun (rs:login_check.rs:48) ---
+# rs:login_check.rs:49
+def LoginCheckRun_start inout self:LoginCheckRun uuids:Array[String] -> i64
+  self.total = uuids.length
+  self.queue = uuids
+  self.done = 0
+  self.current = None
+  self.running = self.total > 0
+  self.error = None
+  self.started = Some now
+
+# rs:login_check.rs:59
+def LoginCheckRun_stop inout self:LoginCheckRun -> i64
+  self.queue.clear
+  self.current = None
+  self.running = false
+
+# rs:login_check.rs:66
+def LoginCheckRun_next inout self:LoginCheckRun -> Option[Tuple[i64, String]]
+  if not self.running
+    return None
+  self.error = None
+  if self.current.take.is_some
+    self.done += 1
+  _m0 = self.queue.pop_front
+  match _m0
+    Some ->
+      mut uuid = _m0.unwrap
+      self.next_id += 1
+      Some [self.next_id, uuid]
+    None ->
+      self.running = false
+      None
+
+# rs:login_check.rs:88
+def LoginCheckRun_set_current inout self:LoginCheckRun id:i64 uuid:String title:String -> i64
+  self.current = Some [id, uuid, title]
+
+# rs:login_check.rs:93
+def LoginCheckRun_finish inout self:LoginCheckRun id:i64 -> bool
+  _m1 = self.current
+  match _m1
+    Some ->
+      _mb2 = _m1.unwrap
+      mut cur = _mb2[0]
+      if cur == id
+        self.current = None
+        self.done += 1
+        true
+    _ -> false
+
+# rs:login_check.rs:105
+def results_path -> Path
+  crate_paths_data_dir.join "login-check.json"
+
+## The newest result per entry, by uuid.
+# rs:login_check.rs:110
+def load_results -> Map[String, CheckResult]
+  (((read results_path).ok.and_then (fn (b) = (serde_json_from_slice b).ok)) |> map (fn (v) = v |> map (fn (r) = [r.uuid, r]))).unwrap_or_default
+
+# rs:login_check.rs:118
+def save_results results:Map[String, CheckResult] -> i64
+  mut v: Array[CheckResult] = results.values
+  v.sort_by (fn (a, b) = a.title.to_lower.cmp b.title.to_lower)
+  _if3 = serde_json_to_vec_pretty v
+  if _if3.is_some
+    mut json = _if3.unwrap
+    crate_security_ensure_private_dir crate_paths_data_dir
+    crate_security_write_atomic_private results_path json
+
+## Banking, payments, investments, crypto, taxes and government: left out of
+## runs unless asked for, since a burst of automated sign-ins there can lock
+## the account or set off fraud checks.
+# rs:login_check.rs:130
+def is_sensitive title:String url:String group:String -> bool
+  # rs:login_check.rs:131
+  WORDS = ["bank", "credit union", "creditunion", "credit card", "chase", "wellsfargo", "wells fargo", "citi", "capitalone", "capital one", "amex", "americanexpress", "american express", "discover.com", "paypal", "venmo", "zelle", "schwab", "fidelity", "vanguard", "etrade", "e*trade", "robinhood", "principal", "401k", "403b", "ira", "brokerage", "invest", "coinbase", "kraken", "binance", "gemini.com", "crypto", "bitcoin", "wallet", "mortgage", "loan", "irs", "tax", "turbotax", "h&r block", "ssa", "social security", "medicare", "treasury", "dmv", "edd", "unemployment", "payroll", "adp", "paychex", "insurance"]
+  mut host = (((((url.split "://").nth 1) ?? url).split ["/", ":", "?", "#"]).next ?? "").to_lower
+  if (host.ends_with ".gov" or host.ends_with ".mil") or host.contains ".gov."
+    return true
+  mut hay = "$title $host $group".to_lower
+  WORDS.any fn (w)
+    if w.length <= 3
+      (hay.split (fn (c) = not c.is_alphanumeric)).any (fn (t) = t == w)
+    else
+      hay.contains w
+
+## The entry's URL as something a browser can open.
+# rs:login_check.rs:163
+def openable_url url:String -> Option[String]
+  mut u = url.trim
+  if u.is_empty
+    return None
+  if u.starts_with "http://" or u.starts_with "https://"
+    return Some u
+  if u.contains "://"
+    return None
+  mut host = (u.split "/").next ?? ""
+  if not (host.contains ".") and (host != "localhost")
+    return None
+  Some "https://$u"
+
+# --- mod tests (rs:login_check.rs:182) ---
+# use super::*
+# rs:login_check.rs:186
+def sensitive_sites_are_recognized -> i64
+  assert_macro (is_sensitive "Chase" "https://chase.com" "")
+  assert_macro (is_sensitive "x" "https://www.irs.gov/login" "")
+  assert_macro (is_sensitive "principal genedx retirement plan" "principal.com" "")
+  assert_macro (not (is_sensitive "GitHub" "https://github.com" ""))
+  assert_macro (not (is_sensitive "spiral notes" "spiral.app" ""))
+
+# rs:login_check.rs:195
+def urls_are_made_openable -> i64
+  assert_eq_macro (openable_url "github.com").as_deref (Some "https://github.com")
+  assert_eq_macro (openable_url "https://a.b/c").as_deref (Some "https://a.b/c")
+  assert_eq_macro (openable_url "ssh://host") None
+  assert_eq_macro (openable_url "sms for ichat") None
+
+# rs:login_check.rs:203
+def runs_hand_out_jobs_and_count_results -> i64
+  mut run = LoginCheckRun_default
+  run.start ["a", "b"]
+  _tup4 = run.next.unwrap
+  mut id = _tup4[0]
+  mut uuid = _tup4[1]
+  assert_eq_macro uuid "a"
+  run.set_current id uuid "A"
+  assert_macro (run.finish id)
+  assert_macro (not (run.finish id))
+  _tup5 = run.next.unwrap
+  mut id2 = _tup5[0]
+  run.set_current id2 "b" "B"
+  assert_macro run.next.is_none
+  assert_eq_macro run.done 2
+  assert_macro (not run.running)
+

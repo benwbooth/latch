@@ -1,0 +1,633 @@
+## All Latch Sheets, Liquid Glass Menus, Quick Auto-Type Picker, & Floating Toast.
+import ui
+import ui_theme
+import ui_state
+import core_generator
+import core_cloud_sync
+import core_browser
+import core_autotype
+import core_services
+
+def _sheet_wrap title:String width:i64 pref_h:i64 win_w:i64 win_h:i64 th:ui_theme.LatchTheme body:Array[ui.El] buttons:Array[ui.El] -> ui.El
+  mut cw = width
+  if win_w - 32 < cw
+    cw = win_w - 32
+  if cw < 280
+    cw = 280
+  mut px = (win_w - cw) / 2
+  if px < 16
+    px = 16
+  mut py = (win_h - pref_h) / 2
+  if py < 58
+    py = 58
+  mut ch: Array[ui.El] = []
+  if not title.is_empty
+    ch.push (ui.Row spacing=8 pad=0 height=28 children=[
+      ui.Label text=title size=16 bold=true height=24 flex=1 fg=th.fg,
+      ui.Button text="×" width=26 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg_sec action="sheet:close"
+    ])
+  for b in body
+    ch.push b
+  if not buttons.is_empty
+    mut btn_row: Array[ui.El] = [ui.Spacer flex=1]
+    for bt in buttons
+      btn_row.push bt
+    ch.push (ui.Row spacing=8 pad=0 height=34 children=btn_row)
+  panel = ui.Card pad=20 spacing=12 width=cw radius=16 bg=th.glass_menu_bg border=th.glass_rim action="sheet:noop" children=ch
+  ui.Popup x=px y=py width=cw dismiss_action="sheet:close" children=[panel]
+
+def _menu_item text:String action:String th:ui_theme.LatchTheme -> ui.El
+  ui.Row spacing=8 pad=8 height=26 radius=7 has_bg=true bg=(ui.rgba 0 0 0 0) action=action children=[
+    ui.Label text=text size=12 height=18 flex=1 fg=th.fg
+  ]
+
+def _menu_sep th:ui_theme.LatchTheme -> ui.El
+  ui.Row spacing=0 pad=0 height=1 has_bg=true bg=th.separator children=[]
+
+def build_app_menu st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 -> ui.El
+  mut menu_x = win_w - 270
+  if menu_x < 12
+    menu_x = 12
+  mut items: Array[ui.El] = [
+    _menu_item "Settings…" "menu:settings" th,
+    _menu_item "Password Generator…" "menu:gen" th,
+    _menu_item "Browser Integration…" "menu:browser" th,
+    _menu_item "Global Hotkeys & Auto-Type…" "menu:autotype_cfg" th,
+    _menu_sep th,
+    _menu_item "New Vault…" "menu:new_vault" th,
+    _menu_item "Open from Cloud…" "menu:open_cloud" th
+  ]
+  if st.unlocked
+    items.push (_menu_sep th)
+    items.push (_menu_item "New Entry (Ctrl+N)" "menu:new_entry" th)
+    items.push (_menu_item "New Group…" "menu:new_group" th)
+    items.push (_menu_item "Cloud Sync Settings…" "menu:cloud" th)
+    items.push (_menu_item "Quick Auto-Type Picker…" "menu:quick_at" th)
+    items.push (_menu_item "Check Logins…" "menu:check_logins" th)
+    items.push (_menu_item "Enable Auto-Type Everywhere…" "menu:autotype_all" th)
+    items.push (_menu_sep th)
+    items.push (_menu_item "Lock Vault (Ctrl+L)" "menu:lock" th)
+  items.push (_menu_sep th)
+  items.push (_menu_item "Quit Latch (Ctrl+Q)" "window:close" th)
+  panel = ui.Card pad=6 spacing=2 width=254 radius=12 bg=th.glass_menu_bg border=th.glass_rim action="menu:noop" children=items
+  ui.Popup x=menu_x y=50 width=254 dismiss_action="menu:close" children=[panel]
+
+def build_entry_context_menu st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
+  sel_opt = ui_state.selected_entry st
+  if sel_opt.is_none
+    return ui.Popup x=st.ctx_x y=st.ctx_y width=210 dismiss_action="ctx:close" children=[]
+  e = sel_opt.unwrap
+  mut items: Array[ui.El] = [
+    _menu_item "Copy Username" "ctx:copy_user:${e.uuid}" th,
+    _menu_item "Copy Password" "ctx:copy_pass:${e.uuid}" th
+  ]
+  if not e.totp_uri.trim.is_empty
+    items.push (_menu_item "Copy 2FA Code" "ctx:copy_totp:${e.uuid}" th)
+  if not e.url.trim.is_empty
+    items.push (_menu_item "Copy Website URL" "ctx:copy_url:${e.uuid}" th)
+    items.push (_menu_item "Open Website" "ctx:open_url:${e.uuid}" th)
+  items.push (_menu_sep th)
+  items.push (_menu_item "Auto-Type" "ctx:autotype:${e.uuid}" th)
+  items.push (_menu_item "Edit Entry" "ctx:edit:${e.uuid}" th)
+  items.push (_menu_sep th)
+  if e.in_recycle_bin
+    items.push (_menu_item "Restore from Trash" "ctx:restore:${e.uuid}" th)
+    items.push (_menu_item "Delete Permanently…" "ctx:delete:${e.uuid}" th)
+  else
+    items.push (_menu_item "Move to Recycle Bin" "ctx:delete:${e.uuid}" th)
+  panel = ui.Card pad=6 spacing=2 width=224 radius=12 bg=th.glass_menu_bg border=th.glass_rim action="ctx:noop" children=items
+  ui.Popup x=st.ctx_x y=st.ctx_y width=224 dismiss_action="ctx:close" children=[panel]
+
+def _tab_pill label:String active:bool action:String th:ui_theme.LatchTheme -> ui.El
+  mut bg = th.field_bg
+  mut fg = th.fg
+  if active
+    bg = th.accent
+    fg = th.accent_text
+  ui.Button text=label height=26 pad=10 radius=13 size=11 primary=active has_bg=(not active) bg=bg has_fg=true fg=fg action=action
+
+def _build_generator_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  sinfo = core_generator.evaluate_strength st.gen_output
+  pct = ((sinfo.score + 1) * 100) / 5
+  mut scol = th.danger
+  if sinfo.score >= 3
+    scol = th.good
+  elif sinfo.score == 2
+    scol = ui.color_rgb 255 214 10
+
+  presets = ui.Flow spacing=5 pad=0 children=[
+    ui.Label text="Presets:" size=11 height=24 fg=th.fg_sec,
+    ui.Button text="Strong 24" height=24 pad=7 radius=12 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:preset:strong",
+    ui.Button text="Safe Web" height=24 pad=7 radius=12 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:preset:legacy",
+    ui.Button text="Passphrase" height=24 pad=7 radius=12 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:preset:phrase",
+    ui.Button text="Readable" height=24 pad=7 radius=12 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:preset:apple",
+    ui.Button text="6-PIN" height=24 pad=7 radius=12 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:preset:pin",
+    ui.Button text="256 Hex" height=24 pad=7 radius=12 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:preset:hex256"
+  ]
+
+  tabs = ui.Row spacing=6 pad=0 height=28 children=[
+    _tab_pill "Random" (st.gen_mode == 0) "gen:mode:0" th,
+    _tab_pill "Passphrase" (st.gen_mode == 1) "gen:mode:1" th,
+    _tab_pill "Readable" (st.gen_mode == 2) "gen:mode:2" th,
+    _tab_pill "PIN / Hex" (st.gen_mode == 3) "gen:mode:3" th,
+    _tab_pill "Pattern" (st.gen_mode == 4) "gen:mode:4" th
+  ]
+
+  out_box = ui.Card pad=10 spacing=6 radius=10 bg=th.field_bg border=th.separator children=[
+    ui.Row spacing=8 pad=0 height=28 children=[
+      ui.Label text=st.gen_output size=14 mono=true height=22 flex=1 fg=th.fg,
+      ui.Button text="@icon:refresh" width=30 height=26 pad=6 radius=13 size=14 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="gen:regen"
+    ]
+  ]
+
+  meter = ui.Row spacing=10 pad=0 height=18 children=[
+    ui.Column spacing=0 pad=0 width=140 height=6 children=[ui.Progress value=pct height=6],
+    ui.Label text="${sinfo.label} · ${sinfo.entropy_bits} bits of entropy" size=11 height=16 flex=1 fg=scol
+  ]
+
+  mut mode_body: Array[ui.El] = []
+  if st.gen_mode == 0
+    mode_body.push (ui.Row spacing=8 pad=0 height=28 children=[
+      ui.Label text="Length: ${st.gen_len}" size=12 height=22 width=95 fg=th.fg,
+      ui.Button text="-" width=28 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:len_dec",
+      ui.Button text="+" width=28 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:len_inc",
+      ui.Spacer flex=1
+    ])
+    mode_body.push (ui.Row spacing=14 pad=0 height=24 children=[
+      ui.Switch label="a–z Lower" checked=st.gen_lower width=130 action="gen:tog_lower",
+      ui.Switch label="A–Z Upper" checked=st.gen_upper width=130 action="gen:tog_upper",
+      ui.Switch label="0–9 Digits" checked=st.gen_digits width=130 action="gen:tog_digits"
+    ])
+    mode_body.push (ui.Row spacing=14 pad=0 height=24 children=[
+      ui.Switch label="!@# Symbols" checked=st.gen_symbols width=140 action="gen:tog_symbols",
+      ui.Switch label="Avoid lookalikes (0O1lI)" checked=st.gen_no_lookalikes width=210 action="gen:tog_lookalikes"
+    ])
+  elif st.gen_mode == 1
+    mode_body.push (ui.Row spacing=8 pad=0 height=28 children=[
+      ui.Label text="Words: ${st.gen_pp_words}" size=12 height=22 width=95 fg=th.fg,
+      ui.Button text="-" width=28 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:pp_dec",
+      ui.Button text="+" width=28 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:pp_inc",
+      ui.Spacer flex=1,
+      _tab_pill "Title" (st.gen_pp_case == "title") "gen:pp_case:title" th,
+      _tab_pill "lower" (st.gen_pp_case == "lower") "gen:pp_case:lower" th,
+      _tab_pill "UPPER" (st.gen_pp_case == "upper") "gen:pp_case:upper" th
+    ])
+    mode_body.push (ui.Row spacing=14 pad=0 height=24 children=[
+      ui.Switch label="Include Number" checked=st.gen_pp_num width=160 action="gen:tog_pp_num",
+      ui.Switch label="Include Symbol" checked=st.gen_pp_sym width=160 action="gen:tog_pp_sym"
+    ])
+  elif st.gen_mode == 2
+    mode_body.push (ui.Row spacing=8 pad=0 height=28 children=[
+      ui.Label text="Groups: ${st.gen_pr_groups} · Len: ${st.gen_pr_glen}" size=12 height=22 flex=1 fg=th.fg,
+      ui.Switch label="Capitalize" checked=st.gen_pr_cap width=120 action="gen:tog_pr_cap",
+      ui.Switch label="Embed Digit" checked=st.gen_pr_digit width=130 action="gen:tog_pr_digit"
+    ])
+  elif st.gen_mode == 3
+    mode_body.push (ui.Row spacing=8 pad=0 height=28 children=[
+      _tab_pill "Numeric PIN" (not st.gen_pin_hex_is_hex) "gen:pin_mode" th,
+      _tab_pill "Hex Token" st.gen_pin_hex_is_hex "gen:hex_mode" th,
+      ui.Spacer flex=1,
+      ui.Label text="Len: ${st.gen_pin_hex_len}" size=12 height=22 width=68 fg=th.fg,
+      ui.Button text="-" width=28 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:ph_dec",
+      ui.Button text="+" width=28 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="gen:ph_inc"
+    ])
+  else
+    mode_body.push (ui.Column spacing=4 pad=0 children=[
+      ui.Label text="Pattern Template (a, A, l, d, s, S, h, H, c, v, w, W, *)" size=11 height=16 fg=th.fg_sec,
+      ui.TextField text=st.gen_pattern placeholder="W-W-dddd-s" focused=(st.focused_field == "gen_pattern") width=460 action="focus:gen_pattern"
+    ])
+
+  mut body: Array[ui.El] = [presets, tabs, out_box, meter]
+  for mb in mode_body
+    body.push mb
+
+  mut btns: Array[ui.El] = [
+    ui.Button text="Close" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
+    ui.Button text="Copy" height=30 pad=14 radius=15 size=12 primary=(not st.gen_apply_to_draft) has_bg=st.gen_apply_to_draft bg=th.field_bg has_fg=true fg=th.fg action="gen:copy"
+  ]
+  if st.gen_apply_to_draft
+    btns.push (ui.Button text="Use Password" height=30 pad=14 radius=15 size=12 bold=true primary=true action="gen:apply")
+  _sheet_wrap "Password Generator" 540 420 win_w win_h th body btns
+
+def _build_create_vault_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  mut body: Array[ui.El] = [
+    ui.Column spacing=4 pad=0 children=[
+      ui.Label text="Vault Name" size=11 height=16 fg=th.fg_sec,
+      ui.TextField text=st.cv_name placeholder="Personal Vault" focused=(st.focused_field == "cv_name") width=420 action="focus:cv_name"
+    ],
+    ui.Column spacing=4 pad=0 children=[
+      ui.Label text="Save Location (.kdbx)" size=11 height=16 fg=th.fg_sec,
+      ui.TextField text=st.cv_path placeholder="/home/ben/Documents/Passwords.kdbx" focused=(st.focused_field == "cv_path") width=420 action="focus:cv_path"
+    ],
+    ui.Column spacing=4 pad=0 children=[
+      ui.Label text="Master Password" size=11 height=16 fg=th.fg_sec,
+      ui.TextField text=(ui_theme.mask_dots st.cv_pw1) placeholder="Strong master password" focused=(st.focused_field == "cv_pw1") width=420 action="focus:cv_pw1"
+    ],
+    ui.Column spacing=4 pad=0 children=[
+      ui.Label text="Confirm Master Password" size=11 height=16 fg=th.fg_sec,
+      ui.TextField text=(ui_theme.mask_dots st.cv_pw2) placeholder="Re-enter master password" focused=(st.focused_field == "cv_pw2") width=420 action="focus:cv_pw2"
+    ]
+  ]
+  if not st.cv_error.is_empty
+    body.push (ui.WrapLabel text=st.cv_error size=12 fg=th.danger)
+  btns = [
+    ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
+    ui.Button text="Create Vault" height=30 pad=16 radius=15 size=12 bold=true primary=true action="cv:create"
+  ]
+  _sheet_wrap "Create New Vault (KDBX 4)" 470 400 win_w win_h th body btns
+
+def _build_new_group_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  mut body: Array[ui.El] = [
+    ui.Column spacing=4 pad=0 children=[
+      ui.Label text="Group Name" size=11 height=16 fg=th.fg_sec,
+      ui.TextField text=st.ng_name placeholder="e.g. Work, Finance, Servers" focused=(st.focused_field == "ng_name") width=360 action="focus:ng_name"
+    ]
+  ]
+  if not st.ng_error.is_empty
+    body.push (ui.WrapLabel text=st.ng_error size=12 fg=th.danger)
+  btns = [
+    ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
+    ui.Button text="Create Group" height=30 pad=16 radius=15 size=12 bold=true primary=true action="ng:create"
+  ]
+  _sheet_wrap "New Group" 410 210 win_w win_h th body btns
+
+def _build_cloud_sync_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  mut title = "Cloud Sync (Hearth Hub · rclone)"
+  if st.cs_pull_mode
+    title = "Open Vault from Cloud"
+
+  mut rem_rows: Array[ui.El] = []
+  if st.cs_remotes.is_empty
+    rem_rows.push (ui.Label text="No Hearth or rclone cloud drives configured yet." size=12 height=24 fg=th.fg_sec)
+  else
+    for r in st.cs_remotes
+      sel = st.cs_sel_remote == r.name
+      mut bg = th.field_bg
+      mut fg = th.fg
+      if sel
+        bg = th.accent
+        fg = th.accent_text
+      rem_rows.push (ui.Row spacing=8 pad=8 height=30 radius=7 has_bg=true bg=bg action="cs:pick_remote:${r.name}" children=[
+        ui.Icon name="folder-sync-symbolic|cloud-download-symbolic" width=15 height=15 fg=fg,
+        ui.Label text=r.display_name size=12 bold=sel height=18 flex=1 fg=fg,
+        ui.Label text=r.summary size=10 height=16 fg=fg
+      ])
+
+  mut item_rows: Array[ui.El] = []
+  if st.cs_items.is_empty
+    item_rows.push (ui.Label text="Select a remote drive to browse .kdbx files." size=11 height=22 fg=th.fg_tert)
+  else
+    for it in st.cs_items
+      sel = (not it.is_dir) and st.cs_remote_path == it.path
+      mut bg = ui.rgba 0 0 0 0
+      mut fg = th.fg
+      if sel
+        bg = th.accent
+        fg = th.accent_text
+      mut act = "cs:pick_file:${it.path}"
+      mut ico = "object-locked-symbolic|system-lock-screen-symbolic"
+      if it.is_dir
+        act = "cs:cd:${it.path}"
+        ico = "document-open-folder-symbolic|folder-symbolic"
+      item_rows.push (ui.Row spacing=8 pad=6 height=26 radius=6 has_bg=sel bg=bg action=act children=[
+        ui.Icon name=ico width=14 height=14 fg=fg,
+        ui.Label text=it.name size=12 height=18 flex=1 fg=fg
+      ])
+
+  mut body: Array[ui.El] = [
+    ui.WrapLabel text="Sync your encrypted .kdbx vault through Hearth Hub or rclone remotes with entry-level KDBX merging." size=12 fg=th.fg_sec,
+    ui.Row spacing=8 pad=0 height=28 children=[
+      ui.Button text="Refresh Remotes" height=26 pad=12 radius=13 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="cs:refresh"
+    ],
+    ui.Card pad=8 spacing=4 radius=10 bg=th.field_bg border=th.separator children=rem_rows,
+    ui.Card pad=8 spacing=3 height=120 radius=10 bg=th.field_bg border=th.separator children=[
+      ui.Scroll scroll_y=0 pad=2 spacing=2 flex=1 children=item_rows
+    ],
+    ui.Column spacing=4 pad=0 children=[
+      ui.Label text="Remote Vault Path" size=11 height=16 fg=th.fg_sec,
+      ui.TextField text=st.cs_remote_path placeholder="Vaults/Passwords.kdbx" focused=(st.focused_field == "cs_path") width=490 action="focus:cs_path"
+    ]
+  ]
+  if not st.cs_pull_mode
+    body.push (ui.Switch label="Automatically sync after every save" checked=st.cs_sync_on_save width=300 action="cs:tog_auto")
+  if not st.cs_error.is_empty
+    body.push (ui.WrapLabel text=st.cs_error size=12 fg=th.danger)
+
+  mut act_lbl = "Link & Sync Now"
+  mut act_cmd = "cs:link_sync"
+  if st.cs_pull_mode
+    act_lbl = "Download & Open"
+    act_cmd = "cs:pull"
+  btns = [
+    ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
+    ui.Button text=act_lbl height=30 pad=16 radius=15 size=12 bold=true primary=true enabled=(not st.cs_sel_remote.is_empty) action=act_cmd
+  ]
+  _sheet_wrap title 550 470 win_w win_h th body btns
+
+def _build_browser_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  mut brows_rows: Array[ui.El] = []
+  for b in st.bs_browsers
+    mut nm = b.name
+    mut fg = th.fg
+    if not b.detected
+      nm = "${b.name} (not found)"
+      fg = th.fg_tert
+    brows_rows.push (ui.Row spacing=8 pad=8 height=34 radius=8 has_bg=true bg=th.field_bg children=[
+      ui.Label text=nm size=12 height=20 flex=1 fg=fg,
+      ui.Button text="Install" height=24 pad=10 radius=12 size=11 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="bs:install:${b.id}",
+      ui.Switch label="Latch" checked=b.installed width=88 action="bs:tog_latch:${b.id}",
+      ui.Switch label="KPXC" checked=b.keepassxc_compat_installed width=88 action="bs:tog_kpxc:${b.id}"
+    ])
+
+  mut body: Array[ui.El] = [
+    ui.WrapLabel text="Enable native messaging manifests for Latch Browser and KeePassXC-Browser compatibility." size=12 fg=th.fg_sec,
+    ui.Column spacing=5 pad=0 children=brows_rows
+  ]
+  if st.unlocked
+    body.push (ui.Label text="Paired Browsers (${st.vault.associations.length})" size=11 bold=true height=16 fg=th.fg_sec)
+    if st.vault.associations.is_empty
+      body.push (ui.Label text="No browsers paired with this vault yet." size=11 height=18 fg=th.fg_tert)
+    else
+      for a in st.vault.associations
+        body.push (ui.Row spacing=8 pad=8 height=30 radius=7 has_bg=true bg=th.field_bg children=[
+          ui.Label text="${a.id} · ${a.key}" size=11 height=18 flex=1 fg=th.fg,
+          ui.Button text="Revoke" height=22 pad=8 radius=11 size=10 has_bg=true bg=th.card_bg has_fg=true fg=th.danger action="bs:revoke:${a.id}"
+        ])
+  if not st.bs_hint.is_empty
+    body.push (ui.WrapLabel text=st.bs_hint size=11 fg=th.accent)
+
+  btns = [
+    ui.Button text="Done" height=30 pad=16 radius=15 size=12 bold=true primary=true action="sheet:close"
+  ]
+  _sheet_wrap "Browser Integration" 560 440 win_w win_h th body btns
+
+def _build_autotype_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  mut p_dot = th.warn
+  mut p_title = "RemoteDesktop Permission Needed"
+  mut p_sub = "Approve once to enable Wayland Auto-Type"
+  mut p_btn = "Authorize…"
+  if st.at_portal_ok
+    p_dot = th.good
+    p_title = "RemoteDesktop Portal Authorized"
+    p_sub = "Restore token saved in ~/.cache/latch"
+    p_btn = "Re-verify"
+
+  portal_card = ui.Card pad=10 spacing=4 radius=10 bg=th.field_bg border=th.separator children=[
+    ui.Row spacing=10 pad=0 height=34 children=[
+      ui.Row spacing=0 pad=0 width=10 height=10 radius=5 has_bg=true bg=p_dot children=[],
+      ui.Column spacing=2 pad=0 flex=1 children=[
+        ui.Label text=p_title size=12 bold=true height=16 fg=th.fg,
+        ui.Label text=p_sub size=10 height=14 fg=th.fg_sec
+      ],
+      ui.Button text=p_btn height=26 pad=12 radius=13 size=11 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="at:authorize"
+    ]
+  ]
+
+  mut sc_rows: Array[ui.El] = []
+  for sc in core_autotype.list_global_shortcuts
+    sc_rows.push (ui.Row spacing=8 pad=4 height=22 children=[
+      ui.Label text=sc.description size=12 height=18 flex=1 fg=th.fg,
+      ui.Label text=sc.trigger size=12 mono=true height=18 align=2 fg=th.fg_sec
+    ])
+
+  mut body: Array[ui.El] = [
+    ui.WrapLabel text="Trigger Quick Auto-Type from anywhere to pick an entry and type directly into the active window via xdg-desktop-portal." size=12 fg=th.fg_sec,
+    portal_card,
+    ui.Column spacing=4 pad=0 children=[
+      ui.Label text="Default Auto-Type Sequence" size=11 height=16 fg=th.fg_sec,
+      ui.TextField text=st.at_seq_draft placeholder="{USERNAME}{TAB}{PASSWORD}{ENTER}" focused=(st.focused_field == "at_seq") width=460 action="focus:at_seq",
+      ui.Label text="Tokens: {USERNAME} {PASSWORD} {TOTP} {TAB} {ENTER} {CLEARFIELD} {DELAY 150}" size=10 height=14 fg=th.fg_tert
+    ],
+    ui.Column spacing=3 pad=0 children=sc_rows
+  ]
+  if not st.at_error.is_empty
+    body.push (ui.WrapLabel text=st.at_error size=12 fg=th.danger)
+  btns = [
+    ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
+    ui.Button text="Save" height=30 pad=16 radius=15 size=12 bold=true primary=true action="at:save"
+  ]
+  _sheet_wrap "Global Hotkeys & Auto-Type" 520 450 win_w win_h th body btns
+
+def _build_quick_autotype st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  q = st.qat_query.trim.to_lower
+  mut matches: Array[ui.El] = []
+  mut idx: i64 = 0
+  for e in st.vault.entries
+    if e.in_recycle_bin
+      continue
+    if not q.is_empty
+      hay = "${e.title} ${e.username} ${e.url}".to_lower
+      if not (hay.contains q)
+        continue
+    if matches.length >= 5
+      break
+    sel = idx == st.qat_sel_idx
+    mut bg = ui.rgba 0 0 0 0
+    mut fg = th.fg
+    mut sub_fg = th.fg_sec
+    if sel
+      bg = th.accent
+      fg = th.accent_text
+      sub_fg = ui.rgba 255 255 255 200
+    matches.push (ui.Row spacing=8 pad=8 height=44 radius=8 has_bg=sel bg=bg action="qat:type:${e.uuid}" children=[
+      ui.Column spacing=2 pad=0 flex=1 children=[
+        ui.Label text=e.title size=13 bold=sel height=18 fg=fg,
+        ui.Label text=e.username size=11 height=16 fg=sub_fg
+      ],
+      ui.Label text="↵ Auto-Type" size=10 height=16 align=2 fg=sub_fg
+    ])
+    idx += 1
+
+  body = [
+    ui.TextField text=st.qat_query placeholder="Type to pick an entry… (Enter: Auto-Type, Esc: Close)" focused=(st.focused_field == "qat_query") width=470 action="focus:qat_query",
+    ui.Column spacing=3 pad=0 children=matches,
+    ui.Label text="Click or press Enter to Auto-Type into focused window" size=10 height=14 fg=th.fg_tert
+  ]
+  _sheet_wrap "Quick Auto-Type" 520 430 win_w win_h th body [
+    ui.Button text="Close" height=28 pad=14 radius=14 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close"
+  ]
+
+def _build_settings_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  mut al_lbl = "Never"
+  if st.ss_auto_lock_mins > 0
+    al_lbl = "${st.ss_auto_lock_mins} min"
+  mut cl_lbl = "Never"
+  if st.ss_clip_clear_secs > 0
+    cl_lbl = "${st.ss_clip_clear_secs} s"
+
+  body = [
+    ui.Column spacing=6 pad=0 children=[
+      ui.Label text="Appearance" size=11 bold=true height=16 fg=th.fg_sec,
+      ui.Row spacing=6 pad=0 height=28 children=[
+        _tab_pill "Follow Hearth" (st.ss_appearance == "auto") "ss:app:auto" th,
+        _tab_pill "Dark" (st.ss_appearance == "dark") "ss:app:dark" th,
+        _tab_pill "Light" (st.ss_appearance == "light") "ss:app:light" th
+      ]
+    ],
+    ui.Row spacing=8 pad=0 height=28 children=[
+      ui.Label text="Auto-lock after inactivity: $al_lbl" size=12 height=20 flex=1 fg=th.fg,
+      ui.Button text="-" width=28 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="ss:al_dec",
+      ui.Button text="+" width=28 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="ss:al_inc"
+    ],
+    ui.Row spacing=8 pad=0 height=28 children=[
+      ui.Label text="Clear secret clipboard after: $cl_lbl" size=12 height=20 flex=1 fg=th.fg,
+      ui.Button text="-" width=28 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="ss:cl_dec",
+      ui.Button text="+" width=28 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="ss:cl_inc"
+    ],
+    ui.Switch label="Enable quick unlock (Polkit / fingerprint)" checked=st.ss_quick_unlock width=360 action="ss:tog_qu",
+    ui.Switch label="Save vault password in login keychain" checked=st.ss_save_keyring width=360 action="ss:tog_kr",
+    ui.Switch label="Lock vault when screen locks" checked=st.ss_lock_screen width=360 action="ss:tog_ls",
+    ui.Switch label="Lock vault when system suspends" checked=st.ss_lock_sleep width=360 action="ss:tog_sl",
+    ui.Switch label="Lock vault when window closes" checked=st.ss_lock_close width=360 action="ss:tog_lc",
+    ui.Switch label="Close window to system tray" checked=st.ss_close_tray width=360 action="ss:tog_ct",
+    ui.Card pad=10 spacing=4 radius=8 bg=th.field_bg border=th.separator children=[
+      ui.WrapLabel text="Security: KDBX 4.x (Argon2id 64 MiB + ChaCha20), PR_SET_DUMPABLE=0, atomic 0600 saves." size=11 fg=th.fg_sec
+    ]
+  ]
+  btns = [
+    ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
+    ui.Button text="Save" height=30 pad=16 radius=15 size=12 bold=true primary=true action="ss:save"
+  ]
+  _sheet_wrap "Latch Settings" 470 480 win_w win_h th body btns
+
+def _build_history_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  sel_opt = ui_state.selected_entry st
+  mut rows: Array[ui.El] = []
+  if sel_opt.is_some
+    e = sel_opt.unwrap
+    mut i = e.history.length - 1
+    while i >= 0
+      h = e.history[i]
+      rows.push (ui.Card pad=10 spacing=4 radius=10 bg=th.field_bg border=th.separator children=[
+        ui.Row spacing=8 pad=0 height=24 children=[
+          ui.Label text=h.title size=13 bold=true height=20 flex=1 fg=th.fg,
+          ui.Button text="Restore This Version" height=24 pad=10 radius=12 size=11 primary=true action="hist:restore:$i"
+        ],
+        ui.Label text="User: ${h.username}  ·  PW: ${ui_theme.mask_dots h.password}" size=11 mono=true height=16 fg=th.fg_sec
+      ])
+      i -= 1
+  if rows.is_empty
+    rows.push (ui.Label text="No saved previous versions for this entry." size=12 height=24 fg=th.fg_sec)
+  body = [
+    ui.Row spacing=0 pad=0 height=280 children=[
+      ui.Scroll scroll_y=0 pad=2 spacing=6 flex=1 children=rows
+    ]
+  ]
+  _sheet_wrap "Version History" 470 400 win_w win_h th body [
+    ui.Button text="Close" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close"
+  ]
+
+def _build_login_check_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  mut rows: Array[ui.El] = []
+  for it in st.lc_items
+    mut col = th.good
+    if it.status == "weak" or it.status == "missing" or it.status == "reused"
+      col = th.danger
+    elif it.status == "no-2fa"
+      col = th.warn
+    rows.push (ui.Row spacing=8 pad=8 height=30 radius=7 has_bg=true bg=th.field_bg action="lc:jump:${it.uuid}" children=[
+      ui.Label text=it.title size=12 bold=true height=18 width=140 fg=th.fg,
+      ui.Label text=it.status size=10 bold=true height=16 width=64 fg=col,
+      ui.Label text=it.detail size=11 height=16 flex=1 fg=th.fg_sec
+    ])
+  if rows.is_empty
+    rows.push (ui.Label text="No entries to check." size=12 height=24 fg=th.fg_sec)
+  body = [
+    ui.WrapLabel text="Audit password strength, reuse, and 2FA coverage across your vault." size=12 fg=th.fg_sec,
+    ui.Row spacing=0 pad=0 height=260 children=[
+      ui.Scroll scroll_y=0 pad=2 spacing=4 flex=1 children=rows
+    ]
+  ]
+  _sheet_wrap "Login Security Check" 540 410 win_w win_h th body [
+    ui.Button text="Done" height=30 pad=16 radius=15 size=12 bold=true primary=true action="sheet:close"
+  ]
+
+def _build_confirm_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  body = [
+    ui.WrapLabel text=st.confirm_msg size=13 fg=th.fg_sec
+  ]
+  btns = [
+    ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
+    ui.Button text=st.confirm_ok_label height=30 pad=16 radius=15 size=12 bold=true has_bg=true bg=th.danger has_fg=true fg=(ui.color_rgb 255 255 255) action="confirm:ok"
+  ]
+  _sheet_wrap st.confirm_title 420 200 win_w win_h th body btns
+
+def _build_file_picker_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  mut title = "Open KeePass Vault (.kdbx)"
+  if st.fp_target == "uv_kf"
+    title = "Select Key File"
+  mut rows: Array[ui.El] = []
+  for item in st.fp_entries
+    if item.starts_with "D:"
+      nm = item[2:]
+      rows.push (ui.Row spacing=8 pad=6 height=28 radius=7 has_bg=true bg=th.field_bg action="fp:cd:$nm" children=[
+        ui.Icon name="document-open-folder-symbolic|folder-symbolic" width=15 height=15 fg=th.accent,
+        ui.Label text=nm size=12 height=18 flex=1 fg=th.fg
+      ])
+    elif item.starts_with "F:"
+      nm = item[2:]
+      rows.push (ui.Row spacing=8 pad=6 height=28 radius=7 has_bg=true bg=th.field_bg action="fp:pick:$nm" children=[
+        ui.Icon name="object-locked-symbolic|lock-symbolic" width=15 height=15 fg=th.fg_sec,
+        ui.Label text=nm size=12 height=18 flex=1 fg=th.fg
+      ])
+  if rows.is_empty
+    rows.push (ui.Label text="No matching files or folders in this directory." size=12 height=22 fg=th.fg_sec)
+  mut body: Array[ui.El] = [
+    ui.Row spacing=8 pad=0 height=28 children=[
+      ui.Button text="Up" width=48 height=26 pad=8 radius=13 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="fp:up",
+      ui.Label text=st.fp_dir size=11 mono=true height=18 flex=1 fg=th.fg_sec
+    ],
+    ui.Card pad=8 spacing=3 height=240 radius=10 bg=th.field_bg border=th.separator children=[
+      ui.Scroll scroll_y=0 pad=2 spacing=3 flex=1 children=rows
+    ]
+  ]
+  if not st.fp_error.is_empty
+    body.push (ui.WrapLabel text=st.fp_error size=11 fg=th.danger)
+  _sheet_wrap title 500 390 win_w win_h th body [
+    ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close"
+  ]
+
+def build_active_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  if st.active_sheet == "generator"
+    return _build_generator_sheet st th win_w win_h
+  if st.active_sheet == "create_vault"
+    return _build_create_vault_sheet st th win_w win_h
+  if st.active_sheet == "new_group"
+    return _build_new_group_sheet st th win_w win_h
+  if st.active_sheet == "cloud_sync"
+    return _build_cloud_sync_sheet st th win_w win_h
+  if st.active_sheet == "browser"
+    return _build_browser_sheet st th win_w win_h
+  if st.active_sheet == "autotype"
+    return _build_autotype_sheet st th win_w win_h
+  if st.active_sheet == "quick_autotype"
+    return _build_quick_autotype st th win_w win_h
+  if st.active_sheet == "settings"
+    return _build_settings_sheet st th win_w win_h
+  if st.active_sheet == "history"
+    return _build_history_sheet st th win_w win_h
+  if st.active_sheet == "login_check"
+    return _build_login_check_sheet st th win_w win_h
+  if st.active_sheet == "confirm"
+    return _build_confirm_sheet st th win_w win_h
+  if st.active_sheet == "file_picker"
+    return _build_file_picker_sheet st th win_w win_h
+  ui.Row spacing=0 pad=0 children=[]
+
+def build_toast st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+  mut ch: Array[ui.El] = [
+    ui.Label text=st.toast_msg size=12 bold=true height=20 flex=1 fg=th.fg
+  ]
+  if not st.toast_undo_uuid.is_empty
+    ch.push (ui.Button text="Undo" height=24 pad=10 radius=12 size=11 primary=true action="toast:undo:${st.toast_undo_uuid}")
+  ch.push (ui.Button text="×" width=22 height=22 pad=2 radius=11 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg_sec action="toast:dismiss")
+  mut tw: i64 = 380
+  if win_w - 40 < tw
+    tw = win_w - 40
+  px = (win_w - tw) / 2
+  py = win_h - 60
+  ui.Popup x=px y=py width=tw dismiss_action="toast:dismiss" children=[
+    ui.Card pad=10 spacing=8 width=tw radius=18 bg=th.glass_menu_bg border=th.glass_rim children=[
+      ui.Row spacing=8 pad=0 height=24 children=ch
+    ]
+  ]

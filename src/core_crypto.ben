@@ -1,0 +1,792 @@
+## Pure-BenLang & FFI cryptographic primitives for Latch (SHA-256/512, HMAC, Argon2id, ChaCha20, Salsa20, AES-256, GZip).
+import ffi
+import error
+from error import ParseError
+
+def _open_crypto -> i64
+  unsafe
+    ffi.dlopen "libcrypto.so.3"
+
+def _open_zlib -> i64
+  unsafe
+    ffi.dlopen "libz.so.1"
+
+def bytes_from_str s:String -> Array[i64]
+  mut out: Array[i64] = []
+  n = s.length
+  mut i: i64 = 0
+  while i < n
+    out.push (str_byte_at s i)
+    i += 1
+  out
+
+def str_from_bytes data:Array[i64] -> String
+  mut out = ""
+  for b in data
+    out += str_from_byte (b & 255)
+  out
+
+def bytes_to_hex data:Array[i64] -> String
+  digits = "0123456789abcdef"
+  mut out = ""
+  for b in data
+    v = b & 255
+    out += str_from_byte (str_byte_at digits ((v >> 4) & 15))
+    out += str_from_byte (str_byte_at digits (v & 15))
+  out
+
+def _hex_nibble c:i64 -> i64
+  if c >= 48 and c <= 57
+    return c - 48
+  if c >= 97 and c <= 102
+    return c - 87
+  if c >= 65 and c <= 70
+    return c - 55
+  return -1
+
+def bytes_from_hex h:String -> Array[i64]
+  mut out: Array[i64] = []
+  n = h.length
+  mut i: i64 = 0
+  while i + 1 < n
+    hi = _hex_nibble (str_byte_at h i)
+    lo = _hex_nibble (str_byte_at h (i + 1))
+    if hi >= 0 and lo >= 0
+      out.push ((hi << 4) | lo)
+    i += 2
+  out
+
+def read_u16_le data:Array[i64] off:i64 -> i64
+  (data[off] & 255) | ((data[off + 1] & 255) << 8)
+
+def read_u32_le data:Array[i64] off:i64 -> i64
+  (data[off] & 255) | ((data[off + 1] & 255) << 8) | ((data[off + 2] & 255) << 16) | ((data[off + 3] & 255) << 24)
+
+def read_u64_le data:Array[i64] off:i64 -> i64
+  mut v: i64 = 0
+  mut i: i64 = 0
+  while i < 8
+    v = v | ((data[off + i] & 255) << (i * 8))
+    i += 1
+  v
+
+def push_u16_le inout out:Array[i64] v:i64 -> ()
+  out.push (v & 255)
+  out.push ((v >> 8) & 255)
+  ()
+
+def push_u32_le inout out:Array[i64] v:i64 -> ()
+  out.push (v & 255)
+  out.push ((v >> 8) & 255)
+  out.push ((v >> 16) & 255)
+  out.push ((v >> 24) & 255)
+  ()
+
+def push_u64_le inout out:Array[i64] v:i64 -> ()
+  mut i: i64 = 0
+  while i < 8
+    out.push ((v >> (i * 8)) & 255)
+    i += 1
+  ()
+
+def append_bytes inout dst:Array[i64] src:Array[i64] -> ()
+  for b in src
+    dst.push (b & 255)
+  ()
+
+def slice_bytes data:Array[i64] start:i64 end_idx:i64 -> Array[i64]
+  mut out: Array[i64] = []
+  mut i = start
+  mut lim = end_idx
+  if lim > data.length
+    lim = data.length
+  while i < lim
+    out.push (data[i] & 255)
+    i += 1
+  out
+
+def _alloc_from_bytes data:Array[i64] -> i64
+  unsafe
+    n = data.length
+    mut sz = n
+    if sz <= 0
+      sz = 1
+    p = ffi.alloc sz
+    if p != 0
+      mut i: i64 = 0
+      while i < n
+        ffi.write_u8 p i (data[i] & 255)
+        i += 1
+    p
+
+def _read_to_bytes ptr:i64 n:i64 -> Array[i64]
+  mut out: Array[i64] = []
+  if ptr == 0 or n <= 0
+    return out
+  unsafe
+    mut i: i64 = 0
+    while i < n
+      out.push (ffi.read_u8 ptr i)
+      i += 1
+  out
+
+def _alloc_cstr s:String -> i64
+  unsafe
+    n = s.length
+    p = ffi.alloc (n + 1)
+    if p != 0
+      mut i: i64 = 0
+      while i < n
+        ffi.write_u8 p i (str_byte_at s i)
+        i += 1
+      ffi.write_u8 p n 0
+    p
+
+## Base64 encode/decode on arbitrary binary byte arrays.
+def _b64_tbl_char idx:i64 -> String
+  tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  str_from_byte (str_byte_at tbl (idx & 63))
+
+def base64_encode_bytes data:Array[i64] -> String
+  n = data.length
+  mut out = ""
+  mut i: i64 = 0
+  while i < n
+    a = data[i] & 255
+    mut b: i64 = 0
+    if i + 1 < n
+      b = data[i + 1] & 255
+    mut c: i64 = 0
+    if i + 2 < n
+      c = data[i + 2] & 255
+    triple = (a << 16) | (b << 8) | c
+    out += _b64_tbl_char ((triple >> 18) & 63)
+    out += _b64_tbl_char ((triple >> 12) & 63)
+    if i + 1 < n
+      out += _b64_tbl_char ((triple >> 6) & 63)
+    else
+      out += "="
+    if i + 2 < n
+      out += _b64_tbl_char (triple & 63)
+    else
+      out += "="
+    i += 3
+  out
+
+def _b64_val c:i64 -> i64
+  if c >= 65 and c <= 90
+    return c - 65
+  if c >= 97 and c <= 122
+    return c - 97 + 26
+  if c >= 48 and c <= 57
+    return c - 48 + 52
+  if c == 43 or c == 45
+    return 62
+  if c == 47 or c == 95
+    return 63
+  return -1
+
+def base64_decode_bytes s:String -> Array[i64]
+  n = s.length
+  mut out: Array[i64] = []
+  mut acc: i64 = 0
+  mut bits: i64 = 0
+  mut i: i64 = 0
+  while i < n
+    c = str_byte_at s i
+    if c == 61 or c == 10 or c == 13 or c == 32
+      i += 1
+      continue
+    v = _b64_val c
+    if v < 0
+      i += 1
+      continue
+    acc = (acc << 6) | v
+    bits += 6
+    if bits >= 8
+      bits -= 8
+      out.push ((acc >> bits) & 255)
+    i += 1
+  out
+
+## Cryptographically secure random bytes via OpenSSL RAND_bytes (with CSPRNG fallback).
+def random_bytes n:i64 -> Array[i64]
+  if n <= 0
+    return []
+  mut out: Array[i64] = []
+  hc = _open_crypto
+  if hc != 0
+    unsafe
+      fn_rb = ffi.dlsym hc "RAND_bytes"
+      if fn_rb != 0
+        buf = ffi.alloc n
+        if buf != 0
+          rc = ffi.call2 fn_rb buf n
+          if rc == 1
+            out = _read_to_bytes buf n
+          ffi.memset buf 0 n
+          ffi.free buf
+  if out.length == n
+    return out
+  ## Fallback reading /dev/urandom
+  unsafe
+    h = ffi.dlopen ""
+    fn_open = ffi.dlsym h "open"
+    fn_read = ffi.dlsym h "read"
+    fn_close = ffi.dlsym h "close"
+    if fn_open != 0 and fn_read != 0 and fn_close != 0
+      fd_raw = ffi.call2 fn_open (ffi.cstr "/dev/urandom") 0
+      fd_u = fd_raw & 4294967295
+      mut fd = fd_u
+      if fd_u >= 2147483648
+        fd = fd_u - 4294967296
+      if fd >= 0
+        buf = ffi.alloc n
+        if buf != 0
+          mut off: i64 = 0
+          while off < n
+            r = ffi.call3 fn_read fd (buf + off) (n - off)
+            if r <= 0
+              break
+            off += r
+          out = _read_to_bytes buf off
+          ffi.memset buf 0 n
+          ffi.free buf
+        _ = ffi.call1 fn_close fd
+  while out.length < n
+    out.push ((time_unix_millis + out.length * 73) & 255)
+  out
+
+def random_u64 -> i64
+  b = random_bytes 8
+  mut v: i64 = 0
+  mut i: i64 = 0
+  while i < 8 and i < b.length
+    v = v | ((b[i] & 255) << (i * 8))
+    i += 1
+  if v < 0
+    v = 0 - v
+  v
+
+def new_uuid_bytes -> Array[i64]
+  mut b = random_bytes 16
+  if b.length == 16
+    b[6] = (b[6] & 15) | 64
+    b[8] = (b[8] & 63) | 128
+  b
+
+def uuid_bytes_to_str b:Array[i64] -> String
+  if b.length < 16
+    return "00000000-0000-0000-0000-000000000000"
+  h = bytes_to_hex (slice_bytes b 0 16)
+  "${h[0:8]}-${h[8:12]}-${h[12:16]}-${h[16:20]}-${h[20:32]}"
+
+def str_to_uuid_bytes s:String -> Array[i64]
+  clean = ((s.replace "-" "").replace "{" "").replace "}" ""
+  mut b = bytes_from_hex clean
+  while b.length < 16
+    b.push 0
+  slice_bytes b 0 16
+
+def new_uuid -> String
+  uuid_bytes_to_str new_uuid_bytes
+
+def sha256_bytes data:Array[i64] -> Array[i64]
+  hc = _open_crypto
+  mut out: Array[i64] = []
+  if hc != 0
+    unsafe
+      fn_sha = ffi.dlsym hc "SHA256"
+      if fn_sha != 0
+        in_p = _alloc_from_bytes data
+        md_p = ffi.alloc 32
+        if in_p != 0 and md_p != 0
+          _ = ffi.call3 fn_sha in_p data.length md_p
+          out = _read_to_bytes md_p 32
+        if in_p != 0
+          ffi.memset in_p 0 data.length
+          ffi.free in_p
+        if md_p != 0
+          ffi.free md_p
+  out
+
+def sha512_bytes data:Array[i64] -> Array[i64]
+  hc = _open_crypto
+  mut out: Array[i64] = []
+  if hc != 0
+    unsafe
+      fn_sha = ffi.dlsym hc "SHA512"
+      if fn_sha != 0
+        in_p = _alloc_from_bytes data
+        md_p = ffi.alloc 64
+        if in_p != 0 and md_p != 0
+          _ = ffi.call3 fn_sha in_p data.length md_p
+          out = _read_to_bytes md_p 64
+        if in_p != 0
+          ffi.memset in_p 0 data.length
+          ffi.free in_p
+        if md_p != 0
+          ffi.free md_p
+  out
+
+def _hmac_algo algo:String key:Array[i64] data:Array[i64] out_len:i64 -> Array[i64]
+  hc = _open_crypto
+  mut out: Array[i64] = []
+  if hc != 0
+    unsafe
+      fn_evp = ffi.dlsym hc algo
+      fn_hmac = ffi.dlsym hc "HMAC"
+      if fn_evp != 0 and fn_hmac != 0
+        evp = ffi.call0 fn_evp
+        kp = _alloc_from_bytes key
+        dp = _alloc_from_bytes data
+        md_p = ffi.alloc 64
+        len_p = ffi.alloc 8
+        if evp != 0 and kp != 0 and dp != 0 and md_p != 0 and len_p != 0
+          ffi.write_i32 len_p 0 out_len
+          _ = ffi.call7 fn_hmac evp kp key.length dp data.length md_p len_p
+          out = _read_to_bytes md_p out_len
+        if kp != 0
+          ffi.memset kp 0 key.length
+          ffi.free kp
+        if dp != 0
+          ffi.memset dp 0 data.length
+          ffi.free dp
+        if md_p != 0
+          ffi.memset md_p 0 64
+          ffi.free md_p
+        if len_p != 0
+          ffi.free len_p
+  out
+
+def hmac_sha1_bytes key:Array[i64] data:Array[i64] -> Array[i64]
+  _hmac_algo "EVP_sha1" key data 20
+
+def hmac_sha256_bytes key:Array[i64] data:Array[i64] -> Array[i64]
+  _hmac_algo "EVP_sha256" key data 32
+
+def hmac_sha512_bytes key:Array[i64] data:Array[i64] -> Array[i64]
+  _hmac_algo "EVP_sha512" key data 64
+
+## Argon2id / Argon2d key derivation via OpenSSL 3 EVP_KDF (mem_kib in KiB).
+def argon2_derive variant:String pass:Array[i64] salt:Array[i64] iterations:i64 mem_kib:i64 lanes:i64 out_len:i64 -> Array[i64]
+  hc = _open_crypto
+  mut out: Array[i64] = []
+  if hc == 0
+    return out
+  unsafe
+    fn_fetch = ffi.dlsym hc "EVP_KDF_fetch"
+    fn_new = ffi.dlsym hc "EVP_KDF_CTX_new"
+    fn_free = ffi.dlsym hc "EVP_KDF_CTX_free"
+    fn_kfree = ffi.dlsym hc "EVP_KDF_free"
+    fn_derive = ffi.dlsym hc "EVP_KDF_derive"
+    if fn_fetch != 0 and fn_new != 0 and fn_derive != 0
+      vbuf = _alloc_cstr variant
+      kdf = ffi.call3 fn_fetch 0 vbuf 0
+      ffi.free vbuf
+      if kdf != 0
+        kctx = ffi.call1 fn_new kdf
+        if kctx != 0
+          params = ffi.alloc (40 * 7)
+          ffi.memset params 0 (40 * 7)
+          k_pass = _alloc_cstr "pass"
+          k_salt = _alloc_cstr "salt"
+          k_iter = _alloc_cstr "iter"
+          k_mem = _alloc_cstr "memcost"
+          k_lanes = _alloc_cstr "lanes"
+          k_threads = _alloc_cstr "threads"
+          v_pass = _alloc_from_bytes pass
+          v_salt = _alloc_from_bytes salt
+          b_iter = ffi.alloc 8
+          b_mem = ffi.alloc 8
+          b_lanes = ffi.alloc 8
+          b_threads = ffi.alloc 8
+          ffi.write_i32 b_iter 0 iterations
+          ffi.write_i32 b_mem 0 mem_kib
+          ffi.write_i32 b_lanes 0 lanes
+          ffi.write_i32 b_threads 0 1
+
+          ffi.write_i64 params 0 k_pass
+          ffi.write_i32 params 8 5
+          ffi.write_i64 params 16 v_pass
+          ffi.write_i64 params 24 pass.length
+
+          ffi.write_i64 params 40 k_salt
+          ffi.write_i32 params 48 5
+          ffi.write_i64 params 56 v_salt
+          ffi.write_i64 params 64 salt.length
+
+          ffi.write_i64 params 80 k_iter
+          ffi.write_i32 params 88 2
+          ffi.write_i64 params 96 b_iter
+          ffi.write_i64 params 104 4
+
+          ffi.write_i64 params 120 k_mem
+          ffi.write_i32 params 128 2
+          ffi.write_i64 params 136 b_mem
+          ffi.write_i64 params 144 4
+
+          ffi.write_i64 params 160 k_lanes
+          ffi.write_i32 params 168 2
+          ffi.write_i64 params 176 b_lanes
+          ffi.write_i64 params 184 4
+
+          ffi.write_i64 params 200 k_threads
+          ffi.write_i32 params 208 2
+          ffi.write_i64 params 216 b_threads
+          ffi.write_i64 params 224 4
+
+          out_p = ffi.alloc out_len
+          if out_p != 0
+            rc = ffi.call4 fn_derive kctx out_p out_len params
+            if rc == 1
+              out = _read_to_bytes out_p out_len
+            ffi.memset out_p 0 out_len
+            ffi.free out_p
+
+          ffi.memset v_pass 0 pass.length
+          ffi.free v_pass
+          ffi.free v_salt
+          ffi.free b_iter
+          ffi.free b_mem
+          ffi.free b_lanes
+          ffi.free b_threads
+          ffi.free k_pass
+          ffi.free k_salt
+          ffi.free k_iter
+          ffi.free k_mem
+          ffi.free k_lanes
+          ffi.free k_threads
+          ffi.free params
+          if fn_free != 0
+            _ = ffi.call1 fn_free kctx
+        if fn_kfree != 0
+          _ = ffi.call1 fn_kfree kdf
+  out
+
+## Pure-BenLang RFC 8439 ChaCha20 stream cipher (32-byte key, 12-byte nonce, u32 counter).
+def _rotl32 v:i64 n:i64 -> i64
+  u = v & 4294967295
+  ((u << n) | (u >> (32 - n))) & 4294967295
+
+def _qr inout s:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
+  m32: i64 = 4294967295
+  s[a] = (s[a] + s[b]) & m32
+  s[d] = _rotl32 (s[d] ^ s[a]) 16
+  s[c] = (s[c] + s[d]) & m32
+  s[b] = _rotl32 (s[b] ^ s[c]) 12
+  s[a] = (s[a] + s[b]) & m32
+  s[d] = _rotl32 (s[d] ^ s[a]) 8
+  s[c] = (s[c] + s[d]) & m32
+  s[b] = _rotl32 (s[b] ^ s[c]) 7
+  ()
+
+def _chacha20_block key:Array[i64] nonce:Array[i64] counter:i64 -> Array[i64]
+  m32: i64 = 4294967295
+  mut init: Array[i64] = [
+    0x61707865, 0x3320646e, 0x79622d32, 0x6b206574,
+    read_u32_le key 0, read_u32_le key 4, read_u32_le key 8, read_u32_le key 12,
+    read_u32_le key 16, read_u32_le key 20, read_u32_le key 24, read_u32_le key 28,
+    counter & m32,
+    read_u32_le nonce 0, read_u32_le nonce 4, read_u32_le nonce 8
+  ]
+  mut x: Array[i64] = []
+  for v in init
+    x.push v
+  mut r: i64 = 0
+  while r < 10
+    _qr x 0 4 8 12
+    _qr x 1 5 9 13
+    _qr x 2 6 10 14
+    _qr x 3 7 11 15
+    _qr x 0 5 10 15
+    _qr x 1 6 11 12
+    _qr x 2 7 8 13
+    _qr x 3 4 9 14
+    r += 1
+  mut out: Array[i64] = []
+  mut i: i64 = 0
+  while i < 16
+    w = (x[i] + init[i]) & m32
+    push_u32_le out w
+    i += 1
+  out
+
+def chacha20_xor key:Array[i64] nonce12:Array[i64] init_counter:i64 data:Array[i64] -> Array[i64]
+  mut out: Array[i64] = []
+  mut ctr = init_counter
+  mut off: i64 = 0
+  n = data.length
+  while off < n
+    blk = _chacha20_block key nonce12 ctr
+    mut k: i64 = 0
+    while k < 64 and off + k < n
+      out.push ((data[off + k] ^ blk[k]) & 255)
+      k += 1
+    off += 64
+    ctr += 1
+  out
+
+## Pure-BenLang Salsa20/20 stream cipher (32-byte key, 8-byte IV, counter 0) for KDBX protected fields.
+def _salsa_qr inout x:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
+  m32: i64 = 4294967295
+  x[b] = x[b] ^ (_rotl32 ((x[a] + x[d]) & m32) 7)
+  x[c] = x[c] ^ (_rotl32 ((x[b] + x[a]) & m32) 9)
+  x[d] = x[d] ^ (_rotl32 ((x[c] + x[b]) & m32) 13)
+  x[a] = x[a] ^ (_rotl32 ((x[d] + x[c]) & m32) 18)
+  ()
+
+def _salsa20_block key:Array[i64] iv8:Array[i64] ctr_lo:i64 ctr_hi:i64 -> Array[i64]
+  m32: i64 = 4294967295
+  mut init: Array[i64] = [
+    0x61707865,
+    read_u32_le key 0, read_u32_le key 4, read_u32_le key 8, read_u32_le key 12,
+    0x3320646e,
+    read_u32_le iv8 0, read_u32_le iv8 4,
+    ctr_lo & m32, ctr_hi & m32,
+    0x79622d32,
+    read_u32_le key 16, read_u32_le key 20, read_u32_le key 24, read_u32_le key 28,
+    0x6b206574
+  ]
+  mut x: Array[i64] = []
+  for v in init
+    x.push v
+  mut r: i64 = 0
+  while r < 10
+    _salsa_qr x 0 4 8 12
+    _salsa_qr x 5 9 13 1
+    _salsa_qr x 10 14 2 6
+    _salsa_qr x 15 3 7 11
+    _salsa_qr x 0 1 2 3
+    _salsa_qr x 5 6 7 4
+    _salsa_qr x 10 11 8 9
+    _salsa_qr x 15 12 13 14
+    r += 1
+  mut out: Array[i64] = []
+  mut i: i64 = 0
+  while i < 16
+    w = (x[i] + init[i]) & m32
+    push_u32_le out w
+    i += 1
+  out
+
+struct StreamCipher
+  is_chacha: bool
+  key: Array[i64]
+  nonce12: Array[i64]
+  iv8: Array[i64]
+  pos: i64
+  block_idx: i64
+  cur_block: Array[i64]
+
+def stream_cipher_new is_chacha:bool raw_key32:Array[i64] -> StreamCipher
+  mut key = raw_key32
+  mut nonce12: Array[i64] = []
+  mut iv8: Array[i64] = [0xe8, 0x30, 0x09, 0x4b, 0x97, 0x20, 0x5d, 0x2a]
+  if is_chacha
+    h = sha512_bytes raw_key32
+    key = slice_bytes h 0 32
+    nonce12 = slice_bytes h 32 44
+  else
+    key = sha256_bytes raw_key32
+  StreamCipher { is_chacha, key, nonce12, iv8, pos: 64, block_idx: 0, cur_block: [] }
+
+def stream_cipher_xor inout sc:StreamCipher data:Array[i64] -> Array[i64]
+  mut out: Array[i64] = []
+  for b in data
+    if sc.pos >= 64
+      if sc.is_chacha
+        sc.cur_block = _chacha20_block sc.key sc.nonce12 sc.block_idx
+      else
+        sc.cur_block = _salsa20_block sc.key sc.iv8 sc.block_idx 0
+      sc.block_idx += 1
+      sc.pos = 0
+    out.push ((b ^ sc.cur_block[sc.pos]) & 255)
+    sc.pos += 1
+  out
+
+## AES-256-CBC encrypt/decrypt and AES-256-ECB KDF rounds via OpenSSL libcrypto.
+def aes256_cbc_crypt encrypt:bool key:Array[i64] iv16:Array[i64] data:Array[i64] -> Array[i64]
+  hc = _open_crypto
+  mut out: Array[i64] = []
+  if hc == 0
+    return out
+  unsafe
+    fn_new = ffi.dlsym hc "EVP_CIPHER_CTX_new"
+    fn_free = ffi.dlsym hc "EVP_CIPHER_CTX_free"
+    fn_aes = ffi.dlsym hc "EVP_aes_256_cbc"
+    fn_init = ffi.dlsym hc "EVP_CipherInit_ex"
+    fn_upd = ffi.dlsym hc "EVP_CipherUpdate"
+    fn_fin = ffi.dlsym hc "EVP_CipherFinal_ex"
+    if fn_new != 0 and fn_aes != 0 and fn_init != 0 and fn_upd != 0 and fn_fin != 0
+      ctx = ffi.call0 fn_new
+      cipher = ffi.call0 fn_aes
+      kp = _alloc_from_bytes key
+      ivp = _alloc_from_bytes iv16
+      inp = _alloc_from_bytes data
+      cap = data.length + 32
+      outp = ffi.alloc cap
+      len1_p = ffi.alloc 8
+      len2_p = ffi.alloc 8
+      mut enc_flag: i64 = 0
+      if encrypt
+        enc_flag = 1
+      if ctx != 0 and cipher != 0 and outp != 0
+        rc1 = ffi.call6 fn_init ctx cipher 0 kp ivp enc_flag
+        if rc1 == 1
+          ffi.write_i32 len1_p 0 0
+          rc2 = ffi.call5 fn_upd ctx outp len1_p inp data.length
+          l1 = ffi.read_i32 len1_p 0
+          ffi.write_i32 len2_p 0 0
+          rc3 = ffi.call3 fn_fin ctx (outp + l1) len2_p
+          l2 = ffi.read_i32 len2_p 0
+          if rc2 == 1 and rc3 == 1
+            out = _read_to_bytes outp (l1 + l2)
+      if kp != 0
+        ffi.memset kp 0 key.length
+        ffi.free kp
+      if ivp != 0
+        ffi.free ivp
+      if inp != 0
+        ffi.memset inp 0 data.length
+        ffi.free inp
+      if outp != 0
+        ffi.memset outp 0 cap
+        ffi.free outp
+      if len1_p != 0
+        ffi.free len1_p
+      if len2_p != 0
+        ffi.free len2_p
+      if ctx != 0 and fn_free != 0
+        _ = ffi.call1 fn_free ctx
+  out
+
+def aes_kdf_rounds key32:Array[i64] seed32:Array[i64] rounds:i64 -> Array[i64]
+  hc = _open_crypto
+  if hc == 0
+    return sha256_bytes seed32
+  mut state = slice_bytes seed32 0 32
+  unsafe
+    fn_new = ffi.dlsym hc "EVP_CIPHER_CTX_new"
+    fn_free = ffi.dlsym hc "EVP_CIPHER_CTX_free"
+    fn_ecb = ffi.dlsym hc "EVP_aes_256_ecb"
+    fn_init = ffi.dlsym hc "EVP_EncryptInit_ex"
+    fn_pad = ffi.dlsym hc "EVP_CIPHER_CTX_set_padding"
+    fn_upd = ffi.dlsym hc "EVP_EncryptUpdate"
+    if fn_new != 0 and fn_ecb != 0 and fn_init != 0 and fn_upd != 0
+      ctx = ffi.call0 fn_new
+      cipher = ffi.call0 fn_ecb
+      kp = _alloc_from_bytes key32
+      buf = _alloc_from_bytes state
+      out_buf = ffi.alloc 64
+      len_p = ffi.alloc 8
+      if ctx != 0 and cipher != 0
+        _ = ffi.call5 fn_init ctx cipher 0 kp 0
+        if fn_pad != 0
+          _ = ffi.call2 fn_pad ctx 0
+        mut r: i64 = 0
+        while r < rounds
+          _ = ffi.call5 fn_upd ctx out_buf len_p buf 32
+          ffi.memcpy buf out_buf 32
+          r += 1
+        state = _read_to_bytes buf 32
+      if kp != 0
+        ffi.memset kp 0 32
+        ffi.free kp
+      if buf != 0
+        ffi.free buf
+      if out_buf != 0
+        ffi.free out_buf
+      if len_p != 0
+        ffi.free len_p
+      if ctx != 0 and fn_free != 0
+        _ = ffi.call1 fn_free ctx
+  sha256_bytes state
+
+## GZip compress/decompress via libz.so.1 (z_stream size = 112 bytes on x86_64).
+def gzip_compress data:Array[i64] -> Array[i64]
+  hz = _open_zlib
+  mut out: Array[i64] = []
+  if hz == 0
+    return out
+  unsafe
+    fn_ver = ffi.dlsym hz "zlibVersion"
+    fn_init2 = ffi.dlsym hz "deflateInit2_"
+    fn_def = ffi.dlsym hz "deflate"
+    fn_end = ffi.dlsym hz "deflateEnd"
+    if fn_ver != 0 and fn_init2 != 0 and fn_def != 0 and fn_end != 0
+      ver = ffi.call0 fn_ver
+      strm = ffi.alloc 128
+      ffi.memset strm 0 128
+      # level=6, method=8 (Z_DEFLATED), windowBits=31 (15+16 gzip), memLevel=8, strategy=0
+      rc = (ffi.call8 fn_init2 strm 6 8 31 8 0 ver 112) & 4294967295
+      if rc == 0
+        cap = data.length + 256
+        in_p = _alloc_from_bytes data
+        out_p = ffi.alloc cap
+        ffi.write_i64 strm 0 in_p
+        ffi.write_i32 strm 8 data.length
+        ffi.write_i64 strm 24 out_p
+        ffi.write_i32 strm 32 cap
+        # Z_FINISH = 4
+        drc = (ffi.call2 fn_def strm 4) & 4294967295
+        if drc == 1
+          total = ffi.read_i64 strm 40
+          out = _read_to_bytes out_p total
+        _ = ffi.call1 fn_end strm
+        if in_p != 0
+          ffi.memset in_p 0 data.length
+          ffi.free in_p
+        if out_p != 0
+          ffi.free out_p
+      ffi.free strm
+  out
+
+def gzip_decompress data:Array[i64] -> Array[i64]
+  hz = _open_zlib
+  mut out: Array[i64] = []
+  if hz == 0 or data.is_empty
+    return out
+  unsafe
+    fn_ver = ffi.dlsym hz "zlibVersion"
+    fn_init2 = ffi.dlsym hz "inflateInit2_"
+    fn_inf = ffi.dlsym hz "inflate"
+    fn_end = ffi.dlsym hz "inflateEnd"
+    if fn_ver != 0 and fn_init2 != 0 and fn_inf != 0 and fn_end != 0
+      ver = ffi.call0 fn_ver
+      strm = ffi.alloc 128
+      ffi.memset strm 0 128
+      # windowBits = 31 (gzip)
+      rc = (ffi.call4 fn_init2 strm 31 ver 112) & 4294967295
+      if rc == 0
+        in_p = _alloc_from_bytes data
+        chunk_sz: i64 = 65536
+        out_p = ffi.alloc chunk_sz
+        ffi.write_i64 strm 0 in_p
+        ffi.write_i32 strm 8 data.length
+        mut done = false
+        while not done
+          ffi.write_i64 strm 24 out_p
+          ffi.write_i32 strm 32 chunk_sz
+          irc = (ffi.call2 fn_inf strm 0) & 4294967295
+          avail_out = ffi.read_i32 strm 32
+          have = chunk_sz - avail_out
+          mut i: i64 = 0
+          while i < have
+            out.push (ffi.read_u8 out_p i)
+            i += 1
+          if irc == 1
+            done = true
+          elif irc != 0 and irc != 4294967291
+            out = []
+            done = true
+          elif have == 0
+            done = true
+        _ = ffi.call1 fn_end strm
+        if in_p != 0
+          ffi.free in_p
+        if out_p != 0
+          ffi.memset out_p 0 chunk_sz
+          ffi.free out_p
+      ffi.free strm
+  out

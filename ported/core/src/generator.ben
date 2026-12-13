@@ -1,0 +1,437 @@
+## Auto-ported from generator.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Cryptographically secure password & passphrase generator supporting multiple
+## styles, custom character sets, exclusion lists, and KeePass-style patterns.
+## 
+## Supported styles:
+## - `Random`: customizable length, charsets, custom symbols, exclude chars, lookalikes
+## - `Passphrase`: Diceware-style wordlist with custom separator, casing, number & symbol
+## - `Pronounceable`: Apple/readable syllable groups (e.g. `kexvoq-4nyrba-Muhziq`)
+## - `Pin`: numeric PIN (4–16 digits)
+## - `Hex`: cryptographic hex key/token (16–128 hex chars)
+## - `Pattern`: custom template (`a` lower, `A` upper, `l` letter, `d` digit,
+## `s` symbol, `h`/`H` hex, `c` consonant, `v` vowel, `w` word, `*` any, `\x` literal)
+# use rand::Rng
+# use serde::{Deserialize,Serialize}
+# use zeroize::Zeroizing
+# rs:generator.rs:17
+def LOWER -> String
+  "abcdefghijklmnopqrstuvwxyz"
+# rs:generator.rs:18
+def UPPER -> String
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+# rs:generator.rs:19
+def DIGITS -> String
+  "0123456789"
+# rs:generator.rs:20
+def SYMBOLS -> String
+  "!@#\$%^&*()-_=+[]{}|;:,.<>?"
+# rs:generator.rs:21
+def SAFE_SYMBOLS -> String
+  "!@#\$%^&*_-+="
+# rs:generator.rs:22
+def LOOKALIKES -> String
+  "Il1O0oB8S5Z2"
+# rs:generator.rs:23
+def CONSONANTS -> Array[String]
+  ["b", "c", "d", "f", "g", "h", "j", "k", "m", "n", "p", "q", "r", "s", "t", "v", "w", "x", "z"]
+# rs:generator.rs:26
+def VOWELS -> Array[String]
+  ["a", "e", "i", "o", "u"]
+# rs:generator.rs:27
+def HEX_LOWER -> String
+  "0123456789abcdef"
+# rs:generator.rs:28
+def HEX_UPPER -> String
+  "0123456789ABCDEF"
+## Curated 256-word clean offline wordlist (8 bits/word).
+# rs:generator.rs:31
+def WORDS -> Array[String]
+  ["acorn", "alder", "amber", "anchor", "anise", "anvil", "apple", "apron", "arbor", "arrow", "aspen", "atlas", "attic", "autumn", "badge", "baker", "banjo", "barley", "barrel", "basin", "basket", "beacon", "beaver", "beech", "belfry", "berry", "birch", "bison", "blade", "blanket", "blossom", "bobcat", "boulder", "bramble", "branch", "breeze", "bridge", "brook", "brush", "buckle", "cabin", "cactus", "cairn", "camper", "candle", "canopy", "canyon", "caravan", "cardinal", "cedar", "cellar", "chalk", "chapel", "cherry", "chestnut", "chime", "cider", "cinder", "citron", "clover", "cobble", "coffer", "compass", "copper", "coral", "cotton", "cougar", "coyote", "cradle", "crane", "creek", "crest", "cricket", "crocus", "crown", "crystal", "cypress", "dagger", "dahlia", "daisy", "dancer", "dawn", "delta", "dewdrop", "dolphin", "dove", "drifter", "drizzle", "druid", "dune", "eagle", "ember", "emerald", "ermine", "estuary", "fable", "falcon", "fennel", "fern", "fiddle", "field", "finch", "fjord", "flannel", "flint", "flora", "flute", "forest", "forge", "fossil", "fountain", "foxglove", "frost", "gable", "galaxy", "garden", "garnet", "geyser", "ginger", "glacier", "glade", "glider", "gopher", "granite", "gravel", "griffin", "grove", "harbor", "harvest", "hawk", "hazel", "hearth", "heather", "hemlock", "heron", "hickory", "hilltop", "hollow", "honey", "horizon", "husk", "icicle", "indigo", "inlet", "iris", "island", "ivory", "ivy", "jackal", "jade", "jaguar", "jasper", "juniper", "kayak", "kelp", "kestrel", "kettle", "keyway", "kiln", "kindle", "kinglet", "knoll", "lagoon", "lantern", "larch", "lark", "latch", "laurel", "lavender", "ledge", "lemon", "lichen", "lilac", "linden", "linnet", "lizard", "locket", "locust", "lofty", "loom", "lotus", "lumber", "lupine", "lynx", "magpie", "mahogany", "mallard", "mango", "mantle", "maple", "marble", "marigold", "marmot", "marsh", "marten", "meadow", "melon", "mercury", "mesa", "miller", "minnow", "mistle", "monarch", "moonbeam", "moor", "morning", "moss", "moth", "mulberry", "mustard", "myrtle", "narwhal", "nectar", "needle", "nettle", "newt", "nimbus", "nutmeg", "oaken", "oasis", "oatmeal", "obsidian", "ocelot", "ochre", "olive", "onyx", "opal", "orange", "orchard", "orchid", "oriole", "osprey", "otter", "owl", "oyster", "paddle", "palace", "panther", "papaya", "parchment", "parsley", "pasture", "pebble", "pelican", "pepper", "perch", "petal", "pewter"]
+# rs:generator.rs:66
+struct PasswordOptions
+  length: i64
+  lowercase: bool
+  uppercase: bool
+  digits: bool
+  symbols: bool
+  exclude_lookalikes: bool
+  ensure_every_group: bool
+  custom_symbols: String
+  exclude_chars: String
+
+def PasswordOptions_default -> PasswordOptions
+  PasswordOptions
+    length: 0
+    lowercase: false
+    uppercase: false
+    digits: false
+    symbols: false
+    exclude_lookalikes: false
+    ensure_every_group: false
+    custom_symbols: ""
+    exclude_chars: ""
+
+# rs:generator.rs:89
+def default_length -> i64
+  20
+
+# rs:generator.rs:92
+def default_true -> bool
+  true
+
+# --- impl PasswordOptions (rs:generator.rs:96) ---
+# rs:generator.rs:97
+def PasswordOptions_default -> PasswordOptions
+  PasswordOptions
+    length: 20
+    lowercase: true
+    uppercase: true
+    digits: true
+    symbols: true
+    exclude_lookalikes: false
+    ensure_every_group: true
+    custom_symbols: ""
+    exclude_chars: ""
+
+# rs:generator.rs:113
+struct PassphraseOptions
+  words: i64
+  separator: String
+  capitalize: bool
+  word_case: String
+  include_number: bool
+  include_symbol: bool
+
+def PassphraseOptions_default -> PassphraseOptions
+  PassphraseOptions
+    words: 0
+    separator: ""
+    capitalize: false
+    word_case: ""
+    include_number: false
+    include_symbol: false
+
+# rs:generator.rs:129
+def default_words -> i64
+  6
+
+# rs:generator.rs:132
+def default_sep -> String
+  "-"
+
+# --- impl PassphraseOptions (rs:generator.rs:136) ---
+# rs:generator.rs:137
+def PassphraseOptions_default -> PassphraseOptions
+  PassphraseOptions
+    words: 6
+    separator: "-"
+    capitalize: true
+    word_case: ""
+    include_number: true
+    include_symbol: false
+
+# rs:generator.rs:150
+struct PronounceableOptions
+  groups: i64
+  group_length: i64
+  separator: String
+  capitalize: bool
+  include_digit: bool
+
+def PronounceableOptions_default -> PronounceableOptions
+  PronounceableOptions
+    groups: 0
+    group_length: 0
+    separator: ""
+    capitalize: false
+    include_digit: false
+
+# rs:generator.rs:163
+def default_groups -> i64
+  3
+
+# rs:generator.rs:166
+def default_group_len -> i64
+  6
+
+# --- impl PronounceableOptions (rs:generator.rs:170) ---
+# rs:generator.rs:171
+def PronounceableOptions_default -> PronounceableOptions
+  PronounceableOptions
+    groups: 3
+    group_length: 6
+    separator: "-"
+    capitalize: true
+    include_digit: true
+
+# rs:generator.rs:183
+struct StrengthInfo
+  entropy_bits: f64
+  score: i64
+  label: String
+
+def StrengthInfo_default -> StrengthInfo
+  StrengthInfo
+    entropy_bits: 0.0
+    score: 0
+    label: ""
+
+# rs:generator.rs:189
+def filter_chars src:String exclude_lookalikes:bool exclude_chars:String -> Array[String]
+  src.rs_compat.str_chars |> filter (fn (c) = (not exclude_lookalikes or not (LOOKALIKES.contains c)) and not (exclude_chars.contains c))
+
+## Generate a random character password using the OS CSPRNG.
+# rs:generator.rs:198
+def generate_password opts:PasswordOptions -> Zeroizing[String]
+  mut rng = rand_rngs_OsRng
+  mut length = opts.length.rs_compat.clamp_i64 4 256
+  mut sym_src = rs_compat.if_else opts.custom_symbols.is_empty SYMBOLS opts.custom_symbols
+  mut groups: Array[Array[String]] = []
+  if opts.lowercase
+    mut g = filter_chars LOWER opts.exclude_lookalikes opts.exclude_chars
+    if not g.is_empty
+      groups.push g
+  if opts.uppercase
+    mut g = filter_chars UPPER opts.exclude_lookalikes opts.exclude_chars
+    if not g.is_empty
+      groups.push g
+  if opts.digits
+    mut g = filter_chars DIGITS opts.exclude_lookalikes opts.exclude_chars
+    if not g.is_empty
+      groups.push g
+  if opts.symbols
+    mut g = filter_chars sym_src opts.exclude_lookalikes opts.exclude_chars
+    if not g.is_empty
+      groups.push g
+  if groups.is_empty
+    groups.push (filter_chars LOWER opts.exclude_lookalikes "")
+    groups.push (filter_chars DIGITS opts.exclude_lookalikes "")
+  mut pool = groups.flatten
+  mut chars: Array[String] = []
+  if opts.ensure_every_group
+    for g in groups
+      if (chars.length < length) and not g.is_empty
+        chars.push g[rng.gen_range (0:g.length)]
+  while chars.length < length
+    chars.push pool[rng.gen_range (0:pool.length)]
+  for i in (1..chars.length).rev
+    mut j = rng.gen_range (0..=i)
+    chars.swap i j
+  Zeroizing_new chars
+
+## Generate a Diceware-style memorable passphrase.
+# rs:generator.rs:261
+def generate_passphrase opts:PassphraseOptions -> Zeroizing[String]
+  mut rng = rand_rngs_OsRng
+  mut count = opts.words.rs_compat.clamp_i64 3 16
+  mut num_slot = rs_compat.if_else opts.include_number (Some (rng.gen_range (0..count))) None
+  mut sym_slot = rs_compat.if_else opts.include_symbol (Some (rng.gen_range (0..count))) None
+  mut case_mode = rs_compat.if_else (not opts.word_case.is_empty) opts.word_case.to_lower (rs_compat.if_else opts.capitalize "title" "lower")
+  mut syms = SAFE_SYMBOLS.rs_compat.str_chars
+  mut parts = []
+  for i in 0..count
+    mut word = WORDS[rng.gen_range (0:WORDS.length)]
+    _m0 = case_mode
+    match _m0
+      "upper" -> word.make_ascii_uppercase
+      "random" ->
+        if rng.gen_bool 0.5
+          _if1 = word.get_mut (0..1)
+          if _if1.is_some
+            mut first = _if1.unwrap
+            first.make_ascii_uppercase
+      "title" ->
+        _if2 = word.get_mut (0..1)
+        if _if2.is_some
+          mut first = _if2.unwrap
+          first.make_ascii_uppercase
+      _ ->
+        0
+    if num_slot == Some i
+      mut n = rng.gen_range (10..1000)
+      word += n
+    if sym_slot == Some i
+      word.push syms[rng.gen_range (0:syms.length)]
+    parts.push word
+  Zeroizing_new (parts.join opts.separator)
+
+## Generate a readable, Apple-style pronounceable password (consonant-vowel
+## alternating syllable groups, e.g. `kexvoq-4nyrba-Muhziq`).
+# rs:generator.rs:316
+def generate_pronounceable opts:PronounceableOptions -> Zeroizing[String]
+  mut rng = rand_rngs_OsRng
+  mut groups = opts.groups.rs_compat.clamp_i64 2 8
+  mut glen = opts.group_length.rs_compat.clamp_i64 4 10
+  mut cap_group = rs_compat.if_else opts.capitalize (Some (rng.gen_range (0..groups))) None
+  mut digit_group = rs_compat.if_else opts.include_digit (Some (rng.gen_range (0..groups))) None
+  mut out_groups = []
+  for g in 0..groups
+    mut s = String_with_capacity glen
+    for i in 0..glen
+      mut ch = rs_compat.if_else ((i % 2) == 0) CONSONANTS[rng.gen_range (0:CONSONANTS.length)] VOWELS[rng.gen_range (0:VOWELS.length)]
+      if (cap_group == Some g) and (i == 0)
+        ch = ch.to_upper
+      s.push ch
+    if digit_group == Some g
+      mut d = (char_from_digit (rng.gen_range (2..10)) 10) ?? "7"
+      mut pos = rng.gen_range (0..s.length)
+      mut chars: Array[String] = s.rs_compat.str_chars
+      chars[pos] = d
+      s = chars
+    out_groups.push s
+  Zeroizing_new (out_groups.join opts.separator)
+
+## Generate a numeric PIN (e.g. 4, 6, or 8 digits).
+# rs:generator.rs:358
+def generate_pin length:i64 -> Zeroizing[String]
+  mut rng = rand_rngs_OsRng
+  mut len = length.rs_compat.clamp_i64 4 32
+  mut s = (0..len) |> map (fn (_) = (char_from_digit (rng.gen_range (0..10)) 10).unwrap)
+  Zeroizing_new s
+
+## Generate a cryptographic hex token/key (length in hex characters, e.g. 64 = 256 bits).
+# rs:generator.rs:368
+def generate_hex length:i64 uppercase:bool -> Zeroizing[String]
+  mut rng = rand_rngs_OsRng
+  mut len = length.rs_compat.clamp_i64 8 256
+  mut alphabet = (rs_compat.if_else uppercase HEX_UPPER HEX_LOWER).rs_compat.str_chars
+  mut s = (0..len) |> map (fn (_) = alphabet[rng.gen_range (0:alphabet.length)])
+  Zeroizing_new s
+
+## Generate a password matching a custom KeePass-style pattern template:
+## - `a` lowercase, `A` uppercase, `l` letter, `d` digit, `s` safe symbol,
+## `S` full symbol, `h` lower hex, `H` upper hex, `c` consonant, `v` vowel,
+## `w` dictionary word, `W` capitalized word, `*` any printable,
+## `\x` literal character `x`. All other characters are emitted verbatim.
+# rs:generator.rs:385
+def generate_pattern pattern:String -> Zeroizing[String]
+  mut rng = rand_rngs_OsRng
+  mut pick = fn (rng_in, s)
+    mut rng = rng_in
+    mut cs = s.rs_compat.str_chars
+    cs[rng.gen_range (0:cs.length)]
+  mut chars = pattern.rs_compat.str_chars
+  mut out = ""
+  mut i = 0
+  while i < chars.length
+    _m3 = chars[i]
+    match _m3
+      "\\" ->
+        if (i + 1) < chars.length
+          out.push chars[i + 1]
+          i += 2
+          continue
+      "a" -> out.push (pick rng LOWER)
+      "A" -> out.push (pick rng UPPER)
+      "l" -> out.push (pick rng "$LOWER$UPPER")
+      "d" -> out.push (pick rng DIGITS)
+      "s" -> out.push (pick rng SAFE_SYMBOLS)
+      "S" -> out.push (pick rng SYMBOLS)
+      "h" -> out.push (pick rng HEX_LOWER)
+      "H" -> out.push (pick rng HEX_UPPER)
+      "c" -> out.push CONSONANTS[rng.gen_range (0:CONSONANTS.length)]
+      "v" -> out.push VOWELS[rng.gen_range (0:VOWELS.length)]
+      "w" -> out += WORDS[rng.gen_range (0:WORDS.length)]
+      "W" ->
+        mut w = WORDS[rng.gen_range (0:WORDS.length)]
+        _if4 = w.get_mut (0..1)
+        if _if4.is_some
+          mut first = _if4.unwrap
+          first.make_ascii_uppercase
+        out += w
+      "*" -> out.push (pick rng "$LOWER$UPPER$DIGITS$SAFE_SYMBOLS")
+      _ ->
+        mut other = _m3
+        out.push other
+    i += 1
+  Zeroizing_new out
+
+## Estimate password entropy and strength score (0 = Weak .. 4 = Excellent).
+# rs:generator.rs:429
+def evaluate_strength password:String -> StrengthInfo
+  if password.is_empty
+    return StrengthInfo { entropy_bits: 0.0, score: 0, label: "Empty" }
+  mut has_lower = false
+  mut has_upper = false
+  mut has_digit = false
+  mut has_symbol = false
+  mut has_other = false
+  for c in password.rs_compat.str_chars
+    if c.is_ascii_lowercase
+      has_lower = true
+    elif c.is_ascii_uppercase
+      has_upper = true
+    elif c.is_ascii_digit
+      has_digit = true
+    elif c.is_ascii_punctuation or (c == " ")
+      has_symbol = true
+    else
+      has_other = true
+  mut charset = 0
+  if has_lower
+    charset += 26
+  if has_upper
+    charset += 26
+  if has_digit
+    charset += 10
+  if has_symbol
+    charset += 32
+  if has_other
+    charset += 64
+  mut charset = charset.rs_compat.max_i64 1 as f64
+  mut len = password.rs_compat.str_chars.count as f64
+  mut unique = password.rs_compat.str_chars
+  mut diversity = ((unique.length as f64) / len).rs_compat.clamp_i64 0.35 1.0
+  mut entropy_bits = (((len * charset.log2) * diversity) * 10.0).round / 10.0
+  _tup5 = rs_compat.if_else (entropy_bits < 35.0) [0, "Weak"] (rs_compat.if_else (entropy_bits < 55.0) [1, "Fair"] (rs_compat.if_else (entropy_bits < 75.0) [2, "Good"] (rs_compat.if_else (entropy_bits < 100.0) [3, "Strong"] [4, "Excellent"])))
+  mut score = _tup5[0]
+  mut label = _tup5[1]
+  StrengthInfo { entropy_bits: entropy_bits, score: score, label: label }
+
+# --- mod tests (rs:generator.rs:501) ---
+# use super::*
+# rs:generator.rs:505
+def generates_requested_length_and_groups -> i64
+  mut opts = PasswordOptions
+    length: 24
+    lowercase: true
+    uppercase: true
+    digits: true
+    symbols: true
+    exclude_lookalikes: true
+    ensure_every_group: true
+    custom_symbols: "!@#\$"
+    exclude_chars: "xyz"
+  mut pw = generate_password opts
+  assert_eq_macro pw.length 24
+  assert_macro (pw.rs_compat.str_chars.any (fn (c) = c.is_ascii_lowercase))
+  assert_macro (pw.rs_compat.str_chars.any (fn (c) = c.is_ascii_uppercase))
+  assert_macro (pw.rs_compat.str_chars.any (fn (c) = c.is_ascii_digit))
+  assert_macro (pw.rs_compat.str_chars.any (fn (c) = "!@#\$".contains c))
+  assert_macro (not (pw.rs_compat.str_chars.any (fn (c) = LOOKALIKES.contains c or "xyz".contains c)))
+  assert_macro ((evaluate_strength pw).score >= 3)
+
+# rs:generator.rs:528
+def generates_passphrase -> i64
+  mut pp = generate_passphrase PassphraseOptions_default
+  assert_eq_macro (pp.split "-").count 6
+
+# rs:generator.rs:534
+def generates_pronounceable_pin_hex_and_pattern -> i64
+  mut pr = generate_pronounceable PronounceableOptions_default
+  assert_eq_macro (pr.split "-").count 3
+  mut pin = generate_pin 6
+  assert_eq_macro pin.length 6
+  assert_macro (pin.rs_compat.str_chars.all (fn (c) = c.is_ascii_digit))
+  mut hex = generate_hex 64 false
+  assert_eq_macro hex.length 64
+  assert_macro (hex.rs_compat.str_chars.all (fn (c) = c.is_ascii_hexdigit))
+  mut pat = generate_pattern "W-W-dddd-\\L\\a"
+  assert_macro (pat.ends_with "-La")
+

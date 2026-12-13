@@ -1,0 +1,412 @@
+## Complete declarative application state for Latch BenUI (Unlock, 3-pane Workspace, and all Sheets).
+import env
+import string
+import core_config
+import core_vault
+import core_generator
+import core_cloud_sync
+import core_browser
+import core_autotype
+import core_services
+
+struct AppState
+  should_quit: bool
+  unlocked: bool
+  vault: core_vault.Vault
+  settings: core_config.AppSettings
+  sidebar_shown: bool
+  filter_kind: String
+  filter_group_uuid: String
+  search_query: String
+  selected_uuid: String
+  editing_entry: bool
+  show_password: bool
+  show_draft_password: bool
+  scroll_list_y: i64
+  scroll_detail_y: i64
+  hovered_action: String
+  focused_field: String
+  active_sheet: String
+  menu_open: bool
+  ctx_menu_open: bool
+  ctx_x: i64
+  ctx_y: i64
+  toast_msg: String
+  toast_undo_uuid: String
+
+  ## UnlockView state
+  uv_vault_path: String
+  uv_password: String
+  uv_keyfile_path: String
+  uv_show_pass: bool
+  uv_remember_keyring: bool
+  uv_error: String
+
+  ## Inline entry editor draft state
+  draft_uuid: String
+  draft_group_uuid: String
+  draft_title: String
+  draft_username: String
+  draft_password: String
+  draft_url: String
+  draft_notes: String
+  draft_totp_uri: String
+  draft_tags: String
+  draft_favorite: bool
+  draft_at_enabled: bool
+  draft_at_seq: String
+  draft_auto_submit: bool
+
+  ## CreateVaultSheet state
+  cv_name: String
+  cv_path: String
+  cv_pw1: String
+  cv_pw2: String
+  cv_kf: String
+  cv_error: String
+
+  ## NewGroupSheet state
+  ng_name: String
+  ng_error: String
+
+  ## GeneratorSheet state
+  gen_mode: i64
+  gen_apply_to_draft: bool
+  gen_output: String
+  gen_len: i64
+  gen_lower: bool
+  gen_upper: bool
+  gen_digits: bool
+  gen_symbols: bool
+  gen_no_lookalikes: bool
+  gen_custom_sym: String
+  gen_excl_chars: String
+  gen_pp_words: i64
+  gen_pp_sep: String
+  gen_pp_case: String
+  gen_pp_num: bool
+  gen_pp_sym: bool
+  gen_pr_groups: i64
+  gen_pr_glen: i64
+  gen_pr_cap: bool
+  gen_pr_digit: bool
+  gen_pin_hex_is_hex: bool
+  gen_pin_hex_len: i64
+  gen_pattern: String
+
+  ## CloudSyncSheet state
+  cs_pull_mode: bool
+  cs_remotes: Array[core_cloud_sync.RcloneRemote]
+  cs_sel_remote: String
+  cs_sel_display: String
+  cs_subpath: String
+  cs_remote_path: String
+  cs_items: Array[core_cloud_sync.RemoteItem]
+  cs_sync_on_save: bool
+  cs_error: String
+
+  ## BrowserSheet state
+  bs_browsers: Array[core_browser.BrowserInfo]
+  bs_hint: String
+
+  ## AutoTypeSheet & QuickAutoTypeWindow state
+  at_seq_draft: String
+  at_portal_ok: bool
+  at_error: String
+  qat_query: String
+  qat_sel_idx: i64
+  qat_mode: String
+
+  ## SettingsSheet draft state
+  ss_appearance: String
+  ss_auto_lock_mins: i64
+  ss_clip_clear_secs: i64
+  ss_quick_unlock: bool
+  ss_save_keyring: bool
+  ss_lock_screen: bool
+  ss_lock_sleep: bool
+  ss_lock_close: bool
+  ss_close_tray: bool
+  ss_min_tray: bool
+
+  ## LoginCheckSheet & ConfirmSheet state
+  lc_items: Array[core_services.LoginCheckItem]
+  confirm_title: String
+  confirm_msg: String
+  confirm_ok_label: String
+  confirm_action_id: String
+  confirm_target_uuid: String
+
+  ## FilePickerSheet state
+  fp_target: String
+  fp_dir: String
+  fp_entries: Array[String]
+  fp_error: String
+
+def app_state_new sample_mode:bool open_vault_path:String -> AppState
+  settings = core_config.settings_load
+  mut uv_path = open_vault_path.trim
+  mut uv_kf = ""
+  if uv_path.is_empty and (not settings.recent_vaults.is_empty)
+    uv_path = settings.recent_vaults[0].path
+    uv_kf = settings.recent_vaults[0].keyfile
+
+  mut v = core_vault.vault_sample
+  mut unlocked = false
+  mut sel_uuid = ""
+  if sample_mode
+    unlocked = true
+    if not v.entries.is_empty
+      sel_uuid = v.entries[0].uuid
+
+  mut st = AppState {
+    should_quit: false,
+    unlocked,
+    vault: v,
+    settings,
+    sidebar_shown: true,
+    filter_kind: "all",
+    filter_group_uuid: "",
+    search_query: "",
+    selected_uuid: sel_uuid,
+    editing_entry: false,
+    show_password: false,
+    show_draft_password: false,
+    scroll_list_y: 0,
+    scroll_detail_y: 0,
+    hovered_action: "",
+    focused_field: "uv_pw",
+    active_sheet: "",
+    menu_open: false,
+    ctx_menu_open: false,
+    ctx_x: 0,
+    ctx_y: 0,
+    toast_msg: "",
+    toast_undo_uuid: "",
+    uv_vault_path: uv_path,
+    uv_password: "",
+    uv_keyfile_path: uv_kf,
+    uv_show_pass: false,
+    uv_remember_keyring: settings.save_password_in_keyring,
+    uv_error: "",
+    draft_uuid: "",
+    draft_group_uuid: "",
+    draft_title: "",
+    draft_username: "",
+    draft_password: "",
+    draft_url: "",
+    draft_notes: "",
+    draft_totp_uri: "",
+    draft_tags: "",
+    draft_favorite: false,
+    draft_at_enabled: true,
+    draft_at_seq: "",
+    draft_auto_submit: false,
+    cv_name: "Personal Vault",
+    cv_path: "",
+    cv_pw1: "",
+    cv_pw2: "",
+    cv_kf: "",
+    cv_error: "",
+    ng_name: "",
+    ng_error: "",
+    gen_mode: 0,
+    gen_apply_to_draft: false,
+    gen_output: "",
+    gen_len: 20,
+    gen_lower: true,
+    gen_upper: true,
+    gen_digits: true,
+    gen_symbols: true,
+    gen_no_lookalikes: false,
+    gen_custom_sym: "",
+    gen_excl_chars: "",
+    gen_pp_words: 6,
+    gen_pp_sep: "-",
+    gen_pp_case: "title",
+    gen_pp_num: true,
+    gen_pp_sym: false,
+    gen_pr_groups: 3,
+    gen_pr_glen: 6,
+    gen_pr_cap: true,
+    gen_pr_digit: true,
+    gen_pin_hex_is_hex: false,
+    gen_pin_hex_len: 6,
+    gen_pattern: "W-W-dddd-s",
+    cs_pull_mode: false,
+    cs_remotes: [],
+    cs_sel_remote: "",
+    cs_sel_display: "",
+    cs_subpath: "",
+    cs_remote_path: "Vaults/Passwords.kdbx",
+    cs_items: [],
+    cs_sync_on_save: true,
+    cs_error: "",
+    bs_browsers: [],
+    bs_hint: "",
+    at_seq_draft: settings.default_autotype_sequence,
+    at_portal_ok: core_autotype.has_portal_restore_token,
+    at_error: "",
+    qat_query: "",
+    qat_sel_idx: 0,
+    qat_mode: "default",
+    ss_appearance: settings.appearance,
+    ss_auto_lock_mins: settings.auto_lock_secs / 60,
+    ss_clip_clear_secs: settings.clipboard_clear_secs,
+    ss_quick_unlock: settings.quick_unlock,
+    ss_save_keyring: settings.save_password_in_keyring,
+    ss_lock_screen: settings.lock_on_screen_lock,
+    ss_lock_sleep: settings.lock_on_sleep,
+    ss_lock_close: settings.lock_on_close,
+    ss_close_tray: settings.close_to_tray,
+    ss_min_tray: settings.minimize_to_tray,
+    lc_items: [],
+    confirm_title: "",
+    confirm_msg: "",
+    confirm_ok_label: "Confirm",
+    confirm_action_id: "",
+    confirm_target_uuid: "",
+    fp_target: "",
+    fp_dir: env.get_env_or "HOME" "/home/ben",
+    fp_entries: [],
+    fp_error: ""
+  }
+  if unlocked
+    st.focused_field = "search"
+  open_sh = env.get_env_or "LATCH_OPEN_SHEET" ""
+  if not open_sh.is_empty
+    if open_sh == "menu"
+      st.menu_open = true
+    else
+      st.active_sheet = open_sh
+      if open_sh == "generator"
+        gen_regenerate st
+      elif open_sh == "browser"
+        st.bs_browsers = core_browser.detect_browsers
+      elif open_sh == "cloud_sync"
+        st.cs_remotes = core_cloud_sync.list_remotes
+      elif open_sh == "login_check"
+        st.lc_items = core_services.audit_vault_logins st.vault
+  st
+
+def gen_regenerate inout st:AppState -> ()
+  if st.gen_mode == 0
+    st.gen_output = core_generator.generate_password (PasswordOptions {
+      pw_len: st.gen_len,
+      lowercase: st.gen_lower,
+      uppercase: st.gen_upper,
+      digits: st.gen_digits,
+      symbols: st.gen_symbols,
+      exclude_lookalikes: st.gen_no_lookalikes,
+      ensure_every_group: true,
+      custom_symbols: st.gen_custom_sym,
+      exclude_chars: st.gen_excl_chars
+    })
+  elif st.gen_mode == 1
+    st.gen_output = core_generator.generate_passphrase (PassphraseOptions {
+      words: st.gen_pp_words,
+      separator: st.gen_pp_sep,
+      capitalize: st.gen_pp_case == "title",
+      word_case: st.gen_pp_case,
+      include_number: st.gen_pp_num,
+      include_symbol: st.gen_pp_sym
+    })
+  elif st.gen_mode == 2
+    st.gen_output = core_generator.generate_pronounceable (PronounceableOptions {
+      groups: st.gen_pr_groups,
+      group_length: st.gen_pr_glen,
+      separator: "-",
+      capitalize: st.gen_pr_cap,
+      include_digit: st.gen_pr_digit
+    })
+  elif st.gen_mode == 3
+    if st.gen_pin_hex_is_hex
+      st.gen_output = core_generator.generate_hex st.gen_pin_hex_len false
+    else
+      st.gen_output = core_generator.generate_pin st.gen_pin_hex_len
+  else
+    mut pat = st.gen_pattern.trim
+    if pat.is_empty
+      pat = "W-W-dddd-s"
+    st.gen_output = core_generator.generate_pattern pat
+  ()
+
+def filtered_entries st:AppState -> Array[core_vault.Entry]
+  q = st.search_query.trim.to_lower
+  toks = q.split " "
+  mut out: Array[core_vault.Entry] = []
+  for e in st.vault.entries
+    if st.filter_kind == "group"
+      if e.group_uuid != st.filter_group_uuid
+        continue
+    else
+      if e.in_recycle_bin
+        continue
+      if st.filter_kind == "favorites" and (not e.favorite)
+        continue
+      if st.filter_kind == "totp" and e.totp_uri.trim.is_empty
+        continue
+      if st.filter_kind == "weak"
+        info = core_generator.evaluate_strength e.password
+        if info.score > 1
+          continue
+    if not q.is_empty
+      hay = "${e.title} ${e.username} ${e.url} ${e.notes} ${e.tags.join " "}".to_lower
+      mut ok = true
+      for tk in toks
+        t = tk.trim
+        if (not t.is_empty) and (not (hay.contains t))
+          ok = false
+          break
+      if not ok
+        continue
+    out.push e
+  out
+
+def selected_entry st:AppState -> Option[core_vault.Entry]
+  for e in st.vault.entries
+    if e.uuid == st.selected_uuid
+      return Some e
+  None
+
+def begin_edit_entry inout st:AppState entry_opt:Option[core_vault.Entry] -> ()
+  st.show_draft_password = false
+  if entry_opt.is_some
+    e = entry_opt.unwrap
+    st.draft_uuid = e.uuid
+    st.draft_group_uuid = e.group_uuid
+    st.draft_title = e.title
+    st.draft_username = e.username
+    st.draft_password = e.password
+    st.draft_url = e.url
+    st.draft_notes = e.notes
+    st.draft_totp_uri = e.totp_uri
+    mut clean_tags: Array[String] = []
+    for t in e.tags
+      if t.to_lower != "favorite"
+        clean_tags.push t
+    st.draft_tags = clean_tags.join ", "
+    st.draft_favorite = e.favorite
+    st.draft_at_enabled = e.autotype_enabled
+    st.draft_at_seq = e.autotype_sequence
+    st.draft_auto_submit = e.auto_submit
+  else
+    st.draft_uuid = ""
+    if st.filter_kind == "group" and (not st.filter_group_uuid.is_empty)
+      st.draft_group_uuid = st.filter_group_uuid
+    else
+      st.draft_group_uuid = st.vault.root_uuid
+    st.draft_title = ""
+    st.draft_username = ""
+    st.draft_password = ""
+    st.draft_url = ""
+    st.draft_notes = ""
+    st.draft_totp_uri = ""
+    st.draft_tags = ""
+    st.draft_favorite = false
+    st.draft_at_enabled = true
+    st.draft_at_seq = ""
+    st.draft_auto_submit = false
+  st.editing_entry = true
+  st.focused_field = "draft_title"
+  ()

@@ -1,0 +1,159 @@
+## Auto-ported from main.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Latch: cross-platform KeePass-compatible password manager with native cloud
+## sync, Hearth Hub rclone integration, KeePassXC-Browser NaCl protocol, and
+## RemoteDesktop Auto-Type.
+## 
+## latch                       open the window
+## latch <vault.kdbx>          open a specific vault file
+## latch --background          start hidden in the system tray
+## latch --autotype [QUERY]    open the Spotlight-style Quick Auto-Type picker
+## latch --type login|user|pass  Quick Auto-Type picker that types user Tab pass Enter, user Enter or pass Enter
+## latch --lock                immediately lock the open vault
+## latch --sample              launch with realistic sample data
+## latch --screenshot FILE     grab the window off-screen and quit
+# mod bridge
+# mod cli
+# mod controller
+# mod desktop
+# mod single
+# mod window_focus
+# use bridge::ffi
+# use cxx_qt_lib::QString
+# rs:main.rs:24
+def main -> i64
+  latch_core_portal_initialize
+  latch_core_security_harden_process
+  if true
+    controller_set_startup_handoff latch_core_handoff_take
+    remove_var latch_core_handoff_ENV_FD
+  mut args = args.skip 1
+  _if0 = args.first
+  if _if0.is_some
+    mut cmd = _if0.unwrap
+    if cli.COMMANDS.contains cmd
+      match cli_run cmd args[rs_compat.range_from 1].to_vec
+        Err e ->
+          print "latch: $e"
+          exit 1
+        _ -> 0
+      return 0
+  mut autotype = false
+  mut autotype_query = ""
+  mut autotype_mode: Option[String] = None
+  mut lock = false
+  mut restart = false
+  mut background = false
+  mut open_path = ""
+  mut i = 0
+  while i < args.length
+    _m1 = args[i]
+    match _m1
+      "--help" ->
+        print "${cli.CLI_USAGE}"
+        return 0
+      "--version" ->
+        print ("latch " + (env_macro "CARGO_PKG_VERSION") + "")
+        return 0
+      "--background" ->
+        background = true
+        set_var "LATCH_BACKGROUND" "1"
+      "--autotype" ->
+        autotype = true
+        _if2 = (args.get (i + 1)) |> filter (fn (s) = not (s.starts_with "-"))
+        if _if2.is_some
+          mut next = _if2.unwrap
+          autotype_query = next
+          i += 1
+      "--type" ->
+        autotype_mode = match_expr ((args.get (i + 1)) |> map String_as_str)
+        autotype = true
+        i += 1
+      "--lock" ->
+        lock = true
+      "--restart" ->
+        restart = true
+      "--sample" ->
+        set_var "LATCH_SAMPLE" "1"
+      "--screenshot" ->
+        _if3 = args.get (i + 1)
+        if _if3.is_some
+          mut next = _if3.unwrap
+          mut abs = (current_dir.unwrap_or_default.join next).to_string_lossy.into_owned
+          set_var "LATCH_SCREENSHOT" abs
+          i += 1
+      _ ->
+        mut arg = _m1
+        if not (arg.starts_with "-")
+          open_path = (current_dir.unwrap_or_default.join arg).to_string_lossy.into_owned
+          set_var "LATCH_OPEN_VAULT" open_path
+      _ ->
+        mut other = _m1
+        print "latch: unknown option $other\n\n${cli.CLI_USAGE}"
+        exit 2
+    i += 1
+  if true
+    mut req = json_macro ,
+    if restart
+      req = json_macro ,
+    _if4 = autotype_mode
+    if _if4.is_some
+      mut mode = _if4.unwrap
+      req["mode"] = mode
+    if not (single_claim_or_forward req)
+      return 0
+    if restart
+      print "latch: no running Latch to restart"
+      exit 1
+    remove_var "LATCH_RESTARTED"
+    if lock
+      return 0
+  mut appearance = latch_core_hearth_appearance_json
+  set_var "LATCH_HEARTH" appearance
+  set_qt_env "QT_QUICK_CONTROLS_STYLE" "Basic"
+  mut deployed = deployed_bundle
+  _if5 = ((option_env_macro "LATCH_QT_PLUGINS") |> filter (fn (_) = not deployed)) |> filter (fn (p) = (rs_compat.default_new p).is_dir)
+  if _if5.is_some
+    mut p = _if5.unwrap
+    mut old = (var "QT_PLUGIN_PATH").unwrap_or_default
+    set_qt_env "QT_PLUGIN_PATH" (rs_compat.if_else old.is_empty p "$p:$old")
+  ffi_latch_create_app
+  mut r_import = (((option_env_macro "LATCH_QT_QML") |> filter (fn (_) = not deployed)) |> filter (fn (p) = (rs_compat.default_new p).exists)) ?? ""
+  controller_quit_on_signals
+  mut code = ffi_latch_run (QString_from "qrc:/qt/qml/Latch/qml/Main.qml") (QString_from r_import)
+  controller_flush_before_exit
+  exit code
+
+## The executable `latch --restart` asks the running Latch to become.
+# rs:main.rs:209
+def restart_exe -> String
+  mut argv0 = args.next.unwrap_or_default
+  mut found = rs_compat.if_else (argv0.contains "/") (Some (Path argv0)) ((var_os "PATH").and_then (fn (paths) = ((split_paths paths) |> map (fn (d) = d.join argv0)).rs_compat.str_find (fn (p) = p.is_file)))
+  ((found.or_else (fn () = current_exe.ok)) |> map (fn (p) = ((absolute p) ?? p).to_string_lossy.into_owned)).unwrap_or_default
+
+## True when running from a macdeployqt/windeployqt bundle (qt.conf beside
+## the binary, or in Contents/Resources on macOS).
+# rs:main.rs:226
+def deployed_bundle -> bool
+  _opt6 = current_exe.ok.and_then (fn (e) = e.parent |> map (fn (d) = d.to_path_buf))
+  if _opt6.is_none
+    return false
+  mut dir = _opt6.unwrap
+  (dir.join "qt.conf").is_file or (dir.join "../Resources/qt.conf").is_file
+
+# rs:main.rs:233
+def set_qt_env name:String value:String -> i64
+  mut note = "__APP_ORIG_$name"
+  if (var_os note).is_none
+    mut was = ((var_os name) |> map fn (v)
+      mut s = r_from "="
+      s.push v
+      s).unwrap_or_default
+    set_var note was
+  set_var name value
+

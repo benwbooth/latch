@@ -1,0 +1,353 @@
+## Auto-ported from UnlockView.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml:UnlockView.qml:6 (Item)
+ui.Box
+  id = uv
+  mut win: Any = None
+  mut vaultPath: String = ""
+  mut keyfilePath: String = ""
+  mut busy: bool = false
+  mut error: String = ""
+  mut showPass: bool = false
+  mut passwordMode: bool = false
+  mut rememberInKeyring: bool = win.settings.save_password_in_keyring == = true
+  compactUnlock: bool = quickUnlockReady and !passwordMode
+  quickUnlockReady: bool = !!win.stateObj.quickUnlockPath and win.stateObj.quickUnlockPath == = vaultPath.trim()
+  recents: Any = (win.settings.recent_vaults or[])
+  # qml:UnlockView.qml:21
+  def selectRecent r:Any -> Any
+    { vaultPath = r.path or "" keyfilePath = r.keyfile or "" error = "" if(!compactUnlock) pwField.forceActiveFocus() }
+  onVaultPathChanged = { passwordMode = false; error = ""; pwField.text = "" }
+  onQuickUnlockReadyChanged = passwordMode = false
+  # qml:UnlockView.qml:31
+  def focusPrimary -> Any
+    { if(compactUnlock) unlockBtn.forceActiveFocus() else pwField.forceActiveFocus() }
+  # qml:UnlockView.qml:36
+  def quickUnlock -> Any
+    { if(busy or !quickUnlockReady) return busy = true error = "" win.api("quick_unlock", { path : vaultPath.trim() },() => { uv.busy = false uv.error = "" pwField.text = "" }, err => { uv.busy = false console.warn("Quick unlock failed:", err) if(err and err.indexOf("not registered") >= 0) { uv.error = "Quick unlock is not set up on this system yet. Enter your password to continue." } else if(err and(err.indexOf("password") >= 0 or err.indexOf("Invalid") >= 0 or err.indexOf("open") >= 0)) { uv.error = err } else { uv.error = "Could not authenticate. Try again or enter your password." } }) }
+  # qml:UnlockView.qml:57
+  def unlock -> Any
+    { if(busy) return if(compactUnlock) { quickUnlock(); return } if(!vaultPath.trim()) { error = "Choose a .kdbx vault file first." return } if(!pwField.text and !keyfilePath.trim()) { error = "Enter your master password to unlock this vault for the first time in this session." pwField.forceActiveFocus() return } busy = true error = "" win.api("open_vault", { path : vaultPath.trim(), password : pwField.text, keyfile : keyfilePath.trim(), save_in_keyring : uv.rememberInKeyring },() => { uv.busy = false pwField.text = "" uv.error = "" }, err => { uv.busy = false uv.error = err or "Could not unlock vault." pwField.selectAll() pwField.forceActiveFocus() }) }
+  Component.onCompleted = { const cliOpen = win.lt.env("LATCH_OPEN_VAULT") if(cliOpen) vaultPath = cliOpen else if(recents.length > 0) selectRecent(recents[0]) }
+  # qml:UnlockView.qml:94 (Connections)
+  ui.Connections
+    target = win
+    # qml:UnlockView.qml:96
+    def onSettingsChanged -> Any
+      { if(!uv.vaultPath and uv.recents.length > 0) uv.selectRecent(uv.recents[0]) }
+  # qml:UnlockView.qml:101 (Flickable)
+  ui.Scroll
+    id = scroll
+    anchors.fill = parent
+    contentWidth = width
+    contentHeight = Math.max(height, unlockCard.height + 48)
+    clip = true
+    boundsBehavior = Flickable.StopAtBounds
+    ScrollBar.vertical:
+      # qml:UnlockView.qml:108 (ScrollBar)
+      ui.ScrollBar
+    # qml:UnlockView.qml:110 (GlassPanel)
+    ui.GlassPanel
+      id = unlockCard
+      x = (scroll.width - width) / 2
+      y = Math.max(24,(scroll.height - height) / 2)
+      width = Math.min(parent.width - 48, Math.round(480 * Theme.pt))
+      height = cardCol.implicitHeight + 48
+      radius = Theme.windowRadius
+      tint = Theme.glass
+      # qml:UnlockView.qml:119 (Column)
+      ui.Column
+        id = cardCol
+        anchors.left = parent.left
+        anchors.right = parent.right
+        anchors.top = parent.top
+        anchors.margins = 24
+        spacing = 14
+        # qml:UnlockView.qml:128 (Row)
+        ui.Row
+          spacing = 14
+          anchors.horizontalCenter = parent.horizontalCenter
+          # qml:UnlockView.qml:131 (Rectangle)
+          ui.Rect
+            width = 48
+            height = 48
+            radius = 13
+            gradient:
+              # qml:UnlockView.qml:133 (Gradient)
+              ui.Gradient
+                # qml:UnlockView.qml:134 (GradientStop)
+                ui.GradientStop
+                  position = 0.0
+                  color = "#2c7bf6"
+                # qml:UnlockView.qml:135 (GradientStop)
+                ui.GradientStop
+                  position = 1.0
+                  color = "#1546a3"
+            # qml:UnlockView.qml:137 (GIcon)
+            ui.GIcon
+              anchors.centerIn = parent
+              name = Theme.glyph("object-locked|dialog-password")
+              tint = "#ffffff"
+              size = 24
+          # qml:UnlockView.qml:144 (Column)
+          ui.Column
+            anchors.verticalCenter = parent.verticalCenter
+            spacing = 2
+            # qml:UnlockView.qml:147 (GLabel)
+            ui.GLabel
+              text = uv.compactUnlock ? "Unlock " +((uv.recents.find(r => r.path == = uv.vaultPath) or { }
+              ) = "Latch"
+              font.pixelSize = Theme.large
+              font.bold = true
+            # qml:UnlockView.qml:148 (GLabel)
+            ui.GLabel
+              text = uv.compactUnlock ? uv.vaultPath : "KeePass-compatible vault with native cloud sync"
+              color = Theme.fgSecondary
+              font.pixelSize = Theme.small
+              width = Math.min(360, unlockCard.width - 140)
+              elide = Text.ElideMiddle
+        # qml:UnlockView.qml:153 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 6
+          visible = !uv.compactUnlock and uv.recents.length > 0
+          # qml:UnlockView.qml:157 (GLabel)
+          ui.GLabel
+            text = "Recent Vaults"
+            font.pixelSize = Theme.small
+            font.bold = true
+            color = Theme.fgSecondary
+          # qml:UnlockView.qml:158 (Column)
+          ui.Column
+            width = parent.width
+            spacing = 4
+            # qml:UnlockView.qml:161 (Repeater)
+            ui.List
+              model = uv.recents.slice(0, 4)
+              delegate:
+                # qml:UnlockView.qml:163 (Rectangle)
+                ui.Rect
+                  mut modelData: Any = None
+                  width = parent.width
+                  height = Math.round(34 * Theme.pt)
+                  radius = Theme.radius
+                  active: bool = uv.vaultPath == = modelData.path
+                  color = active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : rm.containsMouse ?
+                  Theme.hover = Theme.field
+                  border.width = active ? 1 : 0
+                  border.color = Theme.accent
+                  # qml:UnlockView.qml:173 (Row)
+                  ui.Row
+                    anchors.fill = parent
+                    anchors.leftMargin = 10
+                    anchors.rightMargin = 10
+                    spacing = 8
+                    # qml:UnlockView.qml:177 (GIcon)
+                    ui.GIcon
+                      anchors.verticalCenter = parent.verticalCenter
+                      size = 15
+                      name = Theme.glyph("document-encrypted|dialog-password")
+                      tint = active ? Theme.accent : Theme.fgSecondary
+                    # qml:UnlockView.qml:183 (Column)
+                    ui.Column
+                      anchors.verticalCenter = parent.verticalCenter
+                      width = parent.width - 28
+                      # qml:UnlockView.qml:186 (GLabel)
+                      ui.GLabel
+                        text = modelData.name or "Vault"
+                        font.bold = active
+                        width = parent.width
+                      # qml:UnlockView.qml:187 (GLabel)
+                      ui.GLabel
+                        text = modelData.path or ""
+                        font.pixelSize = Theme.caption
+                        color = Theme.fgSecondary
+                        width = parent.width
+                  # qml:UnlockView.qml:190 (MouseArea)
+                  ui.MouseArea
+                    id = rm
+                    anchors.fill = parent
+                    hoverEnabled = true
+                    cursorShape = Qt.PointingHandCursor
+                    onClicked = uv.selectRecent(modelData)
+        # qml:UnlockView.qml:203 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 5
+          visible = !uv.compactUnlock
+          # qml:UnlockView.qml:207 (GLabel)
+          ui.GLabel
+            text = "Vault File (.kdbx)"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:UnlockView.qml:208 (Row)
+          ui.Row
+            width = parent.width
+            spacing = 6
+            # qml:UnlockView.qml:211 (GField)
+            ui.GField
+              id = pathField
+              width = parent.width - browseBtn.width - 6
+              text = uv.vaultPath
+              onTextChanged = uv.vaultPath = text
+              placeholderText = "/path/to/Passwords.kdbx"
+              iconName = "folder"
+              clearable = true
+            # qml:UnlockView.qml:220 (GButton)
+            ui.GButton
+              id = browseBtn
+              flat = false
+              text = "Browse…"
+              tip = "Open an existing .kdbx KeePass database"
+              onClicked = Async.call(win.lt, k => win.lt.chooseFile(k, "Open KeePass Vault", false, true), r => { if(r and r.ok and r.result and r.result.path) uv.vaultPath = r.result.path }
+        # qml:UnlockView.qml:232 (GLabel)
+        ui.GLabel
+          width = parent.width
+          visible = (win.settings.quick_unlock == = true or win.settings.save_password_in_keyring == = true) and !uv.quickUnlockReady and !uv.compactUnlock
+          text = win.settings.save_password_in_keyring == = true ?
+          Unlock once with your master password to save it in your login keychain for quick unlock. = "Unlock once with your master password or keyfile to enable quick unlock for this session."
+          wrapMode = Text.Wrap
+          elide = Text.ElideNone
+          font.pixelSize = Theme.small
+          color = Theme.fgSecondary
+        # qml:UnlockView.qml:243 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 5
+          visible = !uv.compactUnlock
+          # qml:UnlockView.qml:247 (GLabel)
+          ui.GLabel
+            text = "Master Password"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:UnlockView.qml:248 (Row)
+          ui.Row
+            width = parent.width
+            spacing = 6
+            # qml:UnlockView.qml:251 (GField)
+            ui.GField
+              id = pwField
+              width = parent.width - eyeBtn.width - 6
+              echoMode = uv.showPass ? TextInput.Normal : TextInput.Password
+              placeholderText = "Enter master password"
+              iconName = "object-locked|changes-prevent"
+              enabled = !uv.busy
+              Keys.onReturnPressed = uv.unlock()
+            # qml:UnlockView.qml:260 (GButton)
+            ui.GButton
+              id = eyeBtn
+              flat = false
+              iconName = uv.showPass ? "view-hidden|password-show-off" : "view-visible|password-show-on"
+              tip = uv.showPass ? "Hide password" : "Show password"
+              onClicked = uv.showPass = !uv.showPass
+        # qml:UnlockView.qml:271 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 5
+          visible = !uv.compactUnlock
+          # qml:UnlockView.qml:275 (GLabel)
+          ui.GLabel
+            text = "Key File (optional)"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:UnlockView.qml:276 (Row)
+          ui.Row
+            width = parent.width
+            spacing = 6
+            # qml:UnlockView.qml:279 (GField)
+            ui.GField
+              width = parent.width - kfBtn.width - 6
+              text = uv.keyfilePath
+              onTextChanged = uv.keyfilePath = text
+              placeholderText = "None (optional .keyx / keyfile)"
+              iconName = "dialog-scripts|application-pgp-keys"
+              clearable = true
+            # qml:UnlockView.qml:287 (GButton)
+            ui.GButton
+              id = kfBtn
+              flat = false
+              text = "Pick…"
+              tip = "Attach a KeePass keyfile"
+              onClicked = Async.call(win.lt, k => win.lt.chooseFile(k, "Select Key File", false, false), r => { if(r and r.ok and r.result and r.result.path) uv.keyfilePath = r.result.path }
+        # qml:UnlockView.qml:299 (Row)
+        ui.Row
+          visible = !uv.compactUnlock and win.stateObj.keyringSupported == = true
+          spacing = 8
+          # qml:UnlockView.qml:302 (GSwitch)
+          ui.GSwitch
+            checked = uv.rememberInKeyring
+            onToggled = uv.rememberInKeyring = checked
+          # qml:UnlockView.qml:306 (GLabel)
+          ui.GLabel
+            text = "Save password in login keychain"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+            anchors.verticalCenter = parent.verticalCenter
+        # qml:UnlockView.qml:315 (GLabel)
+        ui.GLabel
+          visible = uv.error != = ""
+          width = parent.width
+          text = uv.error
+          color = Theme.danger
+          wrapMode = Text.Wrap
+          elide = Text.ElideNone
+          font.pixelSize = Theme.small
+        # qml:UnlockView.qml:326 (Row)
+        ui.Row
+          width = parent.width
+          spacing = 8
+          # qml:UnlockView.qml:329 (PushButton)
+          ui.PushButton
+            id = unlockBtn
+            text = uv.busy ? "Unlocking…" : "Unlock"
+            primary = true
+            focus = uv.compactUnlock
+            enabled = !uv.busy and uv.vaultPath.trim() != = "" and(uv.compactUnlock or pwField.text.length > 0 or uv.keyfilePath.trim() != = "")
+            width = parent.width
+            Keys.onReturnPressed = if(uv.compactUnlock) uv.unlock()
+            Keys.onEnterPressed = if(uv.compactUnlock) uv.unlock()
+            onClicked = uv.unlock()
+        # qml:UnlockView.qml:342 (GButton)
+        ui.GButton
+          anchors.horizontalCenter = parent.horizontalCenter
+          visible = uv.quickUnlockReady
+          enabled = !uv.busy
+          text = uv.passwordMode ? "Use Quick Unlock" : "Enter Password"
+          flat = true
+          onClicked = { uv.passwordMode = !uv.passwordMode uv.error = "" if(uv.passwordMode) pwField.forceActiveFocus() }
+        # qml:UnlockView.qml:355 (Rectangle)
+        ui.Rect
+          visible = !uv.compactUnlock
+          width = parent.width
+          height = 1
+          color = Theme.separator
+        # qml:UnlockView.qml:358 (Row)
+        ui.Row
+          anchors.horizontalCenter = parent.horizontalCenter
+          spacing = 8
+          visible = !uv.compactUnlock
+          # qml:UnlockView.qml:362 (GButton)
+          ui.GButton
+            flat = false
+            iconName = "document-new"
+            text = "New Vault…"
+            tip = "Create a new KDBX 4 (Argon2id + ChaCha20) vault"
+            onClicked = win.createVaultSheet.openFresh()
+          # qml:UnlockView.qml:369 (GButton)
+          ui.GButton
+            flat = false
+            iconName = "folder-cloud"
+            text = "Open from Cloud…"
+            tip = "Download & sync an existing vault from Hearth Cloud Drives / rclone"
+            onClicked = win.cloudSyncSheet.openPullMode()
+          # qml:UnlockView.qml:376 (GButton)
+          ui.GButton
+            flat = true
+            text = "Try Sample"
+            tip = "Preview Latch with realistic sample entries"
+            onClicked = win.api("open_sample", { }
+            =>:

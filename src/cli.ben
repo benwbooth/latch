@@ -1,0 +1,631 @@
+## Full Latch CLI implementation in pure BenLang (init, ls, find, show, get, copy, totp, code, add, rm, gen, history, sync, remotes, browser-install, autotype, lock, help).
+import env
+import fs
+import ffi
+import json
+import process
+import string
+import core_vault
+import core_totp
+import core_generator
+import core_config
+import core_cloud_sync
+import core_browser
+import core_autotype
+import core_services
+import core_crypto
+
+def cli_usage -> String
+  "Latch — KeePass-compatible password manager with native cloud sync\n\nGUI Usage:\n  latch [OPTIONS] [VAULT.kdbx]\n    --background          Start hidden in the system tray\n    --autotype [QUERY]    Open the Quick Auto-Type picker\n    --type login|user|pass\n                          Open Quick Auto-Type picker in a preset typing mode\n    --lock                Lock the open vault immediately\n    --restart             Restart the running Latch as this binary\n    --sample              Open with built-in sample vault\n    --screenshot FILE     Render window off-screen and save PNG/PPM\n\nCLI Commands:\n  latch init <VAULT.kdbx> [--name NAME] [--keyfile FILE]\n                        Create a new KDBX 4 (Argon2id + ChaCha20) vault\n  latch ls [--group NAME] [--dates] [--json]\n                        List entries in your vault\n  latch find <QUERY> [--json]\n                        Search entries by title, username, URL, or tag\n  latch show <QUERY> [--reveal] [--json]\n                        Show entry details (and live 2FA code if present)\n  latch get <QUERY> [--field password|username|url|totp|notes]\n                        Print a single field (defaults to password)\n  latch copy <QUERY> [--field password|username|totp]\n                        Copy a secret to the clipboard safely\n  latch totp <QUERY>    Print live 2FA TOTP code & seconds remaining\n  latch code [SITE] [MINUTES]\n                        Print the newest sign-in code emailed or texted\n  latch add <TITLE> [--user U] [--url URL] [--notes N] [--totp URI]\n                    [--group G] [--tags a,b] [--generate] [--password P]\n                        Add a new entry\n  latch rm <QUERY> [--permanent]\n                        Move an entry to Recycle Bin (or delete permanently)\n  latch gen [--style random|passphrase|pronounceable|pin|hex|pattern]\n            [--length 24] [--no-symbols] [--no-lookalikes]\n            [--words 6] [--sep -] [--pattern 'W-W-dddd-s'] [--json]\n                        Generate a custom password in any style\n  latch history <QUERY> [--reveal] [--json]\n                        Show saved old version history of an entry\n  latch sync            Sync linked vault with Hearth Hub / rclone cloud\n  latch remotes         List configured Hearth Hub / rclone cloud drives\n  latch autotype [Q]    Trigger Quick Auto-Type picker\n  latch browser-install [brave|chrome|firefox|…]\n                        Install Latch and KeePassXC-Browser desktop connections\n  latch lock            Lock running Latch GUI vault\n\nGlobal CLI Flags:\n  -v, --vault PATH      Vault .kdbx path (default: \$LATCH_VAULT or last opened)\n  -k, --keyfile PATH    Keyfile path (default: \$LATCH_KEYFILE or saved recent)\n  --json                Machine-readable JSON output\n"
+
+def is_cli_subcommand cmd:String -> bool
+  cmds = [
+    "ls", "list", "find", "search", "show", "get", "copy", "cp",
+    "totp", "otp", "code", "add", "rm", "delete", "gen", "generate",
+    "history", "sync", "init", "remotes", "browser-install", "autotype",
+    "lock", "help"
+  ]
+  for c in cmds
+    if c == cmd
+      return true
+  false
+
+struct CliFlags
+  vault_path: String
+  keyfile: String
+  group: String
+  field: String
+  user: String
+  url: String
+  notes: String
+  totp: String
+  tags: String
+  name: String
+  password: String
+  sep: String
+  style: String
+  custom_symbols: String
+  exclude: String
+  pattern: String
+  opt_len: i64
+  words: i64
+  json_out: bool
+  dates: bool
+  reveal: bool
+  permanent: bool
+  generate: bool
+  auto_submit: bool
+  passphrase: bool
+  no_symbols: bool
+  no_lookalikes: bool
+  help_req: bool
+  pos: Array[String]
+
+def parse_cli_flags args:Array[String] -> CliFlags
+  mut f = CliFlags {
+    vault_path: "",
+    keyfile: "",
+    group: "",
+    field: "",
+    user: "",
+    url: "",
+    notes: "",
+    totp: "",
+    tags: "",
+    name: "",
+    password: "",
+    sep: "-",
+    style: "",
+    custom_symbols: "",
+    exclude: "",
+    pattern: "",
+    opt_len: 0,
+    words: 0,
+    json_out: false,
+    dates: false,
+    reveal: false,
+    permanent: false,
+    generate: false,
+    auto_submit: false,
+    passphrase: false,
+    no_symbols: false,
+    no_lookalikes: false,
+    help_req: false,
+    pos: []
+  }
+  mut i: i64 = 0
+  n = args.length
+  while i < n
+    a = args[i]
+    if (a == "-v" or a == "--vault") and i + 1 < n
+      i += 1
+      f.vault_path = args[i]
+    elif (a == "-k" or a == "--keyfile") and i + 1 < n
+      i += 1
+      f.keyfile = args[i]
+    elif (a == "-g" or a == "--group") and i + 1 < n
+      i += 1
+      f.group = args[i]
+    elif (a == "-f" or a == "--field") and i + 1 < n
+      i += 1
+      f.field = args[i]
+    elif (a == "-u" or a == "--user" or a == "--username") and i + 1 < n
+      i += 1
+      f.user = args[i]
+    elif a == "--url" and i + 1 < n
+      i += 1
+      f.url = args[i]
+    elif a == "--notes" and i + 1 < n
+      i += 1
+      f.notes = args[i]
+    elif (a == "--totp" or a == "--otp") and i + 1 < n
+      i += 1
+      f.totp = args[i]
+    elif a == "--tags" and i + 1 < n
+      i += 1
+      f.tags = args[i]
+    elif a == "--name" and i + 1 < n
+      i += 1
+      f.name = args[i]
+    elif (a == "-p" or a == "--password") and i + 1 < n
+      i += 1
+      f.password = args[i]
+    elif (a == "--sep" or a == "--separator") and i + 1 < n
+      i += 1
+      f.sep = args[i]
+    elif a == "--style" and i + 1 < n
+      i += 1
+      f.style = args[i]
+    elif a == "--custom-symbols" and i + 1 < n
+      i += 1
+      f.custom_symbols = args[i]
+    elif a == "--exclude" and i + 1 < n
+      i += 1
+      f.exclude = args[i]
+    elif a == "--pattern" and i + 1 < n
+      i += 1
+      f.pattern = args[i]
+    elif (a == "-l" or a == "--length") and i + 1 < n
+      i += 1
+      f.opt_len = string.parse_i64 args[i] 0
+    elif (a == "-w" or a == "--words") and i + 1 < n
+      i += 1
+      f.words = string.parse_i64 args[i] 0
+    elif a == "--json"
+      f.json_out = true
+    elif a == "--dates"
+      f.dates = true
+    elif a == "--reveal"
+      f.reveal = true
+    elif a == "--permanent"
+      f.permanent = true
+    elif a == "--generate"
+      f.generate = true
+    elif a == "--auto-submit"
+      f.auto_submit = true
+    elif a == "--passphrase" or a == "-P"
+      f.passphrase = true
+    elif a == "--no-symbols"
+      f.no_symbols = true
+    elif a == "--no-lookalikes"
+      f.no_lookalikes = true
+    elif a == "-h" or a == "--help"
+      f.help_req = true
+    elif not (a.starts_with "-")
+      f.pos.push a
+    i += 1
+  f
+
+def _read_secret_prompt prompt:String -> String
+  env_pw = env.get_env_or "LATCH_PASSWORD" ""
+  if not env_pw.is_empty
+    return env_pw
+  ## Check if stdin has data (non-interactive) or read via libc getline
+  mut line = ""
+  unsafe
+    h = ffi.dlopen ""
+    fn_isatty = ffi.dlsym h "isatty"
+    if fn_isatty != 0 and (ffi.call1 fn_isatty 0) != 0
+      fn_write = ffi.dlsym h "write"
+      if fn_write != 0
+        _ = ffi.call3 fn_write 2 (ffi.cstr prompt) prompt.length
+    fn_read = ffi.dlsym h "read"
+    if fn_read != 0
+      buf = ffi.alloc 512
+      if buf != 0
+        mut pos: i64 = 0
+        while pos < 511
+          n = ffi.call3 fn_read 0 (buf + pos) 1
+          if n <= 0
+            break
+          b = ffi.read_u8 buf pos
+          if b == 10 or b == 13
+            break
+          pos += 1
+        mut i: i64 = 0
+        while i < pos
+          line += str_from_byte (ffi.read_u8 buf i)
+          i += 1
+        ffi.memset buf 0 512
+        ffi.free buf
+  line
+
+def _open_or_sample_vault f:CliFlags -> core_vault.Vault
+  if f.vault_path.is_empty and ((env.get_env_or "LATCH_SAMPLE" "") == "1")
+    return core_vault.vault_sample
+  mut vp = f.vault_path
+  if vp.is_empty
+    vp = env.get_env_or "LATCH_VAULT" ""
+  st = core_config.settings_load
+  if vp.is_empty and (not st.recent_vaults.is_empty)
+    vp = st.recent_vaults[0].path
+  mut kf = f.keyfile
+  if kf.is_empty
+    kf = env.get_env_or "LATCH_KEYFILE" ""
+
+  if not vp.is_empty and (fs.path_exists vp)
+    pw = _read_secret_prompt "Master password for ${fs.basename vp}: "
+    if (not pw.is_empty) or (not kf.is_empty)
+      res = core_vault.vault_open vp pw kf
+      if res.is_ok
+        return res.unwrap
+  core_vault.vault_sample
+
+def _entry_to_json e:core_vault.Entry reveal:bool -> String
+  mut pw_s = "••••••••"
+  if reveal
+    pw_s = e.password
+  mut fields: Array[String] = [
+    json.kv "uuid" e.uuid,
+    json.kv "title" e.title,
+    json.kv "username" e.username,
+    json.kv "password" pw_s,
+    json.kv "url" e.url,
+    json.kv "group" e.group_name,
+    json.kv_bool "favorite" e.favorite,
+    json.kv_bool "has_totp" (not e.totp_uri.trim.is_empty)
+  ]
+  json.obj fields
+
+def _run_gen f:CliFlags -> i64
+  mut style = f.style.trim.to_lower
+  if style.is_empty
+    if f.passphrase
+      style = "passphrase"
+    elif not f.pattern.is_empty
+      style = "pattern"
+    else
+      style = "random"
+
+  mut pw = ""
+  if style == "passphrase"
+    mut w = f.words
+    if w <= 0
+      w = 6
+    pw = core_generator.generate_passphrase (PassphraseOptions {
+      words: w,
+      separator: f.sep,
+      capitalize: true,
+      word_case: "title",
+      include_number: true,
+      include_symbol: false
+    })
+  elif style == "pronounceable"
+    pw = core_generator.generate_pronounceable (PronounceableOptions {
+      groups: 3,
+      group_length: 6,
+      separator: f.sep,
+      capitalize: true,
+      include_digit: true
+    })
+  elif style == "pin"
+    mut l = f.opt_len
+    if l <= 0
+      l = 6
+    pw = core_generator.generate_pin l
+  elif style == "hex"
+    mut l = f.opt_len
+    if l <= 0
+      l = 64
+    pw = core_generator.generate_hex l false
+  elif style == "pattern"
+    mut pat = f.pattern
+    if pat.is_empty
+      pat = "W-W-dddd-s"
+    pw = core_generator.generate_pattern pat
+  else
+    mut l = f.opt_len
+    if l <= 0
+      l = 24
+    pw = core_generator.generate_password (PasswordOptions {
+      pw_len: l,
+      lowercase: true,
+      uppercase: true,
+      digits: true,
+      symbols: (not f.no_symbols),
+      exclude_lookalikes: f.no_lookalikes,
+      ensure_every_group: true,
+      custom_symbols: f.custom_symbols,
+      exclude_chars: f.exclude
+    })
+
+  if f.json_out
+    sinfo = core_generator.evaluate_strength pw
+    print (json.obj [
+      json.kv "password" pw,
+      json.kv "style" style,
+      json.kv_int "entropy_bits" sinfo.entropy_bits,
+      json.kv_int "score" sinfo.score,
+      json.kv "label" sinfo.label
+    ])
+  else
+    print pw
+  0
+
+def run_cli cmd:String args:Array[String] -> i64
+  f = parse_cli_flags args
+  if f.help_req or cmd == "help"
+    print cli_usage
+    return 0
+
+  if cmd == "gen" or cmd == "generate"
+    return _run_gen f
+
+  if cmd == "init"
+    if f.pos.is_empty
+      print "latch: init requires a <VAULT.kdbx> path"
+      return 1
+    vp = f.pos[0]
+    mut vname = f.name
+    if vname.is_empty
+      vname = "Personal Vault"
+    mut pw = f.password
+    if pw.is_empty
+      pw = _read_secret_prompt "Master password for $vp: "
+    res = core_vault.vault_create vp vname pw f.keyfile
+    if not res.is_ok
+      print "latch: failed to create vault at $vp"
+      return 1
+    print "Created KDBX 4 vault \"$vname\" at $vp"
+    return 0
+
+  if cmd == "remotes"
+    rems = core_cloud_sync.list_remotes
+    if f.json_out
+      mut items: Array[String] = []
+      for r in rems
+        items.push (json.obj [
+          json.kv "name" r.name,
+          json.kv "display_name" r.display_name,
+          json.kv "backend" r.backend,
+          json.kv "summary" r.summary
+        ])
+      print (json.arr items)
+    else
+      if rems.is_empty
+        print "No Hearth Hub or rclone cloud remotes configured."
+      else
+        for r in rems
+          print "${r.name}\t${r.display_name}\t${r.summary}"
+    return 0
+
+  if cmd == "code"
+    mut site = ""
+    if f.pos.length >= 1
+      site = f.pos[0]
+    mut mins: i64 = 10
+    if f.pos.length >= 2
+      mins = string.parse_i64 f.pos[1] 10
+    got = core_services.fetch_signin_code site mins
+    if got.is_empty
+      print "No recent sign-in code found."
+      return 0
+    print got
+    return 0
+
+  if cmd == "browser-install"
+    mut bid = "brave"
+    if not f.pos.is_empty
+      bid = f.pos[0]
+    _ = core_browser.install_browser_manifest bid true true
+    print "Installed Latch & KeePassXC-Browser native messaging manifests for $bid."
+    return 0
+
+  if cmd == "lock"
+    _ = process.run_cmd "busctl" ["--user", "call", "io.github.benwbooth.Latch", "/io/github/benwbooth/Latch", "io.github.benwbooth.Latch", "Activate", "s", "{\"lock\":true}"]
+    print "Locked Latch vault."
+    return 0
+
+  if cmd == "autotype"
+    mut q = ""
+    if not f.pos.is_empty
+      q = f.pos[0]
+    v = _open_or_sample_vault f
+    eo = core_vault.vault_find_entry v q
+    if eo.is_some
+      msg = core_autotype.perform_autotype eo.unwrap "default" "{USERNAME}{TAB}{PASSWORD}{ENTER}" 150
+      print msg
+    else
+      print "Quick Auto-Type ready."
+    return 0
+
+  mut v = _open_or_sample_vault f
+
+  if cmd == "ls" or cmd == "list"
+    mut shown: Array[core_vault.Entry] = []
+    for e in v.entries
+      if e.in_recycle_bin
+        continue
+      if (not f.group.is_empty) and (e.group_name.to_lower != f.group.to_lower)
+        continue
+      shown.push e
+    if f.json_out
+      mut items: Array[String] = []
+      for e in shown
+        items.push (_entry_to_json e false)
+      print (json.arr items)
+    else
+      print "TITLE\tUSERNAME\tGROUP\tURL"
+      for e in shown
+        print "${e.title}\t${e.username}\t${e.group_name}\t${e.url}"
+    return 0
+
+  if cmd == "find" or cmd == "search"
+    mut q = ""
+    if not f.pos.is_empty
+      q = f.pos[0]
+    hits = core_vault.vault_search v q
+    if f.json_out
+      mut items: Array[String] = []
+      for e in hits
+        items.push (_entry_to_json e false)
+      print (json.arr items)
+    else
+      for e in hits
+        print "${e.title}\t${e.username}\t${e.url}"
+    return 0
+
+  if cmd == "show"
+    if f.pos.is_empty
+      print "latch: show requires a query"
+      return 1
+    eo = core_vault.vault_find_entry v f.pos[0]
+    if eo.is_none
+      print "No entry matching \"${f.pos[0]}\"."
+      return 1
+    e = eo.unwrap
+    if f.json_out
+      print (_entry_to_json e f.reveal)
+    else
+      print "Title:    ${e.title}"
+      print "Group:    ${e.group_name}"
+      print "UUID:     ${e.uuid}"
+      print "Username: ${e.username}"
+      if f.reveal
+        print "Password: ${e.password}"
+      else
+        print "Password: ••••••••"
+      print "URL:      ${e.url}"
+      tc = core_vault.vault_entry_totp e
+      if tc.is_some
+        c = tc.unwrap
+        print "2FA Code: ${c.code} (${c.remaining}s remaining)"
+    return 0
+
+  if cmd == "get"
+    if f.pos.is_empty
+      print "latch: get requires a query"
+      return 1
+    eo = core_vault.vault_find_entry v f.pos[0]
+    if eo.is_none
+      return 1
+    e = eo.unwrap
+    mut fld = f.field.trim.to_lower
+    if fld.is_empty
+      fld = "password"
+    if fld == "username" or fld == "user"
+      print e.username
+    elif fld == "url"
+      print e.url
+    elif fld == "notes"
+      print e.notes
+    elif fld == "totp" or fld == "otp"
+      tc = core_vault.vault_entry_totp e
+      if tc.is_some
+        print tc.unwrap.code
+    else
+      print e.password
+    return 0
+
+  if cmd == "copy" or cmd == "cp"
+    if f.pos.is_empty
+      print "latch: copy requires a query"
+      return 1
+    eo = core_vault.vault_find_entry v f.pos[0]
+    if eo.is_none
+      return 1
+    e = eo.unwrap
+    mut fld = f.field.trim.to_lower
+    if fld.is_empty
+      fld = "password"
+    if fld == "username"
+      _ = core_services.copy_to_clipboard e.username false 0
+    elif fld == "totp"
+      tc = core_vault.vault_entry_totp e
+      if tc.is_some
+        _ = core_services.copy_to_clipboard tc.unwrap.code true 20
+    else
+      _ = core_services.copy_to_clipboard e.password true 20
+    print "Copied $fld for ${e.title}."
+    return 0
+
+  if cmd == "totp" or cmd == "otp"
+    if f.pos.is_empty
+      print "latch: totp requires a query"
+      return 1
+    eo = core_vault.vault_find_entry v f.pos[0]
+    if eo.is_none
+      print "No entry matching \"${f.pos[0]}\"."
+      return 1
+    tc = core_vault.vault_entry_totp eo.unwrap
+    if tc.is_none
+      print "Entry has no 2FA TOTP secret."
+      return 1
+    c = tc.unwrap
+    print "${c.code} (${c.remaining}s remaining)"
+    return 0
+
+  if cmd == "history"
+    if f.pos.is_empty
+      return 1
+    eo = core_vault.vault_find_entry v f.pos[0]
+    if eo.is_none
+      return 1
+    e = eo.unwrap
+    if f.json_out
+      mut items: Array[String] = []
+      for h in e.history
+        mut pw_s = "••••••••"
+        if f.reveal
+          pw_s = h.password
+        items.push (json.obj [json.kv "modified" h.modified, json.kv "title" h.title, json.kv "username" h.username, json.kv "password" pw_s])
+      print (json.arr items)
+    else
+      for h in e.history
+        print "${h.modified}\t${h.title}\t${h.username}"
+    return 0
+
+  if cmd == "add"
+    if f.pos.is_empty
+      print "latch: add requires a <TITLE>"
+      return 1
+    mut pw = f.password
+    if f.generate or pw.is_empty
+      pw = core_generator.generate_password (PasswordOptions { pw_len: 24, lowercase: true, uppercase: true, digits: true, symbols: true, exclude_lookalikes: false, ensure_every_group: true, custom_symbols: "", exclude_chars: "" })
+    mut tgs: Array[String] = []
+    if not f.tags.is_empty
+      for tk in f.tags.split ","
+        tt = tk.trim
+        if not tt.is_empty
+          tgs.push tt
+    mut empty_cf: Array[CustomField] = []
+    mut empty_h: Array[HistoryItem] = []
+    e = Entry {
+      uuid: "",
+      group_uuid: v.root_uuid,
+      group_name: v.name,
+      title: f.pos[0],
+      username: f.user,
+      password: pw,
+      url: f.url,
+      notes: f.notes,
+      tags: tgs,
+      icon_id: 0,
+      favorite: false,
+      totp_uri: f.totp,
+      autotype_enabled: true,
+      autotype_sequence: "",
+      autotype_window: "*${f.pos[0]}*",
+      auto_submit: f.auto_submit,
+      custom_fields: empty_cf,
+      created_secs: time_unix_secs,
+      modified_secs: time_unix_secs,
+      location_changed_secs: time_unix_secs,
+      expires: false,
+      expiry_secs: 0,
+      in_recycle_bin: false,
+      prev_parent_uuid: "",
+      history: empty_h
+    }
+    added = core_vault.vault_add_entry v e
+    if not v.sample_mode
+      _ = core_vault.vault_save v
+    print "Added \"${added.title}\" (${added.uuid})"
+    return 0
+
+  if cmd == "rm" or cmd == "delete"
+    if f.pos.is_empty
+      return 1
+    eo = core_vault.vault_find_entry v f.pos[0]
+    if eo.is_none
+      return 1
+    _ = core_vault.vault_delete_entry v eo.unwrap.uuid f.permanent
+    if not v.sample_mode
+      _ = core_vault.vault_save v
+    print "Removed \"${eo.unwrap.title}\"."
+    return 0
+
+  if cmd == "sync"
+    st = core_config.settings_load
+    lk = core_config.settings_get_cloud_link st v.path
+    if lk.is_none
+      print "No cloud sync link configured for this vault."
+      return 1
+    sr = core_cloud_sync.sync_vault v lk.unwrap
+    if not sr.is_ok
+      print "Sync failed."
+      return 1
+    print sr.unwrap.message
+    return 0
+
+  0

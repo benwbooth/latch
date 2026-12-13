@@ -1,0 +1,158 @@
+## Hearth Hub & rclone two-way native cloud sync (with KDBX entry-level merge and backups).
+import fs
+import process
+import string
+import json
+import error
+from error import AppError
+import core_paths
+import core_security
+import core_config
+import core_vault
+import core_json
+
+struct RcloneRemote
+  name: String
+  display_name: String
+  backend: String
+  rtype: String
+  summary: String
+
+struct RemoteItem
+  name: String
+  path: String
+  is_dir: bool
+  size: i64
+  mod_time: String
+
+struct SyncResult
+  status: String
+  remote: String
+  remote_path: String
+  synced_at: String
+  message: String
+
+def rclone_available -> bool
+  not (process.which "rclone").is_empty
+
+def list_remotes -> Array[RcloneRemote]
+  mut out: Array[RcloneRemote] = []
+  ## 1. Check Hearth Hub cloud accounts if configured
+  hp = core_paths.hearth_settings_path
+  if fs.path_exists hp
+    raw = (fs.read_text hp) ?? ""
+    if not raw.is_empty
+      jv = core_json.parse_json raw
+      accs = core_json.j_get jv "cloudAccounts"
+      if (core_json.j_kind accs) == "arr"
+        for a in (core_json.j_items accs)
+          aid = core_json.j_str_or (core_json.j_get a "id") ""
+          email = core_json.j_str_or (core_json.j_get a "email") ""
+          prov = core_json.j_str_or (core_json.j_get a "provider") "google"
+          if not aid.is_empty
+            mut label = "Hearth Drive ($aid)"
+            if not email.is_empty
+              label = "Google Drive ($email)"
+            out.push (RcloneRemote {
+              name: "hearth-google:$aid",
+              display_name: label,
+              backend: "hearth-google",
+              rtype: prov,
+              summary: "Hearth Cloud Drive"
+            })
+  ## 2. Query rclone listremotes --long
+  if rclone_available
+    res = process.run_cmd "rclone" ["listremotes", "--long"]
+    if res.is_ok
+      for ln in res.unwrap.lines
+        t = ln.trim
+        if t.is_empty
+          continue
+        colon = string.index_of t ":"
+        if colon > 0
+          rname = t[0:colon].trim
+          rtype = t[(colon + 1):].trim
+          out.push (RcloneRemote {
+            name: rname,
+            display_name: rname,
+            backend: rtype,
+            rtype,
+            summary: "rclone · $rtype"
+          })
+  out
+
+def list_remote_items remote:String subpath:String -> Array[RemoteItem]
+  mut out: Array[RemoteItem] = []
+  if remote.is_empty or (not rclone_available)
+    return out
+  mut target = "${remote}:"
+  if not subpath.trim.is_empty
+    target = "${remote}:${subpath.trim}"
+  res = process.run_cmd "rclone" ["lsjson", target]
+  if not res.is_ok
+    return out
+  jv = core_json.parse_json res.unwrap
+  if (core_json.j_kind jv) != "arr"
+    return out
+  for it in (core_json.j_items jv)
+    nm = core_json.j_str_or (core_json.j_get it "Name") ""
+    pt = core_json.j_str_or (core_json.j_get it "Path") nm
+    isdir = core_json.j_bool_or (core_json.j_get it "IsDir") false
+    sz = core_json.j_int_or (core_json.j_get it "Size") 0
+    mt = core_json.j_str_or (core_json.j_get it "ModTime") ""
+    mut full_p = pt
+    if not subpath.trim.is_empty and (not (pt.starts_with subpath.trim))
+      full_p = "${subpath.trim}/$pt"
+    if isdir or (nm.to_lower.ends_with ".kdbx")
+      out.push (RemoteItem { name: nm, path: full_p, is_dir: isdir, size: sz, mod_time: mt })
+  out
+
+def sync_vault inout v:core_vault.Vault link:core_config.CloudSyncLink -> SyncResult ! AppError
+  if v.sample_mode
+    fail "Cannot sync the built-in sample vault."
+  if v.path.is_empty
+    fail "Vault has no local path."
+  if not rclone_available
+    fail "rclone is not installed on PATH."
+
+  core_security.backup_vault_file v.path "presync" 5
+  tmp_remote = "/tmp/latch_sync_${time_unix_secs}.kdbx"
+  spec = "${link.remote}:${link.remote_path}"
+  dl = process.run_cmd "rclone" ["copyto", spec, tmp_remote]
+  mut msg = "Uploaded vault to ${link.remote_path}."
+  if dl.is_ok and (fs.path_exists tmp_remote)
+    ro = core_vault.vault_open tmp_remote v.password v.keyfile_path
+    _ = fs.remove_file tmp_remote
+    if ro.is_ok
+      rv = ro.unwrap
+      ms = core_vault.vault_merge v rv
+      if ms.changed
+        msg = "Merged (+${ms.added_entries} added, ${ms.updated_entries} updated, ${ms.deleted_entries} deleted)."
+      else
+        msg = "Synced with ${link.display_name} (up to date)."
+    else
+      msg = "Remote vault key mismatch; kept local vault."
+
+  sv = core_vault.vault_save v
+  if not sv.is_ok
+    fail "Failed to save local vault before upload."
+  ul = process.run_cmd "rclone" ["copyto", v.path, spec]
+  if not ul.is_ok
+    fail "Upload to $spec failed."
+  SyncResult {
+    status: "ok",
+    remote: link.remote,
+    remote_path: link.remote_path,
+    synced_at: "${time_unix_secs}",
+    message: msg
+  }
+
+def pull_vault remote:String remote_path:String local_dest:String -> String ! AppError
+  if not rclone_available
+    fail "rclone is not installed on PATH."
+  spec = "${remote}:${remote_path}"
+  _ = fs.mkdir_p (fs.parent_dir local_dest)
+  dl = process.run_cmd "rclone" ["copyto", spec, local_dest]
+  if not dl.is_ok or (not (fs.path_exists local_dest))
+    fail "Download failed from $spec"
+  local_dest

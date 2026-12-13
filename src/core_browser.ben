@@ -1,0 +1,153 @@
+## KeePassXC-Browser / Latch Browser IPC server, native messaging manifest installer & URL matching.
+import fs
+import env
+import process
+import json
+import string
+import core_paths
+import core_security
+import core_vault
+
+struct BrowserInfo
+  id: String
+  name: String
+  detected: bool
+  installed: bool
+  keepassxc_compat_installed: bool
+
+struct BrowserServer
+  socket_path: String
+  compat_socket_path: String
+  running: bool
+
+def browser_server_new -> BrowserServer
+  BrowserServer {
+    socket_path: core_paths.browser_socket_path,
+    compat_socket_path: core_paths.keepassxc_compat_socket_path,
+    running: false
+  }
+
+def _native_messaging_dirs browser_id:String -> String
+  home = env.get_env_or "HOME" "/home/ben"
+  if browser_id == "brave"
+    return "$home/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts"
+  if browser_id == "chrome"
+    return "$home/.config/google-chrome/NativeMessagingHosts"
+  if browser_id == "chromium"
+    return "$home/.config/chromium/NativeMessagingHosts"
+  if browser_id == "vivaldi"
+    return "$home/.config/vivaldi/NativeMessagingHosts"
+  if browser_id == "edge"
+    return "$home/.config/microsoft-edge/NativeMessagingHosts"
+  if browser_id == "firefox"
+    return "$home/.mozilla/native-messaging-hosts"
+  if browser_id == "librewolf"
+    return "$home/.librewolf/native-messaging-hosts"
+  "$home/.config/google-chrome/NativeMessagingHosts"
+
+def _browser_binary_exists browser_id:String -> bool
+  if browser_id == "brave"
+    return (not (process.which "brave").is_empty) or (not (process.which "brave-browser").is_empty) or (fs.path_exists "/home/ben/.config/BraveSoftware")
+  if browser_id == "chrome"
+    return (not (process.which "google-chrome").is_empty) or (not (process.which "google-chrome-stable").is_empty)
+  if browser_id == "chromium"
+    return not (process.which "chromium").is_empty
+  if browser_id == "firefox"
+    return (not (process.which "firefox").is_empty) or (fs.path_exists "/home/ben/.mozilla")
+  if browser_id == "librewolf"
+    return not (process.which "librewolf").is_empty
+  if browser_id == "vivaldi"
+    return not (process.which "vivaldi").is_empty
+  if browser_id == "edge"
+    return not (process.which "microsoft-edge").is_empty
+  false
+
+def detect_browsers -> Array[BrowserInfo]
+  ids = ["brave", "chrome", "chromium", "firefox", "librewolf", "vivaldi", "edge"]
+  names = ["Brave", "Google Chrome", "Chromium", "Firefox", "LibreWolf", "Vivaldi", "Microsoft Edge"]
+  mut out: Array[BrowserInfo] = []
+  mut i: i64 = 0
+  while i < ids.length
+    bid = ids[i]
+    nm = names[i]
+    dir = _native_messaging_dirs bid
+    inst = fs.path_exists "$dir/io.github.benwbooth.latch.json"
+    kpxc = fs.path_exists "$dir/org.keepassxc.keepassxc_browser.json"
+    out.push (BrowserInfo {
+      id: bid,
+      name: nm,
+      detected: _browser_binary_exists bid,
+      installed: inst,
+      keepassxc_compat_installed: kpxc
+    })
+    i += 1
+  out
+
+def proxy_binary_path -> String
+  p1 = process.which "latch-proxy"
+  if not p1.is_empty
+    return p1
+  "/home/ben/src/latch-ben/out/latch_ben"
+
+def install_browser_manifest browser_id:String enable_latch:bool enable_kpxc:bool -> bool
+  dir = _native_messaging_dirs browser_id
+  _ = fs.mkdir_p dir
+  px = proxy_binary_path
+  is_ff = browser_id == "firefox" or browser_id == "librewolf"
+
+  latch_file = "$dir/io.github.benwbooth.latch.json"
+  if enable_latch
+    mut allowed = "\"allowed_origins\":[\"chrome-extension://oboonakemofpalcgghocfoadofidjkkk/\"]"
+    if is_ff
+      allowed = "\"allowed_extensions\":[\"latch-browser@benwbooth.github.io\"]"
+    body = json.obj [
+      json.kv "name" "io.github.benwbooth.latch",
+      json.kv "description" "Latch native messaging bridge",
+      json.kv "path" px,
+      json.kv "type" "stdio",
+      allowed
+    ]
+    _ = core_security.write_text_atomic_private latch_file body
+  else
+    _ = fs.remove_file latch_file
+
+  kpxc_file = "$dir/org.keepassxc.keepassxc_browser.json"
+  if enable_kpxc
+    mut allowed = "\"allowed_origins\":[\"chrome-extension://oboonakemofpalcgghocfoadofidjkkk/\",\"chrome-extension://pdffhmdngciaglkoonimfcmckehcpafo/\"]"
+    if is_ff
+      allowed = "\"allowed_extensions\":[\"keepassxc-browser@keepassxc.org\"]"
+    body = json.obj [
+      json.kv "name" "org.keepassxc.keepassxc_browser",
+      json.kv "description" "Latch KeePassXC-Browser native bridge",
+      json.kv "path" px,
+      json.kv "type" "stdio",
+      allowed
+    ]
+    _ = core_security.write_text_atomic_private kpxc_file body
+  else
+    _ = fs.remove_file kpxc_file
+  true
+
+def find_entries_by_url v:core_vault.Vault raw_url:String -> Array[core_vault.Entry]
+  mut host = raw_url.trim.to_lower
+  if host.starts_with "https://"
+    host = host[8:]
+  elif host.starts_with "http://"
+    host = host[7:]
+  slash = string.index_of host "/"
+  if slash >= 0
+    host = host[0:slash]
+  colon = string.index_of host ":"
+  if colon >= 0
+    host = host[0:colon]
+
+  mut out: Array[core_vault.Entry] = []
+  if host.is_empty
+    return out
+  for e in v.entries
+    if e.in_recycle_bin
+      continue
+    eu = e.url.trim.to_lower
+    if (eu.contains host) or (host.contains eu and not eu.is_empty)
+      out.push e
+  out

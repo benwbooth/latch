@@ -1,0 +1,177 @@
+## Pure-BenLang Native Messaging host (`latch-proxy`) connecting browser extensions
+## (Latch Browser and KeePassXC-Browser) to the running Latch desktop app.
+## Speaks Chrome/Firefox Native Messaging (4-byte native-endian u32 length prefix +
+## UTF-8 JSON payload on stdin/stdout) and relays JSON frames over Latch's per-user
+## Unix domain socket (`$XDG_RUNTIME_DIR/io.github.benwbooth.Latch.BrowserServer`).
+import ffi
+import env
+import fs
+import net
+import json
+import string
+
+def _read_exact fn_read:i64 fd:i64 buf:i64 want:i64 -> i64
+  mut got: i64 = 0
+  while got < want
+    n = unsafe
+      ffi.call3 fn_read fd (buf + got) (want - got)
+    if n <= 0
+      return got
+    got += n
+  got
+
+def _write_all fn_write:i64 fd:i64 buf:i64 len:i64 -> bool
+  mut sent: i64 = 0
+  while sent < len
+    n = unsafe
+      ffi.call3 fn_write fd (buf + sent) (len - sent)
+    if n <= 0
+      return false
+    sent += n
+  true
+
+def _write_native_msg fn_write:i64 payload:String -> bool
+  plen = payload.length
+  buf = unsafe
+    ffi.alloc (4 + plen)
+  if buf == 0
+    return false
+  unsafe
+    ffi.write_u8 buf 0 (plen & 255)
+    ffi.write_u8 buf 1 ((plen >> 8) & 255)
+    ffi.write_u8 buf 2 ((plen >> 16) & 255)
+    ffi.write_u8 buf 3 ((plen >> 24) & 255)
+  mut i: i64 = 0
+  while i < plen
+    b = str_byte_at payload i
+    unsafe
+      ffi.write_u8 buf (4 + i) b
+    i += 1
+  ok = _write_all fn_write 1 buf (4 + plen)
+  unsafe
+    ffi.free buf
+  ok
+
+def _read_native_msg fn_read:i64 -> String
+  hdr = unsafe
+    ffi.alloc 4
+  if hdr == 0
+    return ""
+  got = _read_exact fn_read 0 hdr 4
+  if got < 4
+    unsafe
+      ffi.free hdr
+    return ""
+  b0 = unsafe
+    ffi.read_u8 hdr 0
+  b1 = unsafe
+    ffi.read_u8 hdr 1
+  b2 = unsafe
+    ffi.read_u8 hdr 2
+  b3 = unsafe
+    ffi.read_u8 hdr 3
+  unsafe
+    ffi.free hdr
+  plen = b0 + (b1 << 8) + (b2 << 16) + (b3 << 24)
+  if plen <= 0 or plen > 1048576
+    return ""
+  pbuf = unsafe
+    ffi.alloc (plen + 1)
+  if pbuf == 0
+    return ""
+  pgot = _read_exact fn_read 0 pbuf plen
+  if pgot < plen
+    unsafe
+      ffi.free pbuf
+    return ""
+  out = unsafe
+    ffi.write_u8 pbuf plen 0
+    ffi.read_cstr pbuf
+  unsafe
+    ffi.free pbuf
+  out
+
+def _connect_latch -> i64
+  mut candidates: Array[String] = []
+  xrd = env.get_env_or "XDG_RUNTIME_DIR" ""
+  if not xrd.is_empty
+    candidates.push "$xrd/io.github.benwbooth.Latch.BrowserServer"
+    candidates.push "$xrd/app/org.keepassxc.KeePassXC/org.keepassxc.KeePassXC.BrowserServer"
+    candidates.push "$xrd/org.keepassxc.KeePassXC.BrowserServer"
+  candidates.push "/tmp/io.github.benwbooth.Latch.BrowserServer"
+  candidates.push "/tmp/org.keepassxc.KeePassXC.BrowserServer"
+  for p in candidates
+    if fs.path_exists p
+      fd = net.unix_connect p 250
+      if fd >= 0
+        return fd
+  -1
+
+def _extract_action payload:String -> String
+  key = "\"action\""
+  idx = string.index_of payload key
+  if idx < 0
+    return ""
+  rest = payload[(idx + key.length):]
+  q1 = string.index_of rest "\""
+  if q1 < 0
+    return ""
+  after_q1 = rest[(q1 + 1):]
+  q2 = string.index_of after_q1 "\""
+  if q2 < 0
+    return ""
+  after_q1[0:q2]
+
+def run_proxy -> i64
+  h = unsafe
+    ffi.dlopen "libc.so.6"
+  if h == 0
+    return 1
+  fn_read = unsafe
+    ffi.dlsym h "read"
+  fn_write = unsafe
+    ffi.dlsym h "write"
+  if fn_read == 0 or fn_write == 0
+    return 1
+
+  mut sock_fd: i64 = -1
+  while true
+    payload = _read_native_msg fn_read
+    if payload.is_empty
+      break
+    if sock_fd < 0
+      sock_fd = _connect_latch
+    if sock_fd < 0
+      act = _extract_action payload
+      err_json = json.obj [
+        json.kv "action" act,
+        json.kv "errorCode" "5",
+        json.kv "error" "Latch is not running or browser integration is disabled."
+      ]
+      if not (_write_native_msg fn_write err_json)
+        break
+      continue
+    w = net.unix_write sock_fd payload
+    if w <= 0
+      net.unix_close sock_fd
+      sock_fd = -1
+      act = _extract_action payload
+      err_json = json.obj [
+        json.kv "action" act,
+        json.kv "errorCode" "5",
+        json.kv "error" "Latch browser connection closed."
+      ]
+      if not (_write_native_msg fn_write err_json)
+        break
+      continue
+    reply = net.net_read sock_fd 65536
+    if reply.is_empty
+      net.unix_close sock_fd
+      sock_fd = -1
+      break
+    if not (_write_native_msg fn_write reply)
+      break
+
+  if sock_fd >= 0
+    net.unix_close sock_fd
+  0

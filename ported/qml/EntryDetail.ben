@@ -1,0 +1,929 @@
+## Auto-ported from EntryDetail.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml:EntryDetail.qml:7 (Rectangle)
+ui.Rect
+  id = ed
+  mut win: Any = None
+  color = Theme.window
+  entry: Any = win.selectedEntry
+  mut showPassword: bool = false
+  mut showDraftPassword: bool = false
+  mut liveTotp: Any = null
+  mut draftUuid: String = ""
+  mut draftGroupUuid: String = ""
+  mut draftTitle: String = ""
+  mut draftUsername: String = ""
+  mut draftPassword: String = ""
+  mut draftUrl: String = ""
+  mut draftNotes: String = ""
+  mut draftTotpUri: String = ""
+  mut draftTagsText: String = ""
+  mut draftAutoTypeSeq: String = ""
+  mut draftAutoTypeEnabled: bool = true
+  mut draftAutoSubmit: bool = false
+  mut draftFavorite: bool = false
+  mut draftCustomFields: Any = []
+  onEntryChanged = { showPassword = false showDraftPassword = false liveTotp = entry ? entry.totp : null }
+  # qml:EntryDetail.qml:39
+  def beginEdit e:Any -> Any
+    { showDraftPassword = false if(e) { draftUuid = e.uuid or "" draftGroupUuid = e.group_uuid or "" draftTitle = e.title or "" draftUsername = e.username or "" draftPassword = e.password or "" draftUrl = e.url or "" draftNotes = e.notes or "" draftTotpUri = e.totp_uri or "" draftTagsText =(e.tags or[]).filter(t => t.toLowerCase() != = "favorite").join(", ") draftAutoTypeSeq = e.autotype_sequence or "" draftAutoTypeEnabled = e.autotype_enabled != = false draftAutoSubmit = e.auto_submit == = true draftFavorite = e.favorite == = true draftCustomFields =(e.custom_fields or[]).map(cf =>({ key : cf.key, value : cf.value, protected : !!cf.protected })) } else { draftUuid = "" draftGroupUuid =(win.filterKind == = "group" and win.filterGroupUuid) ? win.filterGroupUuid : "" draftTitle = "" draftUsername = "" draftPassword = "" draftUrl = "" draftNotes = "" draftTotpUri = "" draftTagsText = "" draftAutoTypeSeq = "" draftAutoTypeEnabled = true draftAutoSubmit = false draftFavorite = false draftCustomFields =[] } win.editingEntry = true }
+  # qml:EntryDetail.qml:75
+  def saveEdit -> Any
+    { if(!draftTitle.trim()) { win.toast.show("Give this item a title first.") return } const tags = draftTagsText.split(",").map(s => s.trim()).filter(s => s.length > 0) const payload = { uuid : draftUuid or null, group_uuid : draftGroupUuid or null, title : draftTitle.trim(), username : draftUsername, password : draftPassword, url : draftUrl.trim(), notes : draftNotes, totp_uri : draftTotpUri.trim(), tags : tags, favorite : draftFavorite, autotype_enabled : draftAutoTypeEnabled, autotype_sequence : draftAutoTypeSeq.trim(), auto_submit : draftAutoSubmit, custom_fields : draftCustomFields } const cmd = draftUuid ? "update_entry" : "create_entry" win.api(cmd, payload, res => { win.editingEntry = false if(res and res.uuid) win.selectedUuid = res.uuid win.toast.show(draftUuid ? "Saved changes." : "Created entry.") }) }
+  # qml:EntryDetail.qml:106 (Timer)
+  ui.Timer
+    interval = 1000
+    repeat = true
+    running = win.unlocked and !win.editingEntry and !!ed.entry and ed.entry.has_totp == = true
+    onTriggered = { if(!ed.entry) return win.api("get_totp", { uuid : ed.entry.uuid }, r => { if(r) ed.liveTotp = r },() => { }) }
+  # qml:EntryDetail.qml:116
+  def strengthColor score:Any -> Any
+    { if(score >= 4) return "#30d158" if(score == = 3) return "#34c759" if(score == = 2) return "#ffd60a" if(score == = 1) return "#ff9f0a" return "#ff453a" }
+  # qml:EntryDetail.qml:124
+  def formatTotp code:Any -> Any
+    { if(!code) return "" if(code.length == = 6) return code.slice(0, 3) + " " + code.slice(3) return code }
+  FieldCard:
+    # qml:EntryDetail.qml:130 (Rectangle)
+    ui.Rect
+      mut label: String = ""
+      mut body: Any = inner.data
+      width = parent ? parent.width : 400
+      height = innerCol.implicitHeight + 20
+      radius = Theme.glassRadius - 2
+      color = Theme.field
+      border.width = 1
+      border.color = Theme.separator
+      # qml:EntryDetail.qml:139 (Column)
+      ui.Column
+        id = innerCol
+        anchors.left = parent.left
+        anchors.right = parent.right
+        anchors.top = parent.top
+        anchors.margins = 10
+        spacing = 4
+        # qml:EntryDetail.qml:144 (GLabel)
+        ui.GLabel
+          visible = label != = ""
+          text = label
+          font.pixelSize = Theme.caption
+          font.bold = true
+          color = Theme.fgSecondary
+        # qml:EntryDetail.qml:151 (Column)
+        ui.Column
+          id = inner
+          width = parent.width
+          spacing = 6
+  # qml:EntryDetail.qml:156 (EmptyState)
+  ui.EmptyState
+    visible = !ed.entry and !win.editingEntry
+    anchors.centerIn = parent
+    icon = "object-locked|changes-prevent"
+    title = "Select an Item"
+    detail = "Pick an entry from the list or press Ctrl+N to create a new login."
+  # qml:EntryDetail.qml:165 (Item)
+  ui.Box
+    visible = !!ed.entry and !win.editingEntry
+    anchors.fill = parent
+    # qml:EntryDetail.qml:169 (KineticWheel)
+    ui.KineticWheel
+      flickable = detailFlick
+    # qml:EntryDetail.qml:170 (Flickable)
+    ui.Scroll
+      id = detailFlick
+      anchors.fill = parent
+      contentHeight = detailCol.implicitHeight + 40
+      clip = true
+      boundsBehavior = Flickable.StopAtBounds
+      ScrollBar.vertical:
+        # qml:EntryDetail.qml:176 (GScrollBar)
+        ui.GScrollBar
+      # qml:EntryDetail.qml:178 (Column)
+      ui.Column
+        id = detailCol
+        width = detailFlick.width - 40
+        x = 20
+        y = 18
+        spacing = 12
+        # qml:EntryDetail.qml:185 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 10
+          # qml:EntryDetail.qml:189 (Column)
+          ui.Column
+            id = titleCol
+            width = parent.width
+            spacing = 3
+            # qml:EntryDetail.qml:194 (Item)
+            ui.Box
+              width = parent.width
+              height = titleLbl.implicitHeight
+              # qml:EntryDetail.qml:197 (GLabel)
+              ui.GLabel
+                id = titleLbl
+                anchors.left = parent.left
+                anchors.right = favStar.visible ? favStar.left : parent.right
+                anchors.rightMargin = favStar.visible ? 6 : 0
+                text = ed.entry ? ed.entry.title : ""
+                font.pixelSize = Theme.large
+                font.bold = true
+                wrapMode = Text.Wrap
+                elide = Text.ElideNone
+              # qml:EntryDetail.qml:208 (GLabel)
+              ui.GLabel
+                id = favStar
+                visible = ed.entry and ed.entry.favorite == = true
+                anchors.right = parent.right
+                anchors.verticalCenter = titleLbl.verticalCenter
+                text = "★"
+                font.pixelSize = Theme.title
+                color = "#ff9f0a"
+            # qml:EntryDetail.qml:218 (GLabel)
+            ui.GLabel
+              width = parent.width
+              text = { if(!ed.entry) return "" const parts =[] if(ed.entry.group_name and ed.entry.group_name.trim() != = "") parts.push(ed.entry.group_name.trim()) if(ed.entry.modified) parts.push("Updated " + ed.entry.modified) return parts.join(" · ") }
+              font.pixelSize = Theme.small
+              color = Theme.fgSecondary
+              wrapMode = Text.Wrap
+              elide = Text.ElideNone
+          # qml:EntryDetail.qml:234 (Flow)
+          ui.Flow
+            id = actionRow
+            width = parent.width
+            spacing = 6
+            # qml:EntryDetail.qml:240 (GButton)
+            ui.GButton
+              flat = false
+              iconName = "input-keyboard"
+              text = "Auto-Type"
+              tip = "Type username & password into the active window via RemoteDesktop API"
+              onClicked = { if(!ed.entry) return win.performAutoType(ed.entry.uuid, "default") }
+            # qml:EntryDetail.qml:250 (GButton)
+            ui.GButton
+              flat = false
+              iconName = "document-edit"
+              text = "Edit"
+              tip = "Edit this item (Ctrl+E)"
+              onClicked = ed.beginEdit(ed.entry)
+            # qml:EntryDetail.qml:257 (GButton)
+            ui.GButton
+              flat = false
+              visible = ed.entry and ed.entry.in_recycle_bin
+              iconName = "edit-undo"
+              text = "Restore"
+              onClicked = win.api("restore_entry", { uuid : ed.entry.uuid }
+            # qml:EntryDetail.qml:264 (GButton)
+            ui.GButton
+              flat = false
+              iconName = "edit-delete"
+              tint = Theme.danger
+              tip = ed.entry and ed.entry.in_recycle_bin ? "Delete permanently (Del)" : "Move to Recycle Bin (Del)"
+              onClicked = win.deleteEntry(ed.entry, false)
+        # qml:EntryDetail.qml:275 (FieldCard)
+        ui.FieldCard
+          visible = ed.entry and ed.entry.username != = ""
+          label = "USERNAME"
+          # qml:EntryDetail.qml:278 (Item)
+          ui.Box
+            width = parent.width
+            height = Math.max(28, userLbl.contentHeight + 4)
+            # qml:EntryDetail.qml:281 (TextEdit)
+            ui.TextEdit
+              id = userLbl
+              anchors.left = parent.left
+              anchors.right = copyUserBtn.left
+              anchors.rightMargin = 8
+              anchors.verticalCenter = parent.verticalCenter
+              text = ed.entry ? ed.entry.username : ""
+              textFormat = TextEdit.PlainText
+              readOnly = true
+              selectByMouse = true
+              selectByKeyboard = true
+              persistentSelection = true
+              wrapMode = TextEdit.Wrap
+              renderType = Text.NativeRendering
+              font.family = Theme.family
+              font.pixelSize = Theme.title
+              color = Theme.fg
+              selectionColor = Theme.accent
+              selectedTextColor = Theme.accentText
+              # qml:EntryDetail.qml:300 (TapHandler)
+              ui.MouseArea
+                acceptedButtons = Qt.RightButton
+                onTapped = point => userMenu.popup(userLbl, point.position.x, point.position.y)
+              # qml:EntryDetail.qml:304 (TextContextMenu)
+              ui.TextContextMenu
+                id = userMenu
+                target = userLbl
+                win = ed.win
+                copyAllLabel = "Copy Username"
+            # qml:EntryDetail.qml:311 (GButton)
+            ui.GButton
+              id = copyUserBtn
+              anchors.right = parent.right
+              anchors.verticalCenter = parent.verticalCenter
+              width = 28
+              height = 28
+              iconName = "edit-copy"
+              tip = "Copy Username (Ctrl+B)"
+              onClicked = { win.lt.copySecret(ed.entry.username, false) win.toast.show("Username copied.") }
+        # qml:EntryDetail.qml:327 (FieldCard)
+        ui.FieldCard
+          label = "PASSWORD"
+          # qml:EntryDetail.qml:329 (Item)
+          ui.Box
+            width = parent.width
+            height = Math.max(28, pwLbl.contentHeight + 4)
+            # qml:EntryDetail.qml:332 (TextEdit)
+            ui.TextEdit
+              id = pwLbl
+              anchors.left = parent.left
+              anchors.right = pwBtns.left
+              anchors.rightMargin = 8
+              anchors.verticalCenter = parent.verticalCenter
+              textFormat = TextEdit.PlainText
+              readOnly = true
+              selectByMouse = ed.showPassword
+              selectByKeyboard = ed.showPassword
+              persistentSelection = true
+              wrapMode = TextEdit.Wrap
+              renderType = Text.NativeRendering
+              font.family = Theme.mono
+              font.pixelSize = Theme.title
+              color = Theme.fg
+              selectionColor = Theme.accent
+              selectedTextColor = Theme.accentText
+              text = !ed.entry ? "" : ed.showPassword ? ed.entry.password : "••••••••••••••••"
+              mut ownsCopyKey: bool = true
+              Keys.onPressed = ev => { if(ed.showPassword and(ev.modifiers & Qt.ControlModifier) and ev.key == = Qt.Key_C) { const chunk = selectedText != = "" ? selectedText : text if(chunk != = "") { win.lt.copySecret(chunk, true) win.toast.show("Password copied.") ev.accepted = true } } }
+              # qml:EntryDetail.qml:363 (TapHandler)
+              ui.MouseArea
+                acceptedButtons = Qt.RightButton
+                onTapped = point => pwMenu.popup(pwLbl, point.position.x, point.position.y)
+              # qml:EntryDetail.qml:367 (MacMenu)
+              ui.MacMenu
+                id = pwMenu
+                dark = Theme.dark
+                accent = Theme.accent
+                iconUrl = (n, px) => Theme.iconUrl(n)
+                popupType = Popup.Item
+                # qml:EntryDetail.qml:373 (MacMenuItem)
+                ui.MacMenuItem
+                  visible = ed.showPassword and pwLbl.selectedText != = ""
+                  height = visible ? implicitHeight : 0
+                  text = "Copy Selection"
+                  icon.name = "edit-copy"
+                  shortcutText = "Ctrl+C"
+                  onTriggered = { win.lt.copySecret(pwLbl.selectedText, true) win.toast.show("Copied selection.") }
+                # qml:EntryDetail.qml:384 (MacMenuItem)
+                ui.MacMenuItem
+                  text = "Copy Password"
+                  icon.name = "edit-copy"
+                  shortcutText = "Ctrl+C"
+                  enabled = !!ed.entry and ed.entry.password != = ""
+                  onTriggered = { win.lt.copySecret(ed.entry.password, true) win.toast.show("Password copied (clears in " +(win.settings.clipboard_clear_secs or 20) + "s).") }
+                # qml:EntryDetail.qml:394 (MacMenuItem)
+                ui.MacMenuItem
+                  text = ed.showPassword ? "Hide Password" : "Reveal Password"
+                  icon.name = ed.showPassword ? "view-hidden|password-show-off" : "view-visible|password-show-on"
+                  onTriggered = ed.showPassword = !ed.showPassword
+                # qml:EntryDetail.qml:399 (MacMenuSeparator)
+                ui.MacMenuSeparator
+                # qml:EntryDetail.qml:400 (MacMenuItem)
+                ui.MacMenuItem
+                  text = "Auto-Type Password"
+                  icon.name = "input-keyboard"
+                  enabled = !!ed.entry and ed.entry.password != = ""
+                  onTriggered = win.performAutoType(ed.entry.uuid, "pass")
+                # qml:EntryDetail.qml:406 (MacMenuItem)
+                ui.MacMenuItem
+                  text = "Auto-Type Username & Password"
+                  icon.name = "input-keyboard"
+                  enabled = !!ed.entry
+                  onTriggered = win.performAutoType(ed.entry.uuid, "default")
+                # qml:EntryDetail.qml:412 (MacMenuSeparator)
+                ui.MacMenuSeparator
+                  visible = ed.showPassword
+                  height = visible ? implicitHeight : 0
+                # qml:EntryDetail.qml:416 (MacMenuItem)
+                ui.MacMenuItem
+                  visible = ed.showPassword
+                  height = visible ? implicitHeight : 0
+                  text = "Select All"
+                  icon.name = "edit-select-all"
+                  shortcutText = "Ctrl+A"
+                  onTriggered = { pwLbl.forceActiveFocus(); pwLbl.selectAll() }
+            # qml:EntryDetail.qml:426 (Row)
+            ui.Row
+              id = pwBtns
+              anchors.right = parent.right
+              anchors.verticalCenter = parent.verticalCenter
+              spacing = 4
+              # qml:EntryDetail.qml:431 (GButton)
+              ui.GButton
+                width = 28
+                height = 28
+                iconName = ed.showPassword ? "view-hidden|password-show-off" : "view-visible|password-show-on"
+                tip = ed.showPassword ? "Hide password" : "Reveal password"
+                onClicked = ed.showPassword = !ed.showPassword
+              # qml:EntryDetail.qml:437 (GButton)
+              ui.GButton
+                width = 28
+                height = 28
+                iconName = "edit-copy"
+                tip = "Copy Password (Ctrl+C — auto-clears & excluded from clipboard history)"
+                onClicked = { win.lt.copySecret(ed.entry.password, true) win.toast.show("Password copied (clears in " +(win.settings.clipboard_clear_secs or 20) + "s).") }
+          # qml:EntryDetail.qml:449 (Row)
+          ui.Row
+            visible = ed.entry and ed.entry.password != = ""
+            width = parent.width
+            spacing = 8
+            st: Any = (ed.entry and ed.entry.password_strength) ? ed.entry.password_strength :({ score : 0, label : "", entropy_bits : 0 }
+            # qml:EntryDetail.qml:454 (Rectangle)
+            ui.Rect
+              width = 110
+              height = 5
+              radius = 2.5
+              anchors.verticalCenter = parent.verticalCenter
+              color = Theme.separator
+              # qml:EntryDetail.qml:458 (Rectangle)
+              ui.Rect
+                width = parent.width * Math.min(1,((parent.parent.st.score or 0) + 1) / 5.0)
+                height = parent.height
+                radius = 2.5
+                color = ed.strengthColor(parent.parent.st.score or 0)
+            # qml:EntryDetail.qml:464 (GLabel)
+            ui.GLabel
+              text = (parent.st.label or "") + " · " + Math.round(parent.st.entropy_bits or 0) + " bits"
+              font.pixelSize = Theme.caption
+              color = ed.strengthColor(parent.st.score or 0)
+        # qml:EntryDetail.qml:473 (FieldCard)
+        ui.FieldCard
+          visible = ed.entry and ed.entry.has_totp == = true
+          label = "ONE-TIME PASSWORD (2FA / TOTP)"
+          # qml:EntryDetail.qml:476 (Item)
+          ui.Box
+            width = parent.width
+            height = Math.max(32, totpLbl.implicitHeight)
+            # qml:EntryDetail.qml:479 (GLabel)
+            ui.GLabel
+              id = totpLbl
+              anchors.left = parent.left
+              anchors.verticalCenter = parent.verticalCenter
+              font.family = Theme.mono
+              font.pixelSize = Math.round(22 * Theme.pt)
+              font.bold = true
+              color = Theme.accent
+              text = ed.formatTotp((ed.liveTotp or { }
+              # qml:EntryDetail.qml:488 (TapHandler)
+              ui.MouseArea
+                acceptedButtons = Qt.RightButton
+                onTapped = point => totpMenu.popup(totpLbl, point.position.x, point.position.y)
+              # qml:EntryDetail.qml:492 (MacMenu)
+              ui.MacMenu
+                id = totpMenu
+                dark = Theme.dark
+                accent = Theme.accent
+                iconUrl = (n, px) => Theme.iconUrl(n)
+                popupType = Popup.Item
+                # qml:EntryDetail.qml:498 (MacMenuItem)
+                ui.MacMenuItem
+                  text = "Copy 2FA Code"
+                  icon.name = "edit-copy"
+                  shortcutText = "Ctrl+T"
+                  onTriggered = { const code =(ed.liveTotp or { }).code or "" if(code) { win.lt.copySecret(code, true) win.toast.show("2FA code copied.") } }
+                # qml:EntryDetail.qml:510 (MacMenuItem)
+                ui.MacMenuItem
+                  text = "Auto-Type 2FA Code"
+                  icon.name = "input-keyboard"
+                  enabled = !!ed.entry
+                  onTriggered = win.performAutoType(ed.entry.uuid, "totp")
+            # qml:EntryDetail.qml:518 (Column)
+            ui.Column
+              anchors.left = totpLbl.right
+              anchors.leftMargin = 12
+              anchors.right = copyTotpBtn.left
+              anchors.rightMargin = 8
+              anchors.verticalCenter = parent.verticalCenter
+              spacing = 4
+              # qml:EntryDetail.qml:525 (GLabel)
+              ui.GLabel
+                width = parent.width
+                font.pixelSize = Theme.caption
+                color = Theme.fgSecondary
+                text = "Refreshes in " +((ed.liveTotp or { }
+              # qml:EntryDetail.qml:531 (Rectangle)
+              ui.Rect
+                width = Math.min(parent.width, 130)
+                height = 4
+                radius = 2
+                color = Theme.separator
+                # qml:EntryDetail.qml:534 (Rectangle)
+                ui.Rect
+                  frac: i64 = ((ed.liveTotp or { }
+                  ||:
+                  width = parent.width * frac
+                  height = parent.height
+                  radius = 2
+                  color = frac < 0.2 ? Theme.danger : Theme.accent
+            # qml:EntryDetail.qml:542 (GButton)
+            ui.GButton
+              id = copyTotpBtn
+              anchors.right = parent.right
+              anchors.verticalCenter = parent.verticalCenter
+              width = 28
+              height = 28
+              iconName = "edit-copy"
+              tip = "Copy 2FA Code (Ctrl+T)"
+              onClicked = { const code =(ed.liveTotp or { }).code or "" if(code) { win.lt.copySecret(code, true) win.toast.show("2FA code copied.") } }
+        # qml:EntryDetail.qml:561 (FieldCard)
+        ui.FieldCard
+          visible = ed.entry and ed.entry.url != = ""
+          label = "WEBSITE"
+          # qml:EntryDetail.qml:564 (Item)
+          ui.Box
+            width = parent.width
+            height = Math.max(28, urlLbl.contentHeight + 4)
+            # qml:EntryDetail.qml:567 (TextEdit)
+            ui.TextEdit
+              id = urlLbl
+              anchors.left = parent.left
+              anchors.right = urlBtns.left
+              anchors.rightMargin = 8
+              anchors.verticalCenter = parent.verticalCenter
+              text = ed.entry ? ed.entry.url : ""
+              textFormat = TextEdit.PlainText
+              readOnly = true
+              selectByMouse = true
+              selectByKeyboard = true
+              persistentSelection = true
+              wrapMode = TextEdit.WrapAnywhere
+              renderType = Text.NativeRendering
+              font.family = Theme.family
+              font.pixelSize = Theme.body
+              color = Theme.accent
+              selectionColor = Theme.accent
+              selectedTextColor = Theme.accentText
+              # qml:EntryDetail.qml:586 (TapHandler)
+              ui.MouseArea
+                acceptedButtons = Qt.RightButton
+                onTapped = point => urlMenu.popup(urlLbl, point.position.x, point.position.y)
+              # qml:EntryDetail.qml:590 (TextContextMenu)
+              ui.TextContextMenu
+                id = urlMenu
+                target = urlLbl
+                win = ed.win
+                copyAllLabel = "Copy URL"
+                openUrl = ed.entry ? ed.entry.url : ""
+            # qml:EntryDetail.qml:598 (Row)
+            ui.Row
+              id = urlBtns
+              anchors.right = parent.right
+              anchors.verticalCenter = parent.verticalCenter
+              spacing = 4
+              # qml:EntryDetail.qml:603 (GButton)
+              ui.GButton
+                width = 28
+                height = 28
+                iconName = "internet-web-browser|globe"
+                tip = "Open in browser"
+                onClicked = win.lt.openUrl(ed.entry.url)
+              # qml:EntryDetail.qml:609 (GButton)
+              ui.GButton
+                width = 28
+                height = 28
+                iconName = "edit-copy"
+                tip = "Copy URL (Ctrl+U)"
+                onClicked = { win.lt.copySecret(ed.entry.url, false); win.toast.show("URL copied.") }
+        # qml:EntryDetail.qml:620 (FieldCard)
+        ui.FieldCard
+          visible = ed.entry and ed.entry.notes != = ""
+          label = "NOTES"
+          # qml:EntryDetail.qml:623 (Item)
+          ui.Box
+            width = parent.width
+            height = Math.max(28, notesView.contentHeight + 4)
+            # qml:EntryDetail.qml:627 (TextEdit)
+            ui.TextEdit
+              id = notesView
+              anchors.left = parent.left
+              anchors.right = notesCopyBtn.left
+              anchors.rightMargin = 8
+              anchors.top = parent.top
+              anchors.topMargin = 2
+              text = ed.entry ? ed.entry.notes : ""
+              textFormat = TextEdit.PlainText
+              readOnly = true
+              selectByMouse = true
+              selectByKeyboard = true
+              persistentSelection = true
+              wrapMode = TextEdit.Wrap
+              renderType = Text.NativeRendering
+              font.family = Theme.family
+              font.pixelSize = Theme.body
+              color = Theme.fg
+              selectionColor = Theme.accent
+              selectedTextColor = Theme.accentText
+              mut ownsCopyKey: bool = true
+              Keys.onPressed = ev => { if((ev.modifiers & Qt.ControlModifier) and ev.key == = Qt.Key_C) { const chunk = selectedText != = "" ? selectedText : text if(chunk != = "") { win.lt.copySecret(chunk, true) win.toast.show(selectedText != = "" ? "Selected notes copied." : "Notes copied.") ev.accepted = true } } }
+              # qml:EntryDetail.qml:658 (TapHandler)
+              ui.MouseArea
+                acceptedButtons = Qt.RightButton
+                onTapped = point => notesMenu.popup(notesView, point.position.x, point.position.y)
+              # qml:EntryDetail.qml:662 (TextContextMenu)
+              ui.TextContextMenu
+                id = notesMenu
+                target = notesView
+                win = ed.win
+                secretCopy = true
+                copyAllLabel = "Copy All Notes"
+            # qml:EntryDetail.qml:671 (GButton)
+            ui.GButton
+              id = notesCopyBtn
+              anchors.right = parent.right
+              anchors.top = parent.top
+              width = 28
+              height = 28
+              iconName = "edit-copy"
+              tip = notesView.selectedText != = "" ? "Copy selected notes" : "Copy notes"
+              onClicked = { const chunk = notesView.selectedText != = "" ? notesView.selectedText :(ed.entry ? ed.entry.notes : "") if(chunk != = "") { win.lt.copySecret(chunk, true) win.toast.show(notesView.selectedText != = "" ? "Selected notes copied." : "Notes copied.") } }
+        # qml:EntryDetail.qml:690 (FieldCard)
+        ui.FieldCard
+          visible = ed.entry and(ed.entry.custom_fields or[]).length > 0
+          label = "CUSTOM FIELDS"
+          # qml:EntryDetail.qml:693 (Repeater)
+          ui.List
+            model = ed.entry ?(ed.entry.custom_fields or[]) :[]
+            delegate:
+              # qml:EntryDetail.qml:695 (Item)
+              ui.Box
+                mut modelData: Any = None
+                width = parent.width
+                height = Math.max(36, cfCol.implicitHeight + 4)
+                # qml:EntryDetail.qml:699 (Column)
+                ui.Column
+                  id = cfCol
+                  anchors.left = parent.left
+                  anchors.right = cfCopy.left
+                  anchors.rightMargin = 8
+                  anchors.verticalCenter = parent.verticalCenter
+                  spacing = 2
+                  # qml:EntryDetail.qml:706 (GLabel)
+                  ui.GLabel
+                    width = parent.width
+                    text = modelData.key
+                    color = Theme.fgSecondary
+                    font.pixelSize = Theme.caption
+                    font.bold = true
+                    elide = Text.ElideRight
+                  # qml:EntryDetail.qml:714 (TextEdit)
+                  ui.TextEdit
+                    id = cfVal
+                    width = parent.width
+                    text = modelData.protected ? "••••••••" : modelData.value
+                    textFormat = TextEdit.PlainText
+                    readOnly = true
+                    selectByMouse = !modelData.protected
+                    selectByKeyboard = !modelData.protected
+                    persistentSelection = true
+                    wrapMode = TextEdit.WrapAnywhere
+                    renderType = Text.NativeRendering
+                    font.family = Theme.mono
+                    font.pixelSize = Theme.body
+                    color = Theme.fg
+                    selectionColor = Theme.accent
+                    selectedTextColor = Theme.accentText
+                    # qml:EntryDetail.qml:730 (TapHandler)
+                    ui.MouseArea
+                      acceptedButtons = Qt.RightButton
+                      onTapped = point => cfMenu.popup(cfVal, point.position.x, point.position.y)
+                    # qml:EntryDetail.qml:734 (TextContextMenu)
+                    ui.TextContextMenu
+                      id = cfMenu
+                      target = cfVal
+                      win = ed.win
+                      masked = !!modelData.protected
+                      secretCopy = !!modelData.protected
+                      copyAllLabel = "Copy " + modelData.key
+                      copyAllValue = modelData.value or ""
+                # qml:EntryDetail.qml:745 (GButton)
+                ui.GButton
+                  id = cfCopy
+                  anchors.right = parent.right
+                  anchors.verticalCenter = parent.verticalCenter
+                  width = 26
+                  height = 26
+                  iconName = "edit-copy"
+                  tip = "Copy " + modelData.key
+                  onClicked = { win.lt.copySecret(modelData.value, !!modelData.protected); win.toast.show("Copied " + modelData.key + ".") }
+        # qml:EntryDetail.qml:759 (Flow)
+        ui.Flow
+          visible = ed.entry and(ed.entry.tags or[]).length > 0
+          width = parent.width
+          spacing = 6
+          # qml:EntryDetail.qml:763 (Repeater)
+          ui.List
+            model = ed.entry ?(ed.entry.tags or[]) :[]
+            delegate:
+              # qml:EntryDetail.qml:765 (Rectangle)
+              ui.Rect
+                mut modelData: Any = None
+                width = tl.implicitWidth + 16
+                height = 22
+                radius = 11
+                color = Theme.field
+                border.width = 1
+                border.color = Theme.separator
+                # qml:EntryDetail.qml:770 (GLabel)
+                ui.GLabel
+                  id = tl
+                  anchors.centerIn = parent
+                  text = "#" + modelData
+                  font.pixelSize = Theme.caption
+                  color = Theme.fgSecondary
+        # qml:EntryDetail.qml:775 (FieldCard)
+        ui.FieldCard
+          visible = ed.entry and(ed.entry.history or[]).length > 0
+          label = "VERSION HISTORY"
+          # qml:EntryDetail.qml:778 (GLabel)
+          ui.GLabel
+            text = (ed.entry ?(ed.entry.history or[]).length : 0) + " saved versions"
+            color = Theme.fgSecondary
+          # qml:EntryDetail.qml:782 (GButton)
+          ui.GButton
+            text = "Browse All Versions…"
+            onClicked = versionHistory.openEntry(ed.entry)
+  # qml:EntryDetail.qml:792 (HistorySheet)
+  ui.HistorySheet
+    id = versionHistory
+    win = ed.win
+  # qml:EntryDetail.qml:795 (Item)
+  ui.Box
+    visible = win.editingEntry
+    anchors.fill = parent
+    # qml:EntryDetail.qml:799 (KineticWheel)
+    ui.KineticWheel
+      flickable = editFlick
+    # qml:EntryDetail.qml:800 (Flickable)
+    ui.Scroll
+      id = editFlick
+      anchors.fill = parent
+      contentHeight = editCol.implicitHeight + 48
+      clip = true
+      boundsBehavior = Flickable.StopAtBounds
+      ScrollBar.vertical:
+        # qml:EntryDetail.qml:806 (GScrollBar)
+        ui.GScrollBar
+      # qml:EntryDetail.qml:808 (Column)
+      ui.Column
+        id = editCol
+        width = editFlick.width - 40
+        x = 20
+        y = 18
+        spacing = 12
+        # qml:EntryDetail.qml:814 (Row)
+        ui.Row
+          width = parent.width
+          spacing = 8
+          # qml:EntryDetail.qml:817 (GLabel)
+          ui.GLabel
+            width = parent.width - 170
+            anchors.verticalCenter = parent.verticalCenter
+            text = ed.draftUuid ? "Edit Item" : "New Item"
+            font.pixelSize = Theme.large
+            font.bold = true
+          # qml:EntryDetail.qml:824 (PushButton)
+          ui.PushButton
+            text = "Cancel"
+            onClicked = win.editingEntry = false
+          # qml:EntryDetail.qml:825 (PushButton)
+          ui.PushButton
+            text = "Save"
+            primary = true
+            onClicked = ed.saveEdit()
+        # qml:EntryDetail.qml:828 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 4
+          # qml:EntryDetail.qml:830 (GLabel)
+          ui.GLabel
+            text = "Title"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:EntryDetail.qml:831 (GField)
+          ui.GField
+            width = parent.width
+            onAccepted = ed.saveEdit()
+            text = ed.draftTitle
+            onTextChanged = ed.draftTitle = text
+            placeholderText = "e.g. GitHub, Fastmail, Bank"
+        # qml:EntryDetail.qml:834 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 4
+          # qml:EntryDetail.qml:836 (GLabel)
+          ui.GLabel
+            text = "Username or Email"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:EntryDetail.qml:837 (GField)
+          ui.GField
+            width = parent.width
+            onAccepted = ed.saveEdit()
+            text = ed.draftUsername
+            onTextChanged = ed.draftUsername = text
+            placeholderText = "user@example.com"
+        # qml:EntryDetail.qml:840 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 4
+          # qml:EntryDetail.qml:842 (GLabel)
+          ui.GLabel
+            text = "Password"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:EntryDetail.qml:843 (Row)
+          ui.Row
+            width = parent.width
+            spacing = 6
+            # qml:EntryDetail.qml:845 (GField)
+            ui.GField
+              onAccepted = ed.saveEdit()
+              width = parent.width - genInlineBtn.width - revealDraftBtn.width - 12
+              font.family = Theme.mono
+              text = ed.draftPassword
+              echoMode = ed.showDraftPassword ? TextInput.Normal : TextInput.Password
+              passwordCharacter = "*"
+              onTextChanged = ed.draftPassword = text
+              placeholderText = "Password"
+            # qml:EntryDetail.qml:855 (GButton)
+            ui.GButton
+              id = revealDraftBtn
+              text = ed.showDraftPassword ? "Hide" : "Show"
+              flat = false
+              iconName = ed.showDraftPassword ? "view-hidden|password-show-off" : "view-visible|password-show-on"
+              tip = ed.showDraftPassword ? "Hide password" : "Show password"
+              onClicked = ed.showDraftPassword = !ed.showDraftPassword
+            # qml:EntryDetail.qml:863 (GButton)
+            ui.GButton
+              id = genInlineBtn
+              flat = false
+              iconName = "view-refresh"
+              text = "Generate…"
+              tip = "Open Password & Passphrase Generator"
+              onClicked = win.generatorSheet.openForApply(pw => { ed.draftPassword = pw }
+        # qml:EntryDetail.qml:874 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 4
+          # qml:EntryDetail.qml:876 (GLabel)
+          ui.GLabel
+            text = "Website URL"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:EntryDetail.qml:877 (GField)
+          ui.GField
+            width = parent.width
+            onAccepted = ed.saveEdit()
+            text = ed.draftUrl
+            onTextChanged = ed.draftUrl = text
+            placeholderText = "https://example.com/login"
+        # qml:EntryDetail.qml:880 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 4
+          # qml:EntryDetail.qml:882 (GLabel)
+          ui.GLabel
+            text = "2FA / TOTP Secret or otpauth:// URI"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:EntryDetail.qml:883 (GField)
+          ui.GField
+            width = parent.width
+            onAccepted = ed.saveEdit()
+            font.family = Theme.mono
+            text = ed.draftTotpUri
+            onTextChanged = ed.draftTotpUri = text
+            placeholderText = "otpauth://totp/... or Base32 secret"
+        # qml:EntryDetail.qml:886 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 4
+          # qml:EntryDetail.qml:888 (GLabel)
+          ui.GLabel
+            text = "Tags (comma-separated)"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:EntryDetail.qml:889 (GField)
+          ui.GField
+            width = parent.width
+            onAccepted = ed.saveEdit()
+            text = ed.draftTagsText
+            onTextChanged = ed.draftTagsText = text
+            placeholderText = "dev, 2fa, work"
+        # qml:EntryDetail.qml:892 (Row)
+        ui.Row
+          spacing = 18
+          # qml:EntryDetail.qml:894 (Row)
+          ui.Row
+            spacing = 8
+            # qml:EntryDetail.qml:896 (GSwitch)
+            ui.GSwitch
+              checked = ed.draftFavorite
+              onToggled = ed.draftFavorite = checked
+            # qml:EntryDetail.qml:897 (GLabel)
+            ui.GLabel
+              text = "Favorite"
+              anchors.verticalCenter = parent.verticalCenter
+          # qml:EntryDetail.qml:899 (Row)
+          ui.Row
+            spacing = 8
+            # qml:EntryDetail.qml:901 (GSwitch)
+            ui.GSwitch
+              checked = ed.draftAutoTypeEnabled
+              onToggled = ed.draftAutoTypeEnabled = checked
+            # qml:EntryDetail.qml:902 (GLabel)
+            ui.GLabel
+              text = "Enable Auto-Type"
+              anchors.verticalCenter = parent.verticalCenter
+        # qml:EntryDetail.qml:906 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 2
+          # qml:EntryDetail.qml:908 (Row)
+          ui.Row
+            spacing = 8
+            # qml:EntryDetail.qml:910 (GSwitch)
+            ui.GSwitch
+              checked = ed.draftAutoSubmit
+              onToggled = ed.draftAutoSubmit = checked
+            # qml:EntryDetail.qml:911 (GLabel)
+            ui.GLabel
+              text = "Sign in automatically in the browser"
+              anchors.verticalCenter = parent.verticalCenter
+          # qml:EntryDetail.qml:913 (GLabel)
+          ui.GLabel
+            width = parent.width
+            wrapMode = Text.WordWrap
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+            text = "When this site's login page opens, the Latch browser extension fills this login and presses Sign In for you."
+        # qml:EntryDetail.qml:920 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 4
+          # qml:EntryDetail.qml:922 (GLabel)
+          ui.GLabel
+            text = "Custom Auto-Type Sequence (blank = default {USERNAME}{TAB}{PASSWORD}{ENTER})"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:EntryDetail.qml:923 (GField)
+          ui.GField
+            width = parent.width
+            onAccepted = ed.saveEdit()
+            font.family = Theme.mono
+            text = ed.draftAutoTypeSeq
+            onTextChanged = ed.draftAutoTypeSeq = text
+            placeholderText = "{USERNAME}{TAB}{PASSWORD}{ENTER}"
+        # qml:EntryDetail.qml:926 (Column)
+        ui.Column
+          width = parent.width
+          spacing = 4
+          # qml:EntryDetail.qml:928 (GLabel)
+          ui.GLabel
+            text = "Notes"
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+          # qml:EntryDetail.qml:929 (Rectangle)
+          ui.Rect
+            width = parent.width
+            height = 100
+            radius = Theme.radius
+            color = Theme.field
+            # qml:EntryDetail.qml:934 (TextArea)
+            ui.TextArea
+              id = editNotesArea
+              anchors.fill = parent
+              anchors.margins = 8
+              text = ed.draftNotes
+              onTextChanged = ed.draftNotes = text
+              font.family = Theme.family
+              font.pixelSize = Theme.body
+              renderType = Text.NativeRendering
+              color = Theme.fg
+              selectionColor = Theme.accent
+              selectedTextColor = Theme.accentText
+              persistentSelection = true
+              wrapMode = TextEdit.Wrap
+              background = null
+              Keys.onPressed = ev => { if((ev.key == = Qt.Key_Return or ev.key == = Qt.Key_Enter) and(ev.modifiers & Qt.ControlModifier)) { ed.saveEdit() ev.accepted = true } }
+              # qml:EntryDetail.qml:956 (TapHandler)
+              ui.MouseArea
+                acceptedButtons = Qt.RightButton
+                onTapped = point => editNotesMenu.popup(editNotesArea, point.position.x, point.position.y)
+              # qml:EntryDetail.qml:960 (TextContextMenu)
+              ui.TextContextMenu
+                id = editNotesMenu
+                target = editNotesArea

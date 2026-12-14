@@ -26,6 +26,8 @@ struct AppState
   scroll_list_y: i64
   scroll_detail_y: i64
   scroll_sheet_y: i64
+  scroll_unlock_y: i64
+  scroll_menu_y: i64
   hovered_action: String
   focused_field: String
   active_sheet: String
@@ -37,6 +39,7 @@ struct AppState
   toast_undo_uuid: String
   toast_expires_secs: i64
   last_activity_secs: i64
+  prev_tick_secs: i64
   revealed_custom_key: String
   revealed_hist_latest: bool
 
@@ -182,6 +185,8 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
     scroll_list_y: 0,
     scroll_detail_y: 0,
     scroll_sheet_y: 0,
+    scroll_unlock_y: 0,
+    scroll_menu_y: 0,
     hovered_action: "",
     focused_field: "uv_pw",
     active_sheet: "",
@@ -193,6 +198,7 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
     toast_undo_uuid: "",
     toast_expires_secs: 0,
     last_activity_secs: time_unix_secs,
+    prev_tick_secs: time_unix_secs,
     revealed_custom_key: "",
     revealed_hist_latest: false,
     uv_vault_path: uv_path,
@@ -215,7 +221,7 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
     draft_at_seq: "",
     draft_auto_submit: false,
     cv_name: "Personal Vault",
-    cv_path: "${env.get_env_or "HOME" "/home/ben"}/Documents/Passwords.kdbx",
+    cv_path: "${env.get_env_or "HOME" "."}/Documents/Passwords.kdbx",
     cv_pw1: "",
     cv_pw2: "",
     cv_kf: "",
@@ -279,7 +285,7 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
     confirm_action_id: "",
     confirm_target_uuid: "",
     fp_target: "",
-    fp_dir: env.get_env_or "HOME" "/home/ben",
+    fp_dir: env.get_env_or "HOME" ".",
     fp_entries: [],
     fp_error: ""
   }

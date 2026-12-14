@@ -81,7 +81,158 @@ def list_remotes -> Array[RcloneRemote]
           })
   out
 
+def _hearth_google_token account_id:String force_refresh:bool -> String
+  if (process.which "busctl").is_empty
+    return ""
+  mut ref_s = "false"
+  if force_refresh
+    ref_s = "true"
+  res = process.run_cmd "busctl" [
+    "--user", "call",
+    "io.github.benwbooth.Accounts1",
+    "/io/github/benwbooth/Accounts1",
+    "io.github.benwbooth.Accounts1",
+    "AccessToken",
+    "sb", account_id, ref_s
+  ]
+  if not res.is_ok
+    return ""
+  out = res.unwrap.trim
+  q1 = string.index_of out "\""
+  if q1 < 0
+    return ""
+  mut rest = out[(q1 + 1):]
+  q2 = string.index_of rest "\""
+  if q2 < 0
+    return ""
+  rest[0:q2]
+
+def _url_encode s:String -> String
+  mut out = ""
+  mut i: i64 = 0
+  hex = "0123456789ABCDEF"
+  while i < s.length
+    c = str_byte_at s i
+    if (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 45 or c == 95 or c == 46 or c == 126
+      out += str_from_byte c
+    else
+      hi = (c >> 4) & 15
+      lo = c & 15
+      out += "%"
+      out += str_from_byte (str_byte_at hex hi)
+      out += str_from_byte (str_byte_at hex lo)
+    i += 1
+  out
+
+def _gdrive_find_child token:String parent_id:String name:String folders_only:bool -> String
+  if (process.which "curl").is_empty or token.is_empty
+    return ""
+  mut q = "'$parent_id' in parents and name = '${string.replace_all name ["'", "\\'"]}' and trashed = false"
+  if folders_only
+    q = "$q and mimeType = 'application/vnd.google-apps.folder'"
+  url = "https://www.googleapis.com/drive/v3/files?q=${_url_encode q}&fields=files(id,name,mimeType)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true"
+  res = process.run_cmd "curl" ["-sS", "-f", "-H", "Authorization: Bearer $token", url]
+  if not res.is_ok
+    return ""
+  jv = core_json.parse_json res.unwrap
+  files = core_json.j_get jv "files"
+  if (core_json.j_kind files) != "arr"
+    return ""
+  items = core_json.j_items files
+  if items.is_empty
+    return ""
+  core_json.j_str_or (core_json.j_get items[0] "id") ""
+
+def _gdrive_resolve_folder token:String subpath:String -> String
+  mut cur = "root"
+  for part in subpath.trim.split "/"
+    p = part.trim
+    if p.is_empty
+      continue
+    nxt = _gdrive_find_child token cur p true
+    if nxt.is_empty
+      return ""
+    cur = nxt
+  cur
+
+def _gdrive_list_items account_id:String subpath:String -> Array[RemoteItem]
+  mut out: Array[RemoteItem] = []
+  tok = _hearth_google_token account_id false
+  if tok.is_empty or (process.which "curl").is_empty
+    return out
+  parent_id = _gdrive_resolve_folder tok subpath
+  if parent_id.is_empty
+    return out
+  q = "'$parent_id' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or name contains '.kdbx')"
+  url = "https://www.googleapis.com/drive/v3/files?q=${_url_encode q}&fields=files(id,name,mimeType,size,modifiedTime)&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true"
+  res = process.run_cmd "curl" ["-sS", "-f", "-H", "Authorization: Bearer $tok", url]
+  if not res.is_ok
+    return out
+  jv = core_json.parse_json res.unwrap
+  files = core_json.j_get jv "files"
+  if (core_json.j_kind files) != "arr"
+    return out
+  for it in (core_json.j_items files)
+    nm = core_json.j_str_or (core_json.j_get it "name") ""
+    mime = core_json.j_str_or (core_json.j_get it "mimeType") ""
+    isdir = mime == "application/vnd.google-apps.folder"
+    sz = core_json.j_int_or (core_json.j_get it "size") 0
+    mt = core_json.j_str_or (core_json.j_get it "modifiedTime") ""
+    mut full_p = nm
+    if not subpath.trim.is_empty
+      full_p = "${subpath.trim}/$nm"
+    if isdir or (nm.to_lower.ends_with ".kdbx")
+      out.push (RemoteItem { name: nm, path: full_p, is_dir: isdir, size: sz, mod_time: mt })
+  out
+
+def _gdrive_resolve_file_id token:String remote_path:String -> String
+  parts = remote_path.trim.split "/"
+  mut clean: Array[String] = []
+  for p in parts
+    t = p.trim
+    if not t.is_empty
+      clean.push t
+  if clean.is_empty
+    return ""
+  mut cur = "root"
+  mut i: i64 = 0
+  while i + 1 < clean.length
+    nxt = _gdrive_find_child token cur clean[i] true
+    if nxt.is_empty
+      return ""
+    cur = nxt
+    i += 1
+  _gdrive_find_child token cur clean[clean.length - 1] false
+
+def _gdrive_download account_id:String remote_path:String local_dest:String -> bool
+  tok = _hearth_google_token account_id false
+  if tok.is_empty or (process.which "curl").is_empty
+    return false
+  fid = _gdrive_resolve_file_id tok remote_path
+  if fid.is_empty
+    return false
+  _ = fs.mkdir_p (fs.parent_dir local_dest)
+  url = "https://www.googleapis.com/drive/v3/files/$fid?alt=media&supportsAllDrives=true"
+  res = process.run_cmd "curl" ["-sS", "-f", "-H", "Authorization: Bearer $tok", "-o", local_dest, url]
+  res.is_ok and (fs.path_exists local_dest)
+
+def _gdrive_upload account_id:String local_src:String remote_path:String -> bool
+  tok = _hearth_google_token account_id false
+  if tok.is_empty or (process.which "curl").is_empty
+    return false
+  fid = _gdrive_resolve_file_id tok remote_path
+  if not fid.is_empty
+    url = "https://www.googleapis.com/upload/drive/v3/files/$fid?uploadType=media&supportsAllDrives=true"
+    res = process.run_cmd "curl" ["-sS", "-f", "-X", "PATCH", "-H", "Authorization: Bearer $tok", "-H", "Content-Type: application/octet-stream", "--data-binary", "@$local_src", url]
+    return res.is_ok
+  ## Create new file via Drive v3 media upload (simple create + rename)
+  url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=media&supportsAllDrives=true"
+  res = process.run_cmd "curl" ["-sS", "-f", "-X", "POST", "-H", "Authorization: Bearer $tok", "-H", "Content-Type: application/octet-stream", "--data-binary", "@$local_src", url]
+  res.is_ok
+
 def list_remote_items remote:String subpath:String -> Array[RemoteItem]
+  if remote.starts_with "hearth-google:"
+    return _gdrive_list_items remote[14:] subpath
   mut out: Array[RemoteItem] = []
   if remote.is_empty or (not rclone_available)
     return out
@@ -112,15 +263,21 @@ def sync_vault inout v:core_vault.Vault link:core_config.CloudSyncLink -> SyncRe
     fail "Cannot sync the built-in sample vault."
   if v.path.is_empty
     fail "Vault has no local path."
-  if not rclone_available
+  is_gdrive = link.remote.starts_with "hearth-google:"
+  if (not is_gdrive) and (not rclone_available)
     fail "rclone is not installed on PATH."
 
   core_security.backup_vault_file v.path "presync" 5
   tmp_remote = "/tmp/latch_sync_${time_unix_secs}.kdbx"
   spec = "${link.remote}:${link.remote_path}"
-  dl = process.run_cmd "rclone" ["copyto", spec, tmp_remote]
+  mut dl_ok = false
+  if is_gdrive
+    dl_ok = _gdrive_download link.remote[14:] link.remote_path tmp_remote
+  else
+    dl = process.run_cmd "rclone" ["copyto", spec, tmp_remote]
+    dl_ok = dl.is_ok and (fs.path_exists tmp_remote)
   mut msg = "Uploaded vault to ${link.remote_path}."
-  if dl.is_ok and (fs.path_exists tmp_remote)
+  if dl_ok and (fs.path_exists tmp_remote)
     ro = core_vault.vault_open tmp_remote v.password v.keyfile_path
     _ = fs.remove_file tmp_remote
     if ro.is_ok
@@ -136,8 +293,13 @@ def sync_vault inout v:core_vault.Vault link:core_config.CloudSyncLink -> SyncRe
   sv = core_vault.vault_save v
   if not sv.is_ok
     fail "Failed to save local vault before upload."
-  ul = process.run_cmd "rclone" ["copyto", v.path, spec]
-  if not ul.is_ok
+  mut ul_ok = false
+  if is_gdrive
+    ul_ok = _gdrive_upload link.remote[14:] v.path link.remote_path
+  else
+    ul = process.run_cmd "rclone" ["copyto", v.path, spec]
+    ul_ok = ul.is_ok
+  if not ul_ok
     fail "Upload to $spec failed."
   SyncResult {
     status: "ok",
@@ -148,6 +310,10 @@ def sync_vault inout v:core_vault.Vault link:core_config.CloudSyncLink -> SyncRe
   }
 
 def pull_vault remote:String remote_path:String local_dest:String -> String ! AppError
+  if remote.starts_with "hearth-google:"
+    if not (_gdrive_download remote[14:] remote_path local_dest)
+      fail "Google Drive download failed from $remote_path"
+    return local_dest
   if not rclone_available
     fail "rclone is not installed on PATH."
   spec = "${remote}:${remote_path}"

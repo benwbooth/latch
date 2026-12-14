@@ -134,14 +134,24 @@ def build_unlock_view st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_
     ui.Spacer flex=1
   ])
 
-  card = ui.Card pad=20 spacing=9 width=card_w radius=16 bg=th.glass_bg border=th.glass_rim children=children
+  card = ui.Card pad=18 spacing=8 width=card_w radius=16 bg=th.glass_bg border=th.glass_rim children=children
+
+  centered_card = ui.Row spacing=0 pad=0 children=[
+    ui.Spacer flex=1,
+    card,
+    ui.Spacer flex=1
+  ]
+
+  mut top_pad: i64 = 16
+  if win_h > 600
+    top_pad = (win_h - 560) / 2
+    if top_pad < 16
+      top_pad = 16
+    if top_pad > 80
+      top_pad = 80
 
   ui.Column spacing=0 pad=0 flex=1 has_bg=true bg=th.window_bg children=[
-    ui.Spacer flex=1,
-    ui.Row spacing=0 pad=0 children=[
-      ui.Spacer flex=1,
-      card,
-      ui.Spacer flex=1
-    ],
-    ui.Spacer flex=1
+    ui.Scroll scroll_y=st.scroll_unlock_y pad=top_pad spacing=0 flex=1 children=[
+      centered_card
+    ]
   ]

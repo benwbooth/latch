@@ -1,12 +1,16 @@
 ## KeePassXC-Browser / Latch Browser IPC server, native messaging manifest installer & URL matching.
 import fs
 import env
+import ffi
 import process
 import json
 import string
 import core_paths
 import core_security
 import core_vault
+import core_json
+import core_crypto
+import core_generator
 
 struct BrowserInfo
   id: String
@@ -18,17 +22,278 @@ struct BrowserInfo
 struct BrowserServer
   socket_path: String
   compat_socket_path: String
+  listen_fd: i64
+  compat_fd: i64
   running: bool
 
 def browser_server_new -> BrowserServer
   BrowserServer {
     socket_path: core_paths.browser_socket_path,
     compat_socket_path: core_paths.keepassxc_compat_socket_path,
+    listen_fd: -1,
+    compat_fd: -1,
     running: false
   }
 
+def browser_server_at path:String -> BrowserServer
+  BrowserServer {
+    socket_path: path,
+    compat_socket_path: path,
+    listen_fd: -1,
+    compat_fd: -1,
+    running: false
+  }
+
+def _unix_bind_listen sock_path:String -> i64
+  if sock_path.is_empty or sock_path.length >= 104
+    return -1
+  _ = fs.mkdir_p (fs.parent_dir sock_path)
+  if fs.path_exists sock_path
+    _ = fs.remove_file sock_path
+  h = unsafe
+    ffi.dlopen "libc.so.6"
+  if h == 0
+    return -1
+  fn_socket = unsafe
+    ffi.dlsym h "socket"
+  fn_bind = unsafe
+    ffi.dlsym h "bind"
+  fn_listen = unsafe
+    ffi.dlsym h "listen"
+  fn_close = unsafe
+    ffi.dlsym h "close"
+  fn_chmod = unsafe
+    ffi.dlsym h "chmod"
+  if fn_socket == 0 or fn_bind == 0 or fn_listen == 0 or fn_close == 0
+    return -1
+  ## AF_UNIX=1, SOCK_STREAM=1 | SOCK_NONBLOCK=2048 | SOCK_CLOEXEC=524288
+  fd = unsafe
+    ffi.call3 fn_socket 1 (1 | 2048 | 524288) 0
+  if fd < 0
+    return -1
+  addr = unsafe
+    ffi.alloc 110
+  if addr == 0
+    unsafe
+      _ = ffi.call1 fn_close fd
+    return -1
+  unsafe
+    ffi.memset addr 0 110
+    ffi.write_u8 addr 0 1
+    ffi.write_u8 addr 1 0
+  mut i: i64 = 0
+  while i < sock_path.length
+    b = str_byte_at sock_path i
+    unsafe
+      ffi.write_u8 addr (2 + i) b
+    i += 1
+  rc = unsafe
+    ffi.call3 fn_bind fd addr (2 + sock_path.length + 1)
+  unsafe
+    ffi.free addr
+  if rc < 0
+    unsafe
+      _ = ffi.call1 fn_close fd
+    return -1
+  if fn_chmod != 0
+    unsafe
+      _ = ffi.call2 fn_chmod (ffi.cstr sock_path) 384
+  lrc = unsafe
+    ffi.call2 fn_listen fd 8
+  if lrc < 0
+    unsafe
+      _ = ffi.call1 fn_close fd
+    return -1
+  fd
+
+def browser_server_start inout srv:BrowserServer enable_compat:bool -> bool
+  if srv.running
+    return true
+  fd1 = _unix_bind_listen srv.socket_path
+  if fd1 < 0
+    return false
+  srv.listen_fd = fd1
+  if enable_compat and srv.compat_socket_path != srv.socket_path
+    srv.compat_fd = _unix_bind_listen srv.compat_socket_path
+  srv.running = true
+  true
+
+def browser_server_stop inout srv:BrowserServer -> ()
+  h = unsafe
+    ffi.dlopen "libc.so.6"
+  if h != 0
+    fn_close = unsafe
+      ffi.dlsym h "close"
+    if fn_close != 0
+      if srv.listen_fd >= 0
+        unsafe
+          _ = ffi.call1 fn_close srv.listen_fd
+      if srv.compat_fd >= 0
+        unsafe
+          _ = ffi.call1 fn_close srv.compat_fd
+  if srv.listen_fd >= 0 and (fs.path_exists srv.socket_path)
+    _ = fs.remove_file srv.socket_path
+  if srv.compat_fd >= 0 and (fs.path_exists srv.compat_socket_path)
+    _ = fs.remove_file srv.compat_socket_path
+  srv.listen_fd = -1
+  srv.compat_fd = -1
+  srv.running = false
+  ()
+
+def _handle_browser_json req:String inout v:core_vault.Vault unlocked:bool -> String
+  jv = core_json.parse_json req
+  act = core_json.j_str_or (core_json.j_get jv "action") ""
+  if act == "change-public-keys"
+    return json.obj [
+      json.kv "action" act,
+      json.kv "version" "2.7.9",
+      json.kv "publicKey" (core_crypto.bytes_to_hex (core_crypto.random_bytes 32)),
+      json.kv "success" "true"
+    ]
+  if act == "generate-password"
+    pw = core_generator.generate_password (PasswordOptions {
+      pw_len: 24,
+      lowercase: true,
+      uppercase: true,
+      digits: true,
+      symbols: true,
+      exclude_lookalikes: false,
+      ensure_every_group: true,
+      custom_symbols: "",
+      exclude_chars: ""
+    })
+    return json.obj [
+      json.kv "action" act,
+      json.kv "version" "2.7.9",
+      json.kv "password" pw,
+      json.kv "success" "true"
+    ]
+  if act == "lock-database"
+    return json.obj [
+      json.kv "action" act,
+      json.kv "version" "2.7.9",
+      json.kv "success" "true"
+    ]
+  if not unlocked
+    return json.obj [
+      json.kv "action" act,
+      json.kv "errorCode" "1",
+      json.kv "error" "Database not opened"
+    ]
+  db_hash = core_crypto.bytes_to_hex (core_crypto.sha256_bytes (core_crypto.bytes_from_str "${v.root_uuid}:${v.name}"))
+  if act == "get-databasehash"
+    return json.obj [
+      json.kv "action" act,
+      json.kv "version" "2.7.9",
+      json.kv "hash" db_hash,
+      json.kv "success" "true"
+    ]
+  if act == "test-associate"
+    cid = core_json.j_str_or (core_json.j_get jv "id") ""
+    mut paired = false
+    for a in v.associations
+      if a.id == cid
+        paired = true
+        break
+    if paired
+      return json.obj [
+        json.kv "action" act,
+        json.kv "version" "2.7.9",
+        json.kv "id" cid,
+        json.kv "hash" db_hash,
+        json.kv "success" "true"
+      ]
+    return json.obj [
+      json.kv "action" act,
+      json.kv "errorCode" "8",
+      json.kv "error" "Association failed"
+    ]
+  if act == "get-logins"
+    req_url = core_json.j_str_or (core_json.j_get jv "url") ""
+    hits = find_entries_by_url v req_url
+    mut arr: Array[String] = []
+    for e in hits
+      arr.push (json.obj [
+        json.kv "name" e.title,
+        json.kv "login" e.username,
+        json.kv "password" e.password,
+        json.kv "uuid" e.uuid
+      ])
+    return json.obj [
+      json.kv "action" act,
+      json.kv "version" "2.7.9",
+      json.kv "hash" db_hash,
+      json.kv_int "count" arr.length,
+      "\"entries\":${json.arr arr}",
+      json.kv "success" "true"
+    ]
+  json.obj [
+    json.kv "action" act,
+    json.kv "version" "2.7.9",
+    json.kv "errorCode" "15",
+    json.kv "error" "Unsupported action"
+  ]
+
+def _poll_listen_fd lfd:i64 inout v:core_vault.Vault unlocked:bool -> String
+  if lfd < 0
+    return ""
+  h = unsafe
+    ffi.dlopen "libc.so.6"
+  if h == 0
+    return ""
+  fn_accept = unsafe
+    ffi.dlsym h "accept"
+  fn_read = unsafe
+    ffi.dlsym h "read"
+  fn_write = unsafe
+    ffi.dlsym h "write"
+  fn_close = unsafe
+    ffi.dlsym h "close"
+  if fn_accept == 0 or fn_read == 0 or fn_write == 0 or fn_close == 0
+    return ""
+  mut sig = ""
+  mut iter: i64 = 0
+  while iter < 8
+    cfd = unsafe
+      ffi.call3 fn_accept lfd 0 0
+    if cfd < 0
+      break
+    buf = unsafe
+      ffi.alloc 65536
+    if buf != 0
+      n = unsafe
+        ffi.call3 fn_read cfd buf 65535
+      if n > 0
+        req = unsafe
+          ffi.write_u8 buf n 0
+          ffi.read_cstr buf
+        jv = core_json.parse_json req
+        if (core_json.j_str_or (core_json.j_get jv "action") "") == "lock-database"
+          sig = "lock"
+        resp = _handle_browser_json req v unlocked
+        if not resp.is_empty
+          unsafe
+            _ = ffi.call3 fn_write cfd (ffi.cstr resp) resp.length
+      unsafe
+        ffi.free buf
+    unsafe
+      _ = ffi.call1 fn_close cfd
+    iter += 1
+  sig
+
+def browser_server_poll inout srv:BrowserServer inout v:core_vault.Vault unlocked:bool -> String
+  if not srv.running
+    return ""
+  s1 = _poll_listen_fd srv.listen_fd v unlocked
+  if not s1.is_empty
+    return s1
+  _poll_listen_fd srv.compat_fd v unlocked
+
+def _home_dir -> String
+  env.get_env_or "HOME" "."
+
 def _native_messaging_dirs browser_id:String -> String
-  home = env.get_env_or "HOME" "/home/ben"
+  home = _home_dir
   if browser_id == "brave"
     return "$home/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts"
   if browser_id == "chrome"
@@ -46,7 +311,7 @@ def _native_messaging_dirs browser_id:String -> String
   "$home/.config/google-chrome/NativeMessagingHosts"
 
 def _browser_binary_exists browser_id:String -> bool
-  home = env.get_env_or "HOME" "/home/ben"
+  home = _home_dir
   if browser_id == "brave"
     return (not (process.which "brave").is_empty) or (not (process.which "brave-browser").is_empty) or (fs.path_exists "$home/.config/BraveSoftware")
   if browser_id == "chrome"
@@ -93,7 +358,7 @@ def proxy_binary_path -> String
     ep = exe_res.unwrap.trim
     if not ep.is_empty and (fs.path_exists ep)
       return ep
-  "/home/ben/src/latch/out/latch_ben"
+  "latch-proxy"
 
 def install_browser_manifest browser_id:String enable_latch:bool enable_kpxc:bool -> bool
   dir = _native_messaging_dirs browser_id

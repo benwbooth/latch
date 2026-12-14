@@ -1449,6 +1449,23 @@ def vault_update_entry inout v:Vault updated:Entry -> Entry ! AppError
   })
   if e.group_uuid.is_empty
     e.group_uuid = old.group_uuid
+  if e.custom_fields.is_empty and (not old.custom_fields.is_empty)
+    e.custom_fields = old.custom_fields
+  if e.created_secs <= 0
+    e.created_secs = old.created_secs
+  if e.icon_id == 0 and old.icon_id != 0
+    e.icon_id = old.icon_id
+  if (not e.expires) and old.expires
+    e.expires = old.expires
+    e.expiry_secs = old.expiry_secs
+  if e.autotype_window.is_empty and (not old.autotype_window.is_empty)
+    e.autotype_window = old.autotype_window
+  if e.group_uuid == old.group_uuid
+    e.location_changed_secs = old.location_changed_secs
+    e.in_recycle_bin = old.in_recycle_bin
+    e.prev_parent_uuid = old.prev_parent_uuid
+  else
+    e.location_changed_secs = time_unix_secs
   e.group_name = vault_group_name v e.group_uuid
   e.modified_secs = time_unix_secs
   v.entries[idx] = e

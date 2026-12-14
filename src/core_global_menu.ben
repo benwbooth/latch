@@ -1,0 +1,517 @@
+## Pure-BenLang non-blocking com.canonical.dbusmenu exporter for Hearth / KDE Global Menu Bar.
+## Exports `ui_app.build_global_menu_spec` on `/MenuBar` and attaches via `ui.window_attach_global_menu`.
+import ffi
+import ui
+import string
+
+struct GlobalMenuItem
+  id: i64
+  parent_id: i64
+  kind: String
+  action: String
+  label: String
+  enabled: bool
+  checkable: bool
+  checked: bool
+  icon: String
+
+struct GlobalMenuServer
+  conn: i64
+  bus_name: String
+  revision: i64
+  last_spec: String
+  items: Array[GlobalMenuItem]
+  active: bool
+
+def parse_menu_spec spec:String -> Array[GlobalMenuItem]
+  mut items: Array[GlobalMenuItem] = []
+  items.push (GlobalMenuItem {
+    id: 0, parent_id: -1, kind: "root", action: "", label: "",
+    enabled: true, checkable: false, checked: false, icon: ""
+  })
+  mut next_id: i64 = 1
+  mut cur_menu_id: i64 = 0
+  for raw_ln in spec.lines
+    ln = raw_ln.trim
+    if ln.is_empty
+      continue
+    parts = ln.split "\t"
+    tag = parts[0]
+    if tag == "M" and parts.length >= 2
+      cur_menu_id = next_id
+      items.push (GlobalMenuItem {
+        id: next_id, parent_id: 0, kind: "submenu", action: "", label: parts[1],
+        enabled: true, checkable: false, checked: false, icon: ""
+      })
+      next_id += 1
+    elif tag == "S"
+      items.push (GlobalMenuItem {
+        id: next_id, parent_id: cur_menu_id, kind: "sep", action: "", label: "",
+        enabled: true, checkable: false, checked: false, icon: ""
+      })
+      next_id += 1
+    elif tag == "I" and parts.length >= 3
+      mut en = true
+      mut chkable = false
+      mut chked = false
+      mut ico = ""
+      if parts.length >= 4
+        en = parts[3] != "0"
+      if parts.length >= 5
+        chkable = parts[4] == "1"
+      if parts.length >= 6
+        chked = parts[5] == "1"
+      if parts.length >= 7
+        ico = parts[6]
+      items.push (GlobalMenuItem {
+        id: next_id, parent_id: cur_menu_id, kind: "item", action: parts[1], label: parts[2],
+        enabled: en, checkable: chkable, checked: chked, icon: ico
+      })
+      next_id += 1
+  items
+
+def _dbus_lib -> i64
+  mut h = unsafe
+    ffi.dlopen "libdbus-1.so.3"
+  if h == 0
+    h = unsafe
+      ffi.dlopen "libdbus-1.so"
+  h
+
+def _append_prop_str h:i64 dict_it:i64 key:String val:String -> ()
+  fn_open = unsafe
+    ffi.dlsym h "dbus_message_iter_open_container"
+  fn_close = unsafe
+    ffi.dlsym h "dbus_message_iter_close_container"
+  fn_basic = unsafe
+    ffi.dlsym h "dbus_message_iter_append_basic"
+  if fn_open == 0 or fn_close == 0 or fn_basic == 0
+    return ()
+  ent = unsafe
+    ffi.alloc 128
+  vit = unsafe
+    ffi.alloc 128
+  kbox = unsafe
+    ffi.alloc 8
+  vbox = unsafe
+    ffi.alloc 8
+  unsafe
+    _ = ffi.call4 fn_open dict_it 101 0 ent
+    ffi.write_i64 kbox 0 (ffi.cstr key)
+    _ = ffi.call3 fn_basic ent 115 kbox
+    _ = ffi.call4 fn_open ent 118 (ffi.cstr "s") vit
+    ffi.write_i64 vbox 0 (ffi.cstr val)
+    _ = ffi.call3 fn_basic vit 115 vbox
+    _ = ffi.call2 fn_close ent vit
+    _ = ffi.call2 fn_close dict_it ent
+    ffi.free vbox
+    ffi.free kbox
+    ffi.free vit
+    ffi.free ent
+  ()
+
+def _append_prop_bool h:i64 dict_it:i64 key:String val:bool -> ()
+  fn_open = unsafe
+    ffi.dlsym h "dbus_message_iter_open_container"
+  fn_close = unsafe
+    ffi.dlsym h "dbus_message_iter_close_container"
+  fn_basic = unsafe
+    ffi.dlsym h "dbus_message_iter_append_basic"
+  if fn_open == 0 or fn_close == 0 or fn_basic == 0
+    return ()
+  ent = unsafe
+    ffi.alloc 128
+  vit = unsafe
+    ffi.alloc 128
+  kbox = unsafe
+    ffi.alloc 8
+  vbox = unsafe
+    ffi.alloc 8
+  mut bval: i64 = 0
+  if val
+    bval = 1
+  unsafe
+    _ = ffi.call4 fn_open dict_it 101 0 ent
+    ffi.write_i64 kbox 0 (ffi.cstr key)
+    _ = ffi.call3 fn_basic ent 115 kbox
+    _ = ffi.call4 fn_open ent 118 (ffi.cstr "b") vit
+    ffi.write_i32 vbox 0 bval
+    _ = ffi.call3 fn_basic vit 98 vbox
+    _ = ffi.call2 fn_close ent vit
+    _ = ffi.call2 fn_close dict_it ent
+    ffi.free vbox
+    ffi.free kbox
+    ffi.free vit
+    ffi.free ent
+  ()
+
+def _append_prop_i32 h:i64 dict_it:i64 key:String val:i64 -> ()
+  fn_open = unsafe
+    ffi.dlsym h "dbus_message_iter_open_container"
+  fn_close = unsafe
+    ffi.dlsym h "dbus_message_iter_close_container"
+  fn_basic = unsafe
+    ffi.dlsym h "dbus_message_iter_append_basic"
+  if fn_open == 0 or fn_close == 0 or fn_basic == 0
+    return ()
+  ent = unsafe
+    ffi.alloc 128
+  vit = unsafe
+    ffi.alloc 128
+  kbox = unsafe
+    ffi.alloc 8
+  vbox = unsafe
+    ffi.alloc 8
+  unsafe
+    _ = ffi.call4 fn_open dict_it 101 0 ent
+    ffi.write_i64 kbox 0 (ffi.cstr key)
+    _ = ffi.call3 fn_basic ent 115 kbox
+    _ = ffi.call4 fn_open ent 118 (ffi.cstr "i") vit
+    ffi.write_i32 vbox 0 val
+    _ = ffi.call3 fn_basic vit 105 vbox
+    _ = ffi.call2 fn_close ent vit
+    _ = ffi.call2 fn_close dict_it ent
+    ffi.free vbox
+    ffi.free kbox
+    ffi.free vit
+    ffi.free ent
+  ()
+
+def _append_node h:i64 parent_it:i64 items:Array[GlobalMenuItem] node_id:i64 depth:i64 -> ()
+  fn_open = unsafe
+    ffi.dlsym h "dbus_message_iter_open_container"
+  fn_close = unsafe
+    ffi.dlsym h "dbus_message_iter_close_container"
+  fn_basic = unsafe
+    ffi.dlsym h "dbus_message_iter_append_basic"
+  if fn_open == 0 or fn_close == 0 or fn_basic == 0
+    return ()
+  mut found = false
+  mut it = items[0]
+  for x in items
+    if x.id == node_id
+      it = x
+      found = true
+      break
+  if not found
+    return ()
+  sit = unsafe
+    ffi.alloc 128
+  dit = unsafe
+    ffi.alloc 128
+  cit = unsafe
+    ffi.alloc 128
+  idbox = unsafe
+    ffi.alloc 8
+  unsafe
+    _ = ffi.call4 fn_open parent_it 114 0 sit
+    ffi.write_i32 idbox 0 it.id
+    _ = ffi.call3 fn_basic sit 105 idbox
+    _ = ffi.call4 fn_open sit 97 (ffi.cstr "{sv}") dit
+  if it.kind == "root" or it.kind == "submenu"
+    if not it.label.is_empty
+      _append_prop_str h dit "label" it.label
+    _append_prop_str h dit "children-display" "submenu"
+  elif it.kind == "sep"
+    _append_prop_str h dit "type" "separator"
+  else
+    _append_prop_str h dit "label" it.label
+    if not it.enabled
+      _append_prop_bool h dit "enabled" false
+    if not it.icon.is_empty
+      _append_prop_str h dit "icon-name" it.icon
+    if it.checkable
+      _append_prop_str h dit "toggle-type" "checkmark"
+      mut st_i: i64 = 0
+      if it.checked
+        st_i = 1
+      _append_prop_i32 h dit "toggle-state" st_i
+  unsafe
+    _ = ffi.call2 fn_close sit dit
+    _ = ffi.call4 fn_open sit 97 (ffi.cstr "v") cit
+  if depth != 0
+    mut next_d = depth - 1
+    if depth < 0
+      next_d = -1
+    for ch in items
+      if ch.parent_id == node_id
+        vit = unsafe
+          ffi.alloc 128
+        unsafe
+          _ = ffi.call4 fn_open cit 118 (ffi.cstr "(ia{sv}av)") vit
+        _append_node h vit items ch.id next_d
+        unsafe
+          _ = ffi.call2 fn_close cit vit
+          ffi.free vit
+  unsafe
+    _ = ffi.call2 fn_close sit cit
+    _ = ffi.call2 fn_close parent_it sit
+    ffi.free idbox
+    ffi.free cit
+    ffi.free dit
+    ffi.free sit
+  ()
+
+def global_menu_empty -> GlobalMenuServer
+  GlobalMenuServer { conn: 0, bus_name: "", revision: 0, last_spec: "", items: [], active: false }
+
+def global_menu_start initial_spec:String -> GlobalMenuServer
+  items = parse_menu_spec initial_spec
+  h = _dbus_lib
+  if h == 0
+    return GlobalMenuServer { conn: 0, bus_name: "", revision: 1, last_spec: initial_spec, items, active: false }
+  fn_get = unsafe
+    ffi.dlsym h "dbus_bus_get"
+  fn_uname = unsafe
+    ffi.dlsym h "dbus_bus_get_unique_name"
+  if fn_get == 0 or fn_uname == 0
+    return GlobalMenuServer { conn: 0, bus_name: "", revision: 1, last_spec: initial_spec, items, active: false }
+  conn = unsafe
+    ffi.call2 fn_get 0 0
+  if conn == 0
+    return GlobalMenuServer { conn: 0, bus_name: "", revision: 1, last_spec: initial_spec, items, active: false }
+  un_ptr = unsafe
+    ffi.call1 fn_uname conn
+  mut bname = ""
+  if un_ptr != 0
+    bname = unsafe
+      ffi.read_cstr un_ptr
+  if not bname.is_empty
+    ui.window_attach_global_menu bname "/MenuBar"
+  GlobalMenuServer {
+    conn,
+    bus_name: bname,
+    revision: 1,
+    last_spec: initial_spec,
+    items,
+    active: (not bname.is_empty)
+  }
+
+def global_menu_update inout srv:GlobalMenuServer spec:String -> ()
+  if spec == srv.last_spec
+    return ()
+  srv.last_spec = spec
+  srv.items = parse_menu_spec spec
+  srv.revision += 1
+  if not srv.active or srv.conn == 0
+    return ()
+  h = _dbus_lib
+  if h == 0
+    return ()
+  fn_sig = unsafe
+    ffi.dlsym h "dbus_message_new_signal"
+  fn_init = unsafe
+    ffi.dlsym h "dbus_message_iter_init_append"
+  fn_basic = unsafe
+    ffi.dlsym h "dbus_message_iter_append_basic"
+  fn_send = unsafe
+    ffi.dlsym h "dbus_connection_send"
+  fn_flush = unsafe
+    ffi.dlsym h "dbus_connection_flush"
+  fn_unref = unsafe
+    ffi.dlsym h "dbus_message_unref"
+  if fn_sig == 0 or fn_init == 0 or fn_basic == 0 or fn_send == 0 or fn_unref == 0
+    return ()
+  sig = unsafe
+    ffi.call3 fn_sig (ffi.cstr "/MenuBar") (ffi.cstr "com.canonical.dbusmenu") (ffi.cstr "LayoutUpdated")
+  if sig != 0
+    it = unsafe
+      ffi.alloc 128
+    rbox = unsafe
+      ffi.alloc 8
+    pbox = unsafe
+      ffi.alloc 8
+    unsafe
+      _ = ffi.call2 fn_init sig it
+      ffi.write_i32 rbox 0 srv.revision
+      ffi.write_i32 pbox 0 0
+      _ = ffi.call3 fn_basic it 117 rbox
+      _ = ffi.call3 fn_basic it 105 pbox
+      _ = ffi.call3 fn_send srv.conn sig 0
+      if fn_flush != 0
+        _ = ffi.call1 fn_flush srv.conn
+      _ = ffi.call1 fn_unref sig
+      ffi.free pbox
+      ffi.free rbox
+      ffi.free it
+  ()
+
+def global_menu_poll inout srv:GlobalMenuServer -> String
+  if not srv.active or srv.conn == 0
+    return ""
+  h = _dbus_lib
+  if h == 0
+    return ""
+  fn_rw = unsafe
+    ffi.dlsym h "dbus_connection_read_write"
+  fn_pop = unsafe
+    ffi.dlsym h "dbus_connection_pop_message"
+  fn_path = unsafe
+    ffi.dlsym h "dbus_message_get_path"
+  fn_member = unsafe
+    ffi.dlsym h "dbus_message_get_member"
+  fn_ret = unsafe
+    ffi.dlsym h "dbus_message_new_method_return"
+  fn_init_rd = unsafe
+    ffi.dlsym h "dbus_message_iter_init"
+  fn_get_basic = unsafe
+    ffi.dlsym h "dbus_message_iter_get_basic"
+  fn_next = unsafe
+    ffi.dlsym h "dbus_message_iter_next"
+  fn_init_wr = unsafe
+    ffi.dlsym h "dbus_message_iter_init_append"
+  fn_basic_wr = unsafe
+    ffi.dlsym h "dbus_message_iter_append_basic"
+  fn_open = unsafe
+    ffi.dlsym h "dbus_message_iter_open_container"
+  fn_close = unsafe
+    ffi.dlsym h "dbus_message_iter_close_container"
+  fn_send = unsafe
+    ffi.dlsym h "dbus_connection_send"
+  fn_flush = unsafe
+    ffi.dlsym h "dbus_connection_flush"
+  fn_unref = unsafe
+    ffi.dlsym h "dbus_message_unref"
+  if fn_rw == 0 or fn_pop == 0 or fn_member == 0 or fn_ret == 0 or fn_unref == 0
+    return ""
+  unsafe
+    _ = ffi.call2 fn_rw srv.conn 0
+  mut triggered = ""
+  mut iter_n: i64 = 0
+  while iter_n < 16
+    msg = unsafe
+      ffi.call1 fn_pop srv.conn
+    if msg == 0
+      break
+    p_ptr = unsafe
+      ffi.call1 fn_path msg
+    m_ptr = unsafe
+      ffi.call1 fn_member msg
+    mut pstr = ""
+    mut mstr = ""
+    if p_ptr != 0
+      pstr = unsafe
+        ffi.read_cstr p_ptr
+    if m_ptr != 0
+      mstr = unsafe
+        ffi.read_cstr m_ptr
+    if pstr == "/MenuBar"
+      if mstr == "GetLayout"
+        mut pid: i64 = 0
+        mut rec_d: i64 = -1
+        if fn_init_rd != 0 and fn_get_basic != 0
+          rit = unsafe
+            ffi.alloc 128
+          box = unsafe
+            ffi.alloc 8
+          has_a = unsafe
+            ffi.call2 fn_init_rd msg rit
+          if has_a != 0
+            unsafe
+              _ = ffi.call2 fn_get_basic rit box
+            pid = unsafe
+              ffi.read_i32 box 0
+            if fn_next != 0
+              has_next = unsafe
+                ffi.call1 fn_next rit
+              if has_next != 0
+                unsafe
+                  _ = ffi.call2 fn_get_basic rit box
+                rec_d = unsafe
+                  ffi.read_i32 box 0
+          unsafe
+            ffi.free box
+            ffi.free rit
+        rep = unsafe
+          ffi.call1 fn_ret msg
+        if rep != 0
+          oit = unsafe
+            ffi.alloc 128
+          rbox = unsafe
+            ffi.alloc 8
+          unsafe
+            _ = ffi.call2 fn_init_wr rep oit
+            ffi.write_i32 rbox 0 srv.revision
+            _ = ffi.call3 fn_basic_wr oit 117 rbox
+          _append_node h oit srv.items pid rec_d
+          unsafe
+            _ = ffi.call3 fn_send srv.conn rep 0
+            if fn_flush != 0
+              _ = ffi.call1 fn_flush srv.conn
+            _ = ffi.call1 fn_unref rep
+            ffi.free rbox
+            ffi.free oit
+      elif mstr == "Event"
+        mut eid: i64 = 0
+        if fn_init_rd != 0 and fn_get_basic != 0
+          rit = unsafe
+            ffi.alloc 128
+          box = unsafe
+            ffi.alloc 8
+          has_e = unsafe
+            ffi.call2 fn_init_rd msg rit
+          if has_e != 0
+            unsafe
+              _ = ffi.call2 fn_get_basic rit box
+            eid = unsafe
+              ffi.read_i32 box 0
+          unsafe
+            ffi.free box
+            ffi.free rit
+        for it in srv.items
+          if it.id == eid and (not it.action.is_empty)
+            triggered = it.action
+            break
+        rep = unsafe
+          ffi.call1 fn_ret msg
+        if rep != 0
+          unsafe
+            _ = ffi.call3 fn_send srv.conn rep 0
+            if fn_flush != 0
+              _ = ffi.call1 fn_flush srv.conn
+            _ = ffi.call1 fn_unref rep
+      elif mstr == "AboutToShow"
+        rep = unsafe
+          ffi.call1 fn_ret msg
+        if rep != 0
+          oit = unsafe
+            ffi.alloc 128
+          bbox = unsafe
+            ffi.alloc 8
+          unsafe
+            _ = ffi.call2 fn_init_wr rep oit
+            ffi.write_i32 bbox 0 0
+            _ = ffi.call3 fn_basic_wr oit 98 bbox
+            _ = ffi.call3 fn_send srv.conn rep 0
+            if fn_flush != 0
+              _ = ffi.call1 fn_flush srv.conn
+            _ = ffi.call1 fn_unref rep
+            ffi.free bbox
+            ffi.free oit
+      elif mstr == "Get"
+        rep = unsafe
+          ffi.call1 fn_ret msg
+        if rep != 0
+          oit = unsafe
+            ffi.alloc 128
+          vit = unsafe
+            ffi.alloc 128
+          vbox = unsafe
+            ffi.alloc 8
+          unsafe
+            _ = ffi.call2 fn_init_wr rep oit
+            _ = ffi.call4 fn_open oit 118 (ffi.cstr "u") vit
+            ffi.write_i32 vbox 0 3
+            _ = ffi.call3 fn_basic_wr vit 117 vbox
+            _ = ffi.call2 fn_close oit vit
+            _ = ffi.call3 fn_send srv.conn rep 0
+            if fn_flush != 0
+              _ = ffi.call1 fn_flush srv.conn
+            _ = ffi.call1 fn_unref rep
+            ffi.free vbox
+            ffi.free vit
+            ffi.free oit
+    unsafe
+      _ = ffi.call1 fn_unref msg
+    iter_n += 1
+  triggered

@@ -9,32 +9,41 @@ import core_browser
 import core_autotype
 import core_services
 
-def _sheet_wrap title:String width:i64 pref_h:i64 win_w:i64 win_h:i64 th:ui_theme.LatchTheme body:Array[ui.El] buttons:Array[ui.El] -> ui.El
+def _sheet_wrap title:String width:i64 pref_h:i64 win_w:i64 win_h:i64 th:ui_theme.LatchTheme body:Array[ui.El] buttons:Array[ui.El] scroll_y:i64=0 -> ui.El
   mut cw = width
   if win_w - 32 < cw
     cw = win_w - 32
   if cw < 280
     cw = 280
+  mut max_h = win_h - 68
+  if max_h < 220
+    max_h = 220
+  mut sh = pref_h
+  if sh > max_h
+    sh = max_h
   mut px = (win_w - cw) / 2
   if px < 16
     px = 16
-  mut py = (win_h - pref_h) / 2
-  if py < 58
-    py = 58
+  mut py = (win_h - sh) / 2
+  if py < 54
+    py = 54
+  if py + sh > win_h - 8
+    py = win_h - sh - 8
+    if py < 54
+      py = 54
   mut ch: Array[ui.El] = []
   if not title.is_empty
     ch.push (ui.Row spacing=8 pad=0 height=28 children=[
       ui.Label text=title size=16 bold=true height=24 flex=1 fg=th.fg,
       ui.Button text="×" width=26 height=26 pad=4 radius=13 size=14 has_bg=true bg=th.field_bg has_fg=true fg=th.fg_sec action="sheet:close"
     ])
-  for b in body
-    ch.push b
+  ch.push (ui.Scroll scroll_y=scroll_y pad=0 spacing=10 flex=1 children=body)
   if not buttons.is_empty
     mut btn_row: Array[ui.El] = [ui.Spacer flex=1]
     for bt in buttons
       btn_row.push bt
     ch.push (ui.Row spacing=8 pad=0 height=34 children=btn_row)
-  panel = ui.Card pad=20 spacing=12 width=cw radius=16 bg=th.glass_menu_bg border=th.glass_rim action="sheet:noop" children=ch
+  panel = ui.Card pad=18 spacing=10 width=cw height=sh radius=16 bg=th.glass_menu_bg border=th.glass_rim action="sheet:noop" children=ch
   ui.Popup x=px y=py width=cw dismiss_action="sheet:close" children=[panel]
 
 def _menu_item text:String action:String th:ui_theme.LatchTheme shortcut:String="" -> ui.El
@@ -48,7 +57,7 @@ def _menu_item text:String action:String th:ui_theme.LatchTheme shortcut:String=
 def _menu_sep th:ui_theme.LatchTheme -> ui.El
   ui.Row spacing=0 pad=0 height=1 has_bg=true bg=th.separator children=[]
 
-def build_app_menu st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 -> ui.El
+def build_app_menu st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   mut menu_x = win_w - 284
   if menu_x < 12
     menu_x = 12
@@ -80,8 +89,16 @@ def build_app_menu st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 -> ui.E
     items.push (_menu_sep th)
     items.push (_menu_item "Lock Vault" "menu:lock" th "Ctrl+L")
   items.push (_menu_sep th)
-  items.push (_menu_item "Quit Latch" "window:close" th "Ctrl+Q")
-  panel = ui.Card pad=6 spacing=2 width=268 radius=12 bg=th.glass_menu_bg border=th.glass_rim action="menu:noop" children=items
+  items.push (_menu_item "Quit Latch" "app:quit" th "Ctrl+Q")
+  mut max_h = win_h - 60
+  if max_h < 200
+    max_h = 200
+  mut est_h = items.length * 28 + 16
+  mut panel = ui.Card pad=6 spacing=2 width=268 radius=12 bg=th.glass_menu_bg border=th.glass_rim action="menu:noop" children=items
+  if est_h > max_h
+    panel = ui.Card pad=6 spacing=0 width=268 height=max_h radius=12 bg=th.glass_menu_bg border=th.glass_rim action="menu:noop" children=[
+      ui.Scroll scroll_y=st.scroll_menu_y pad=0 spacing=2 flex=1 children=items
+    ]
   ui.Popup x=menu_x y=50 width=268 dismiss_action="menu:close" children=[panel]
 
 def build_entry_context_menu st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
@@ -251,7 +268,7 @@ def _build_generator_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64
   ]
   if st.gen_apply_to_draft
     btns.push (ui.Button text="Use Password" height=30 pad=14 radius=15 size=12 bold=true primary=true action="gen:apply")
-  _sheet_wrap "Password Generator" 540 420 win_w win_h th body btns
+  _sheet_wrap "Password Generator" 540 450 win_w win_h th body btns st.scroll_sheet_y
 
 def _build_create_vault_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   mut fw: i64 = 426
@@ -266,7 +283,7 @@ def _build_create_vault_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Save Location (.kdbx)" size=11 height=16 fg=th.fg_sec,
-      ui.TextField text=st.cv_path placeholder="/home/ben/Documents/Passwords.kdbx" focused=(st.focused_field == "cv_path") width=fw action="focus:cv_path"
+      ui.TextField text=st.cv_path placeholder="~/Documents/Passwords.kdbx" focused=(st.focused_field == "cv_path") width=fw action="focus:cv_path"
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Master Password" size=11 height=16 fg=th.fg_sec,
@@ -290,7 +307,7 @@ def _build_create_vault_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:
     ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
     ui.Button text="Create Vault" height=30 pad=16 radius=15 size=12 bold=true primary=true action="cv:create"
   ]
-  _sheet_wrap "Create New Vault (KDBX 4)" 470 460 win_w win_h th body btns
+  _sheet_wrap "Create New Vault (KDBX 4)" 470 480 win_w win_h th body btns st.scroll_sheet_y
 
 def _build_new_group_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   mut body: Array[ui.El] = [
@@ -305,7 +322,7 @@ def _build_new_group_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64
     ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
     ui.Button text="Create Group" height=30 pad=16 radius=15 size=12 bold=true primary=true action="ng:create"
   ]
-  _sheet_wrap "New Group" 410 210 win_w win_h th body btns
+  _sheet_wrap "New Group" 410 210 win_w win_h th body btns st.scroll_sheet_y
 
 def _build_cloud_sync_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   mut title = "Cloud Sync (Hearth Hub · rclone)"
@@ -389,7 +406,7 @@ def _build_cloud_sync_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i6
     btns.push (ui.Button text="Unlink" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.danger action="cs:unlink")
   btns.push (ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close")
   btns.push (ui.Button text=act_lbl height=30 pad=16 radius=15 size=12 bold=true primary=true enabled=(not st.cs_sel_remote.is_empty) action=act_cmd)
-  _sheet_wrap title 550 470 win_w win_h th body btns
+  _sheet_wrap title 550 490 win_w win_h th body btns st.scroll_sheet_y
 
 def _build_browser_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   mut brows_rows: Array[ui.El] = []
@@ -426,7 +443,7 @@ def _build_browser_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 w
   btns = [
     ui.Button text="Done" height=30 pad=16 radius=15 size=12 bold=true primary=true action="sheet:close"
   ]
-  _sheet_wrap "Browser Integration" 560 440 win_w win_h th body btns
+  _sheet_wrap "Browser Integration" 560 510 win_w win_h th body btns st.scroll_sheet_y
 
 def _build_autotype_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   mut p_dot = th.warn
@@ -451,7 +468,7 @@ def _build_autotype_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 
   ]
 
   mut sc_rows: Array[ui.El] = []
-  for sc in core_autotype.list_global_shortcuts
+  for sc in (core_autotype.list_global_shortcuts st.settings)
     sc_rows.push (ui.Row spacing=8 pad=4 height=22 children=[
       ui.Label text=sc.description size=12 height=18 flex=1 fg=th.fg,
       ui.Label text=sc.trigger size=12 mono=true height=18 align=2 fg=th.fg_sec
@@ -478,7 +495,7 @@ def _build_autotype_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 
     ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
     ui.Button text="Save" height=30 pad=16 radius=15 size=12 bold=true primary=true action="at:save"
   ]
-  _sheet_wrap "Global Hotkeys & Auto-Type" 520 450 win_w win_h th body btns
+  _sheet_wrap "Global Hotkeys & Auto-Type" 520 460 win_w win_h th body btns st.scroll_sheet_y
 
 def _build_quick_autotype st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   q = st.qat_query.trim.to_lower
@@ -522,7 +539,7 @@ def _build_quick_autotype st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 
   ]
   _sheet_wrap "Quick Auto-Type" 520 430 win_w win_h th body [
     ui.Button text="Close" height=28 pad=14 radius=14 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close"
-  ]
+  ] st.scroll_sheet_y
 
 def _build_settings_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   mut al_lbl = "Never"
@@ -567,7 +584,7 @@ def _build_settings_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 
     btns.push (ui.Button text="Clear Keychain" height=30 pad=12 radius=15 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.danger action="ss:clear_keyring")
   btns.push (ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close")
   btns.push (ui.Button text="Save" height=30 pad=16 radius=15 size=12 bold=true primary=true action="ss:save")
-  _sheet_wrap "Latch Settings" 470 515 win_w win_h th body btns
+  _sheet_wrap "Latch Settings" 470 540 win_w win_h th body btns st.scroll_sheet_y
 
 def _build_history_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   sel_opt = ui_state.selected_entry st
@@ -594,7 +611,7 @@ def _build_history_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 w
   ]
   _sheet_wrap "Version History" 470 400 win_w win_h th body [
     ui.Button text="Close" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close"
-  ]
+  ] st.scroll_sheet_y
 
 def _build_login_check_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   mut rows: Array[ui.El] = []
@@ -619,7 +636,7 @@ def _build_login_check_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i
   ]
   _sheet_wrap "Login Security Check" 540 410 win_w win_h th body [
     ui.Button text="Done" height=30 pad=16 radius=15 size=12 bold=true primary=true action="sheet:close"
-  ]
+  ] st.scroll_sheet_y
 
 def _build_confirm_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   body = [
@@ -629,7 +646,7 @@ def _build_confirm_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 w
     ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close",
     ui.Button text=st.confirm_ok_label height=30 pad=16 radius=15 size=12 bold=true has_bg=true bg=th.danger has_fg=true fg=(ui.color_rgb 255 255 255) action="confirm:ok"
   ]
-  _sheet_wrap st.confirm_title 420 200 win_w win_h th body btns
+  _sheet_wrap st.confirm_title 420 210 win_w win_h th body btns st.scroll_sheet_y
 
 def _build_file_picker_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   mut title = "Open KeePass Vault (.kdbx)"
@@ -662,9 +679,9 @@ def _build_file_picker_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i
   ]
   if not st.fp_error.is_empty
     body.push (ui.WrapLabel text=st.fp_error size=11 fg=th.danger)
-  _sheet_wrap title 500 390 win_w win_h th body [
+  _sheet_wrap title 500 410 win_w win_h th body [
     ui.Button text="Cancel" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close"
-  ]
+  ] st.scroll_sheet_y
 
 def build_active_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
   if st.active_sheet == "generator"

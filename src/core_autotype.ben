@@ -7,6 +7,7 @@ import json
 import ffi
 import core_paths
 import core_security
+import core_config
 import core_vault
 import core_totp
 import core_json
@@ -89,14 +90,28 @@ def has_portal_restore_token -> bool
   not raw.trim.is_empty
 
 def authorize_portal -> bool
-  ## Query org.freedesktop.portal.Desktop RemoteDesktop capability via busctl/gdbus
-  if not (process.which "busctl").is_empty
-    res = process.run_cmd "busctl" ["--user", "introspect", "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop"]
-    if res.is_ok
-      p = core_paths.portal_restore_token_path
-      _ = core_security.write_text_atomic_private p "portal-authorized-${time_unix_secs}"
-      return true
-  false
+  ## Call org.freedesktop.portal.RemoteDesktop.CreateSession via busctl and verify a real request handle is returned
+  if (process.which "busctl").is_empty
+    return false
+  tok = "latch_at_${time_unix_secs}"
+  res = process.run_cmd "busctl" [
+    "--user", "call",
+    "org.freedesktop.portal.Desktop",
+    "/org/freedesktop/portal/desktop",
+    "org.freedesktop.portal.RemoteDesktop",
+    "CreateSession",
+    "a{sv}", "2",
+    "handle_token", "s", tok,
+    "session_handle_token", "s", "latch_rd_${time_unix_secs}"
+  ]
+  if not res.is_ok
+    return false
+  out = res.unwrap.trim
+  if not (out.contains "/org/freedesktop/portal/desktop/request/")
+    return false
+  p = core_paths.portal_restore_token_path
+  _ = core_security.write_text_atomic_private p out
+  true
 
 def record_autotype_history window_title:String entry_uuid:String -> ()
   p = core_paths.autotype_history_path
@@ -159,6 +174,13 @@ def perform_autotype e:core_vault.Entry mode:String default_seq:String delay_ms:
         _ = process.run_cmd xdotool_bin ["type", "--clearmodifiers", "--", st.val]
       elif not ydotool_bin.is_empty
         _ = process.run_cmd ydotool_bin ["type", "--", st.val]
+    elif st.kind == "clear"
+      if not wtype_bin.is_empty
+        _ = process.run_cmd wtype_bin ["-M", "ctrl", "a", "-m", "ctrl", "-k", "BackSpace"]
+      elif not xdotool_bin.is_empty
+        _ = process.run_cmd xdotool_bin ["key", "--clearmodifiers", "ctrl+a", "BackSpace"]
+      elif not ydotool_bin.is_empty
+        _ = process.run_cmd ydotool_bin ["key", "29:1", "30:1", "30:0", "29:0", "14:1", "14:0"]
     elif st.kind == "key"
       if not wtype_bin.is_empty
         _ = process.run_cmd wtype_bin ["-k", st.val]
@@ -167,9 +189,15 @@ def perform_autotype e:core_vault.Entry mode:String default_seq:String delay_ms:
   record_autotype_history e.title e.uuid
   "Typed ${steps.length} Auto-Type step(s) for ${e.title}."
 
-def list_global_shortcuts -> Array[ShortcutInfo]
+def list_global_shortcuts settings:core_config.AppSettings -> Array[ShortcutInfo]
+  mut at_trig = settings.global_autotype_hotkey.trim
+  if at_trig.is_empty
+    at_trig = "Not set"
+  mut lk_trig = settings.global_lock_hotkey.trim
+  if lk_trig.is_empty
+    lk_trig = "Not set"
   [
-    ShortcutInfo { id: "autotype", description: "Quick Auto-Type Picker", trigger: "Super+P" },
+    ShortcutInfo { id: "autotype", description: "Quick Auto-Type Picker", trigger: at_trig },
     ShortcutInfo { id: "type-login", description: "Auto-Type Username & Password", trigger: "Not set" },
-    ShortcutInfo { id: "lock", description: "Lock Latch Vault", trigger: "Super+K" }
+    ShortcutInfo { id: "lock", description: "Lock Latch Vault", trigger: lk_trig }
   ]

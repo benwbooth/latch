@@ -56,7 +56,7 @@ def build_global_menu_spec st:ui_state.AppState -> String
     "S",
     "I\tmenu:lock\tLock Vault\t$en_un\t0\t0\tsystem-lock-screen",
     "S",
-    "I\twindow:close\tQuit Latch\t1\t0\t0\tapplication-exit",
+    "I\tapp:quit\tQuit Latch\t1\t0\t0\tapplication-exit",
     "M\tVault",
     "I\tmenu:new_vault\tNew Vault…\t1\t0\t0\tdocument-new",
     "I\tmenu:open_cloud\tOpen from Cloud…\t1\t0\t0\tfolder-cloud",
@@ -159,7 +159,7 @@ def build_window_tree st:ui_state.AppState win_w:i64 win_h:i64 -> ui.UiTree
     ])
     root_ch.push (ui_sheets.build_active_sheet st th win_w win_h)
   if st.menu_open
-    root_ch.push (ui_sheets.build_app_menu st th win_w)
+    root_ch.push (ui_sheets.build_app_menu st th win_w win_h)
   if st.ctx_menu_open
     root_ch.push (ui_sheets.build_entry_context_menu st th win_w win_h)
   if not st.toast_msg.is_empty
@@ -213,6 +213,14 @@ def _save_vault_and_toast inout st:ui_state.AppState ok_msg:String -> ()
     if not sv.is_ok
       ui_state.set_toast st "Save failed: ${sv.error.msg}"
       return ()
+    lk_opt = core_config.settings_get_cloud_link st.settings st.vault.path
+    if lk_opt.is_some
+      lk = lk_opt.unwrap
+      if lk.sync_on_save
+        sr = core_cloud_sync.sync_vault st.vault lk
+        if sr.is_ok
+          ui_state.set_toast st "$ok_msg (${sr.unwrap.message})"
+          return ()
   ui_state.set_toast st ok_msg
   ()
 
@@ -323,6 +331,10 @@ def _lock_vault inout st:ui_state.AppState reason:String="" -> ()
   st.focused_field = "uv_pw"
   if reason == "inactivity"
     ui_state.set_toast st "Vault auto-locked after inactivity."
+  elif reason == "sleep"
+    ui_state.set_toast st "Vault locked after system sleep."
+  elif reason == "screen_lock"
+    ui_state.set_toast st "Vault locked with screen."
   else
     ui_state.set_toast st "Vault locked."
   ()
@@ -331,19 +343,38 @@ def handle_tick inout st:ui_state.AppState -> ()
   now = time_unix_secs
   if (not st.toast_msg.is_empty) and st.toast_expires_secs > 0 and now >= st.toast_expires_secs
     ui_state.clear_toast st
-  if st.unlocked and (not st.vault.sample_mode) and st.settings.auto_lock_secs > 0
-    if now - st.last_activity_secs >= st.settings.auto_lock_secs
+  if st.unlocked and (not st.vault.sample_mode)
+    if st.settings.lock_on_sleep and st.prev_tick_secs > 0 and (now - st.prev_tick_secs) > 30
+      st.prev_tick_secs = now
+      _lock_vault st "sleep"
+      return ()
+    if st.settings.lock_on_screen_lock and (now % 5) == 0 and core_services.is_screen_locked
+      st.prev_tick_secs = now
+      _lock_vault st "screen_lock"
+      return ()
+    if st.settings.auto_lock_secs > 0 and (now - st.last_activity_secs) >= st.settings.auto_lock_secs
+      st.prev_tick_secs = now
       _lock_vault st "inactivity"
+      return ()
+  st.prev_tick_secs = now
   ()
 
 def handle_scroll inout st:ui_state.AppState mx:i64 dy:i64 win_w:i64 -> ()
   st.last_activity_secs = time_unix_secs
+  if st.menu_open
+    st.scroll_menu_y += dy
+    if st.scroll_menu_y < 0
+      st.scroll_menu_y = 0
+    return ()
   if not st.active_sheet.is_empty
     st.scroll_sheet_y += dy
     if st.scroll_sheet_y < 0
       st.scroll_sheet_y = 0
     return ()
   if not st.unlocked
+    st.scroll_unlock_y += dy
+    if st.scroll_unlock_y < 0
+      st.scroll_unlock_y = 0
     return ()
   mut sb_w: i64 = 0
   if st.sidebar_shown
@@ -367,8 +398,18 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
   if act.is_empty
     return ()
   st.last_activity_secs = time_unix_secs
-  if act == "window:close"
+  if act == "app:quit"
+    if st.unlocked and st.settings.lock_on_close
+      _lock_vault st
     st.should_quit = true
+    return ()
+  if act == "window:close"
+    if st.unlocked and st.settings.lock_on_close
+      _lock_vault st
+    if st.settings.close_to_tray and (env.get_env_or "BENUI_SCREENSHOT" "").is_empty
+      ui.window_minimize
+    else
+      st.should_quit = true
     return ()
   if act == "window:minimize"
     ui.window_minimize
@@ -521,6 +562,9 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
     vp = st.uv_vault_path.trim
     if vp.is_empty
       st.uv_error = "Choose a .kdbx vault file first."
+      return ()
+    if not (core_services.quick_unlock_authenticate "auto")
+      st.uv_error = "Quick unlock authentication was cancelled or unavailable."
       return ()
     kpw = core_services.keyring_get_password vp
     if kpw.is_empty
@@ -753,7 +797,7 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
       u = act[13:]
     for e in st.vault.entries
       if e.uuid == u
-        st.toast_msg = core_autotype.perform_autotype e "default" st.settings.default_autotype_sequence 150
+        ui_state.set_toast st (core_autotype.perform_autotype e "default" st.settings.default_autotype_sequence 150)
         break
     return ()
   if act.starts_with "entry:restore:" or act.starts_with "ctx:restore:"
@@ -880,15 +924,38 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
     return ()
   if act == "draft:save"
     if st.draft_title.trim.is_empty
-      st.toast_msg = "Give this item a title first."
+      ui_state.set_toast st "Give this item a title first."
       return ()
     mut tags: Array[String] = []
     for raw_t in st.draft_tags.split ","
       tt = raw_t.trim
       if not tt.is_empty
         tags.push tt
-    mut empty_cf: Array[CustomField] = []
-    mut empty_h: Array[HistoryItem] = []
+    mut kept_cf: Array[CustomField] = []
+    mut kept_h: Array[HistoryItem] = []
+    mut kept_icon: i64 = 0
+    mut kept_created: i64 = time_unix_secs
+    mut kept_loc_changed: i64 = time_unix_secs
+    mut kept_expires = false
+    mut kept_expiry: i64 = 0
+    mut kept_rb = false
+    mut kept_prev_parent = ""
+    mut kept_at_win = "*${st.draft_title.trim}*"
+    if not st.draft_uuid.is_empty
+      for old_e in st.vault.entries
+        if old_e.uuid == st.draft_uuid
+          kept_cf = old_e.custom_fields
+          kept_h = old_e.history
+          kept_icon = old_e.icon_id
+          kept_created = old_e.created_secs
+          kept_loc_changed = old_e.location_changed_secs
+          kept_expires = old_e.expires
+          kept_expiry = old_e.expiry_secs
+          kept_rb = old_e.in_recycle_bin
+          kept_prev_parent = old_e.prev_parent_uuid
+          if not old_e.autotype_window.is_empty
+            kept_at_win = old_e.autotype_window
+          break
     mut e = Entry {
       uuid: st.draft_uuid,
       group_uuid: st.draft_group_uuid,
@@ -899,22 +966,22 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
       url: st.draft_url.trim,
       notes: st.draft_notes,
       tags,
-      icon_id: 0,
+      icon_id: kept_icon,
       favorite: st.draft_favorite,
       totp_uri: st.draft_totp_uri.trim,
       autotype_enabled: st.draft_at_enabled,
       autotype_sequence: st.draft_at_seq.trim,
-      autotype_window: "*${st.draft_title.trim}*",
+      autotype_window: kept_at_win,
       auto_submit: st.draft_auto_submit,
-      custom_fields: empty_cf,
-      created_secs: time_unix_secs,
+      custom_fields: kept_cf,
+      created_secs: kept_created,
       modified_secs: time_unix_secs,
-      location_changed_secs: time_unix_secs,
-      expires: false,
-      expiry_secs: 0,
-      in_recycle_bin: false,
-      prev_parent_uuid: "",
-      history: empty_h
+      location_changed_secs: kept_loc_changed,
+      expires: kept_expires,
+      expiry_secs: kept_expiry,
+      in_recycle_bin: kept_rb,
+      prev_parent_uuid: kept_prev_parent,
+      history: kept_h
     }
     if st.draft_uuid.is_empty
       created = core_vault.vault_add_entry st.vault e
@@ -1080,7 +1147,7 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
     return ()
   if act == "gen:copy"
     _ = core_services.copy_to_clipboard st.gen_output true st.settings.clipboard_clear_secs
-    st.toast_msg = "Generated password copied."
+    ui_state.set_toast st "Generated password copied."
     st.active_sheet = ""
     return ()
   if act == "gen:apply"
@@ -1110,7 +1177,7 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
     core_config.settings_save st.settings
     st.cv_pw1 = ""
     st.cv_pw2 = ""
-    st.toast_msg = "Created KDBX 4 vault \"${st.vault.name}\"."
+    ui_state.set_toast st "Created KDBX 4 vault \"${st.vault.name}\"."
     return ()
 
   ## NewGroupSheet
@@ -1191,9 +1258,9 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
     sr = core_cloud_sync.sync_vault st.vault lk
     if sr.is_ok
       st.active_sheet = ""
-      st.toast_msg = sr.unwrap.message
+      ui_state.set_toast st sr.unwrap.message
     else
-      st.cs_error = "Sync failed (check rclone remote)."
+      st.cs_error = "Sync failed (check rclone / Hearth remote)."
     return ()
   if act == "cs:pull"
     rp = st.cs_remote_path.trim
@@ -1224,7 +1291,7 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
     core_config.settings_save st.settings
     st.active_sheet = ""
     st.focused_field = "uv_pw"
-    st.toast_msg = "Downloaded $fname. Enter master password to unlock."
+    ui_state.set_toast st "Downloaded $fname. Enter master password to unlock."
     return ()
 
   ## BrowserSheet
@@ -1266,22 +1333,22 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
     ok = core_autotype.authorize_portal
     st.at_portal_ok = ok
     if ok
-      st.toast_msg = "RemoteDesktop portal authorized."
+      ui_state.set_toast st "RemoteDesktop portal authorized."
     else
-      st.at_error = "xdg-desktop-portal not reachable."
+      st.at_error = "xdg-desktop-portal RemoteDesktop session could not be created."
     return ()
   if act == "at:save"
     st.settings.default_autotype_sequence = st.at_seq_draft.trim
     core_config.settings_save st.settings
     st.active_sheet = ""
-    st.toast_msg = "Auto-Type settings saved."
+    ui_state.set_toast st "Auto-Type settings saved."
     return ()
   if act.starts_with "qat:type:"
     u = act[9:]
     st.active_sheet = ""
     for e in st.vault.entries
       if e.uuid == u
-        st.toast_msg = core_autotype.perform_autotype e st.qat_mode st.settings.default_autotype_sequence 200
+        ui_state.set_toast st (core_autotype.perform_autotype e st.qat_mode st.settings.default_autotype_sequence 200)
         break
     return ()
 

@@ -7,6 +7,7 @@ import ui
 import env
 import ffi
 import string
+import core_global_menu
 import core_security
 import core_vault
 import core_totp
@@ -131,15 +132,32 @@ def run_latch -> i64
       win_h = init_h
     canvas = ui.canvas_new win_w win_h
 
+    mut gm = core_global_menu.global_menu_empty
+    mut bsrv = core_browser.browser_server_new
+    if shot_file.is_empty
+      gm = core_global_menu.global_menu_start (ui_app.build_global_menu_spec st)
+      if st.settings.browser_integration
+        _ = core_browser.browser_server_start bsrv st.settings.keepassxc_compat_socket
+
     while not st.should_quit
       ui_app.handle_tick st
+      if gm.active
+        gm_act = core_global_menu.global_menu_poll gm
+        if not gm_act.is_empty
+          ui_app.dispatch_action st gm_act
+        core_global_menu.global_menu_update gm (ui_app.build_global_menu_spec st)
+      if bsrv.running
+        bsig = core_browser.browser_server_poll bsrv st.vault st.unlocked
+        if bsig == "lock" and st.unlocked
+          ui_app.dispatch_action st "vault:lock"
+
       tree = ui_app.build_window_tree st win_w win_h
       ui.render_tree_hovered canvas tree st.hovered_action
       _ = ui.window_present canvas
 
       ev = ui.window_wait_event_timeout 1000
       if ev == -1
-        st.should_quit = true
+        ui_app.dispatch_action st "window:close"
       elif ev == 1
         mx = ui.mouse_x
         my = ui.mouse_y
@@ -177,6 +195,7 @@ def run_latch -> i64
           if wl_p != 0
             mods = ffi.read_i64 wl_p (36 * 8)
         ui_app.handle_key_event st ui.key_code ui.key_char mods
+    core_browser.browser_server_stop bsrv
   else
     print "latch-ben: ${st.vault.entries.length} vault entries ready"
   0

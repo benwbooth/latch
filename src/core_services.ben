@@ -1,6 +1,7 @@
 ## System integration: Quick Unlock (Polkit/fprintd), Secret Service keyring, Email/SMS OTP codes, Login Check, Clipboard, & Tray.
 import fs
 import env
+import ffi
 import process
 import string
 import json
@@ -56,15 +57,41 @@ def keyring_clear_passwords -> ()
     _ = process.run_cmd "secret-tool" ["clear", "application", "latch"]
   ()
 
+def _current_pid -> i64
+  h = unsafe
+    ffi.dlopen "libc.so.6"
+  if h == 0
+    return 0
+  fn_getpid = unsafe
+    ffi.dlsym h "getpid"
+  if fn_getpid == 0
+    return 0
+  unsafe
+    ffi.call0 fn_getpid
+
 def quick_unlock_authenticate method:String -> bool
   if method == "fingerprint"
     if not (process.which "fprintd-verify").is_empty
       r = process.run_cmd "fprintd-verify" []
       return r.is_ok
-  if not (process.which "busctl").is_empty
-    r = process.run_cmd "busctl" ["--system", "status", "org.freedesktop.PolicyKit1"]
+    return false
+  if not (process.which "pkcheck").is_empty
+    pid = _current_pid
+    if pid > 0
+      r = process.run_cmd "pkcheck" ["--action-id", "org.freedesktop.policykit.exec", "--process", "$pid", "--allow-user-interaction"]
+      return r.is_ok
+  if not (process.which "fprintd-verify").is_empty
+    r = process.run_cmd "fprintd-verify" []
     return r.is_ok
   false
+
+def is_screen_locked -> bool
+  if (process.which "busctl").is_empty
+    return false
+  r = process.run_cmd "busctl" ["--user", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive"]
+  if not r.is_ok
+    return false
+  r.unwrap.trim.to_lower.contains "true"
 
 def copy_to_clipboard text:String is_secret:bool clear_secs:i64 -> bool
   if text.is_empty

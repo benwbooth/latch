@@ -24,6 +24,7 @@ struct BrowserServer
   compat_socket_path: String
   listen_fd: i64
   compat_fd: i64
+  client_fds: Array[i64]
   running: bool
 
 def browser_server_new -> BrowserServer
@@ -32,6 +33,7 @@ def browser_server_new -> BrowserServer
     compat_socket_path: core_paths.keepassxc_compat_socket_path,
     listen_fd: -1,
     compat_fd: -1,
+    client_fds: [],
     running: false
   }
 
@@ -41,6 +43,7 @@ def browser_server_at path:String -> BrowserServer
     compat_socket_path: path,
     listen_fd: -1,
     compat_fd: -1,
+    client_fds: [],
     running: false
   }
 
@@ -125,6 +128,10 @@ def browser_server_stop inout srv:BrowserServer -> ()
     fn_close = unsafe
       ffi.dlsym h "close"
     if fn_close != 0
+      for cfd in srv.client_fds
+        if cfd >= 0
+          unsafe
+            _ = ffi.call1 fn_close cfd
       if srv.listen_fd >= 0
         unsafe
           _ = ffi.call1 fn_close srv.listen_fd
@@ -135,21 +142,64 @@ def browser_server_stop inout srv:BrowserServer -> ()
     _ = fs.remove_file srv.socket_path
   if srv.compat_fd >= 0 and (fs.path_exists srv.compat_socket_path)
     _ = fs.remove_file srv.compat_socket_path
+  srv.client_fds = []
   srv.listen_fd = -1
   srv.compat_fd = -1
   srv.running = false
   ()
 
+def _increment_nonce_b64 nonce_b64:String -> String
+  if nonce_b64.trim.is_empty
+    return ""
+  mut b = core_crypto.base64_decode_bytes nonce_b64.trim
+  if b.length != 24
+    return ""
+  mut carry: i64 = 1
+  mut i: i64 = 0
+  while i < 24 and carry > 0
+    sum = b[i] + carry
+    b[i] = sum & 255
+    carry = sum >> 8
+    i += 1
+  core_crypto.base64_encode_bytes b
+
+def _verify_association v:core_vault.Vault cid:String ckey:String -> bool
+  if cid.is_empty or ckey.is_empty
+    return false
+  for a in v.associations
+    if a.id == cid and a.key == ckey
+      return true
+  false
+
 def _handle_browser_json req:String inout v:core_vault.Vault unlocked:bool -> String
   jv = core_json.parse_json req
   act = core_json.j_str_or (core_json.j_get jv "action") ""
-  if act == "change-public-keys"
+  if act.is_empty
     return json.obj [
+      json.kv "action" "",
+      json.kv "errorCode" "12",
+      json.kv "error" "Incorrect action"
+    ]
+  if act == "change-public-keys"
+    pk_in = core_json.j_str_or (core_json.j_get jv "publicKey") ""
+    pk_dec = core_crypto.base64_decode_bytes pk_in.trim
+    if pk_dec.length != 32
+      return json.obj [
+        json.kv "action" act,
+        json.kv "errorCode" "3",
+        json.kv "error" "Client public key not received"
+      ]
+    host_pub_b64 = core_crypto.base64_encode_bytes (core_crypto.random_bytes 32)
+    nonce_out = _increment_nonce_b64 (core_json.j_str_or (core_json.j_get jv "nonce") "")
+    mut fields: Array[String] = [
       json.kv "action" act,
-      json.kv "version" "2.7.9",
-      json.kv "publicKey" (core_crypto.bytes_to_hex (core_crypto.random_bytes 32)),
+      json.kv "version" "2.7.10",
+      json.kv "publicKey" host_pub_b64,
       json.kv "success" "true"
     ]
+    if not nonce_out.is_empty
+      fields.push (json.kv "nonce" nonce_out)
+    return json.obj fields
   if act == "generate-password"
     pw = core_generator.generate_password (PasswordOptions {
       pw_len: 24,
@@ -164,14 +214,14 @@ def _handle_browser_json req:String inout v:core_vault.Vault unlocked:bool -> St
     })
     return json.obj [
       json.kv "action" act,
-      json.kv "version" "2.7.9",
+      json.kv "version" "2.7.10",
       json.kv "password" pw,
       json.kv "success" "true"
     ]
   if act == "lock-database"
     return json.obj [
       json.kv "action" act,
-      json.kv "version" "2.7.9",
+      json.kv "version" "2.7.10",
       json.kv "success" "true"
     ]
   if not unlocked
@@ -184,21 +234,36 @@ def _handle_browser_json req:String inout v:core_vault.Vault unlocked:bool -> St
   if act == "get-databasehash"
     return json.obj [
       json.kv "action" act,
-      json.kv "version" "2.7.9",
+      json.kv "version" "2.7.10",
+      json.kv "hash" db_hash,
+      json.kv "success" "true"
+    ]
+  if act == "associate"
+    id_key = core_json.j_str_or (core_json.j_get jv "idKey") ""
+    if id_key.trim.is_empty
+      return json.obj [
+        json.kv "action" act,
+        json.kv "errorCode" "8",
+        json.kv "error" "Association failed"
+      ]
+    mut assoc_id = core_json.j_str_or (core_json.j_get jv "id") ""
+    if assoc_id.trim.is_empty
+      assoc_id = "latch-browser-${v.associations.length + 1}"
+    v.associations.push (BrowserAssociation { id: assoc_id, key: id_key.trim, created_at: "${time_unix_secs}" })
+    return json.obj [
+      json.kv "action" act,
+      json.kv "version" "2.7.10",
+      json.kv "id" assoc_id,
       json.kv "hash" db_hash,
       json.kv "success" "true"
     ]
   if act == "test-associate"
     cid = core_json.j_str_or (core_json.j_get jv "id") ""
-    mut paired = false
-    for a in v.associations
-      if a.id == cid
-        paired = true
-        break
-    if paired
+    ckey = core_json.j_str_or (core_json.j_get jv "key") ""
+    if _verify_association v cid ckey
       return json.obj [
         json.kv "action" act,
-        json.kv "version" "2.7.9",
+        json.kv "version" "2.7.10",
         json.kv "id" cid,
         json.kv "hash" db_hash,
         json.kv "success" "true"
@@ -210,7 +275,34 @@ def _handle_browser_json req:String inout v:core_vault.Vault unlocked:bool -> St
     ]
   if act == "get-logins"
     req_url = core_json.j_str_or (core_json.j_get jv "url") ""
+    if req_url.trim.is_empty
+      return json.obj [
+        json.kv "action" act,
+        json.kv "errorCode" "14",
+        json.kv "error" "No URL provided"
+      ]
+    keys_val = core_json.j_get jv "keys"
+    mut authorized = false
+    if (core_json.j_kind keys_val) == "arr"
+      for kobj in (core_json.j_items keys_val)
+        kid = core_json.j_str_or (core_json.j_get kobj "id") ""
+        kkey = core_json.j_str_or (core_json.j_get kobj "key") ""
+        if _verify_association v kid kkey
+          authorized = true
+          break
+    if not authorized
+      return json.obj [
+        json.kv "action" act,
+        json.kv "errorCode" "8",
+        json.kv "error" "Association failed"
+      ]
     hits = find_entries_by_url v req_url
+    if hits.is_empty
+      return json.obj [
+        json.kv "action" act,
+        json.kv "errorCode" "15",
+        json.kv "error" "No logins found"
+      ]
     mut arr: Array[String] = []
     for e in hits
       arr.push (json.obj [
@@ -221,7 +313,7 @@ def _handle_browser_json req:String inout v:core_vault.Vault unlocked:bool -> St
       ])
     return json.obj [
       json.kv "action" act,
-      json.kv "version" "2.7.9",
+      json.kv "version" "2.7.10",
       json.kv "hash" db_hash,
       json.kv_int "count" arr.length,
       "\"entries\":${json.arr arr}",
@@ -229,38 +321,118 @@ def _handle_browser_json req:String inout v:core_vault.Vault unlocked:bool -> St
     ]
   json.obj [
     json.kv "action" act,
-    json.kv "version" "2.7.9",
-    json.kv "errorCode" "15",
-    json.kv "error" "Unsupported action"
+    json.kv "version" "2.7.10",
+    json.kv "errorCode" "12",
+    json.kv "error" "Incorrect action"
   ]
 
-def _poll_listen_fd lfd:i64 inout v:core_vault.Vault unlocked:bool -> String
+def _verify_peer_uid h:i64 cfd:i64 -> bool
+  fn_getsockopt = unsafe
+    ffi.dlsym h "getsockopt"
+  fn_getuid = unsafe
+    ffi.dlsym h "getuid"
+  if fn_getsockopt == 0 or fn_getuid == 0
+    return false
+  cred = unsafe
+    ffi.alloc 16
+  lenp = unsafe
+    ffi.alloc 8
+  if cred == 0 or lenp == 0
+    if cred != 0
+      unsafe
+        ffi.free cred
+    if lenp != 0
+      unsafe
+        ffi.free lenp
+    return false
+  ## Linux x86_64: SOL_SOCKET = 1, SO_PEERCRED = 17, sizeof(struct ucred) = 12 (pid, uid, gid)
+  unsafe
+    ffi.memset cred 0 16
+    ffi.write_i32 cred 4 -1
+    ffi.write_i32 lenp 0 12
+  rc = unsafe
+    ffi.call5 fn_getsockopt cfd 1 17 cred lenp
+  peer_uid = unsafe
+    ffi.read_i32 cred 4
+  unsafe
+    ffi.free cred
+    ffi.free lenp
+  if rc != 0
+    return false
+  my_uid = unsafe
+    ffi.call0 fn_getuid
+  peer_uid == my_uid
+
+def _accept_clients h:i64 lfd:i64 inout srv:BrowserServer -> ()
   if lfd < 0
+    return ()
+  fn_accept4 = unsafe
+    ffi.dlsym h "accept4"
+  fn_accept = unsafe
+    ffi.dlsym h "accept"
+  fn_fcntl = unsafe
+    ffi.dlsym h "fcntl"
+  fn_close = unsafe
+    ffi.dlsym h "close"
+  if (fn_accept4 == 0 and fn_accept == 0) or fn_close == 0
+    return ()
+  mut iter: i64 = 0
+  while iter < 16
+    mut cfd: i64 = -1
+    if fn_accept4 != 0
+      ## SOCK_NONBLOCK=2048 | SOCK_CLOEXEC=524288
+      cfd = unsafe
+        ffi.call4 fn_accept4 lfd 0 0 (2048 | 524288)
+    else
+      cfd = unsafe
+        ffi.call3 fn_accept lfd 0 0
+      if cfd >= 0 and fn_fcntl != 0
+        ## F_SETFL=4, O_NONBLOCK=2048
+        unsafe
+          _ = ffi.call3 fn_fcntl cfd 4 2048
+    if cfd < 0
+      break
+    if _verify_peer_uid h cfd
+      srv.client_fds.push cfd
+    else
+      unsafe
+        _ = ffi.call1 fn_close cfd
+    iter += 1
+  ()
+
+def browser_server_poll inout srv:BrowserServer inout v:core_vault.Vault unlocked:bool -> String
+  if not srv.running
     return ""
   h = unsafe
     ffi.dlopen "libc.so.6"
   if h == 0
     return ""
-  fn_accept = unsafe
-    ffi.dlsym h "accept"
+  _accept_clients h srv.listen_fd srv
+  _accept_clients h srv.compat_fd srv
+  if srv.client_fds.is_empty
+    return ""
   fn_read = unsafe
     ffi.dlsym h "read"
   fn_write = unsafe
     ffi.dlsym h "write"
   fn_close = unsafe
     ffi.dlsym h "close"
-  if fn_accept == 0 or fn_read == 0 or fn_write == 0 or fn_close == 0
+  fn_errno = unsafe
+    ffi.dlsym h "__errno_location"
+  if fn_read == 0 or fn_write == 0 or fn_close == 0
+    return ""
+  buf = unsafe
+    ffi.alloc 65536
+  if buf == 0
     return ""
   mut sig = ""
-  mut iter: i64 = 0
-  while iter < 8
-    cfd = unsafe
-      ffi.call3 fn_accept lfd 0 0
+  mut kept: Array[i64] = []
+  for cfd in srv.client_fds
     if cfd < 0
-      break
-    buf = unsafe
-      ffi.alloc 65536
-    if buf != 0
+      continue
+    mut alive = true
+    mut reads: i64 = 0
+    while reads < 8
       n = unsafe
         ffi.call3 fn_read cfd buf 65535
       if n > 0
@@ -272,22 +444,36 @@ def _poll_listen_fd lfd:i64 inout v:core_vault.Vault unlocked:bool -> String
           sig = "lock"
         resp = _handle_browser_json req v unlocked
         if not resp.is_empty
-          unsafe
-            _ = ffi.call3 fn_write cfd (ffi.cstr resp) resp.length
+          w = unsafe
+            ffi.call3 fn_write cfd (ffi.cstr resp) resp.length
+          if w < 0
+            alive = false
+            break
+        reads += 1
+      elif n == 0
+        alive = false
+        break
+      else
+        mut err: i64 = 11
+        if fn_errno != 0
+          ep = unsafe
+            ffi.call0 fn_errno
+          if ep != 0
+            err = unsafe
+              ffi.read_i32 ep 0
+        ## EAGAIN/EWOULDBLOCK=11, EINTR=4 -> no more data right now, keep socket open
+        if err != 11 and err != 4
+          alive = false
+        break
+    if alive
+      kept.push cfd
+    else
       unsafe
-        ffi.free buf
-    unsafe
-      _ = ffi.call1 fn_close cfd
-    iter += 1
+        _ = ffi.call1 fn_close cfd
+  unsafe
+    ffi.free buf
+  srv.client_fds = kept
   sig
-
-def browser_server_poll inout srv:BrowserServer inout v:core_vault.Vault unlocked:bool -> String
-  if not srv.running
-    return ""
-  s1 = _poll_listen_fd srv.listen_fd v unlocked
-  if not s1.is_empty
-    return s1
-  _poll_listen_fd srv.compat_fd v unlocked
 
 def _home_dir -> String
   env.get_env_or "HOME" "."

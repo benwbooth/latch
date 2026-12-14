@@ -19,18 +19,42 @@ struct LoginCheckItem
   detail: String
   checked_at: String
 
+def _has_cmd name:String -> bool
+  r = process.run_sh "command -v $name >/dev/null 2>&1"
+  r.is_ok
+
 def system_auth_supported -> bool
-  (not (process.which "pkexec").is_empty) or (not (process.which "fprintd-verify").is_empty) or (not (process.which "busctl").is_empty)
+  cached = env.get_env_or "_LATCH_SYSAUTH_SUPPORTED_CACHE" ""
+  if cached == "1"
+    return true
+  if cached == "0"
+    return false
+  ok = (_has_cmd "pkexec") or (_has_cmd "fprintd-verify") or (_has_cmd "busctl")
+  if ok
+    env.set_env "_LATCH_SYSAUTH_SUPPORTED_CACHE" "1"
+  else
+    env.set_env "_LATCH_SYSAUTH_SUPPORTED_CACHE" "0"
+  ok
 
 def keyring_supported -> bool
   if not (env.get_env_or "LATCH_NO_KEYRING" "").is_empty
     return false
-  if not (process.which "secret-tool").is_empty
+  cached = env.get_env_or "_LATCH_KEYRING_SUPPORTED_CACHE" ""
+  if cached == "1"
     return true
-  if not (process.which "busctl").is_empty
-    r = process.run_cmd "busctl" ["--user", "status", "org.freedesktop.secrets"]
-    return r.is_ok
-  false
+  if cached == "0"
+    return false
+  mut ok = false
+  if _has_cmd "secret-tool"
+    ok = true
+  elif _has_cmd "busctl"
+    r = process.run_sh "busctl --user status org.freedesktop.secrets >/dev/null 2>&1"
+    ok = r.is_ok
+  if ok
+    env.set_env "_LATCH_KEYRING_SUPPORTED_CACHE" "1"
+  else
+    env.set_env "_LATCH_KEYRING_SUPPORTED_CACHE" "0"
+  ok
 
 def keyring_store_password vault_path:String pw:String -> bool
   if not keyring_supported or pw.is_empty

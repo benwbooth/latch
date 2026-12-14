@@ -443,6 +443,7 @@ def global_menu_poll inout srv:GlobalMenuServer -> String
             ffi.free oit
       elif mstr == "Event"
         mut eid: i64 = 0
+        mut event_id = ""
         if fn_init_rd != 0 and fn_get_basic != 0
           rit = unsafe
             ffi.alloc 128
@@ -455,13 +456,26 @@ def global_menu_poll inout srv:GlobalMenuServer -> String
               _ = ffi.call2 fn_get_basic rit box
             eid = unsafe
               ffi.read_i32 box 0
+            if fn_next != 0
+              has_ev = unsafe
+                ffi.call1 fn_next rit
+              if has_ev != 0
+                unsafe
+                  ffi.write_i64 box 0 0
+                  _ = ffi.call2 fn_get_basic rit box
+                ev_ptr = unsafe
+                  ffi.read_i64 box 0
+                if ev_ptr != 0
+                  event_id = unsafe
+                    ffi.read_cstr ev_ptr
           unsafe
             ffi.free box
             ffi.free rit
-        for it in srv.items
-          if it.id == eid and (not it.action.is_empty)
-            triggered = it.action
-            break
+        if event_id == "clicked"
+          for it in srv.items
+            if it.id == eid and (not it.action.is_empty)
+              triggered = it.action
+              break
         rep = unsafe
           ffi.call1 fn_ret msg
         if rep != 0
@@ -489,6 +503,29 @@ def global_menu_poll inout srv:GlobalMenuServer -> String
             ffi.free bbox
             ffi.free oit
       elif mstr == "Get"
+        mut prop_name = ""
+        if fn_init_rd != 0 and fn_get_basic != 0 and fn_next != 0
+          rit = unsafe
+            ffi.alloc 128
+          box = unsafe
+            ffi.alloc 8
+          has_i = unsafe
+            ffi.call2 fn_init_rd msg rit
+          if has_i != 0
+            has_p = unsafe
+              ffi.call1 fn_next rit
+            if has_p != 0
+              unsafe
+                ffi.write_i64 box 0 0
+                _ = ffi.call2 fn_get_basic rit box
+              p_str_ptr = unsafe
+                ffi.read_i64 box 0
+              if p_str_ptr != 0
+                prop_name = unsafe
+                  ffi.read_cstr p_str_ptr
+          unsafe
+            ffi.free box
+            ffi.free rit
         rep = unsafe
           ffi.call1 fn_ret msg
         if rep != 0
@@ -500,9 +537,18 @@ def global_menu_poll inout srv:GlobalMenuServer -> String
             ffi.alloc 8
           unsafe
             _ = ffi.call2 fn_init_wr rep oit
-            _ = ffi.call4 fn_open oit 118 (ffi.cstr "u") vit
-            ffi.write_i32 vbox 0 3
-            _ = ffi.call3 fn_basic_wr vit 117 vbox
+            if prop_name == "TextDirection"
+              _ = ffi.call4 fn_open oit 118 (ffi.cstr "s") vit
+              ffi.write_i64 vbox 0 (ffi.cstr "ltr")
+              _ = ffi.call3 fn_basic_wr vit 115 vbox
+            elif prop_name == "Status"
+              _ = ffi.call4 fn_open oit 118 (ffi.cstr "s") vit
+              ffi.write_i64 vbox 0 (ffi.cstr "normal")
+              _ = ffi.call3 fn_basic_wr vit 115 vbox
+            else
+              _ = ffi.call4 fn_open oit 118 (ffi.cstr "u") vit
+              ffi.write_i32 vbox 0 3
+              _ = ffi.call3 fn_basic_wr vit 117 vbox
             _ = ffi.call2 fn_close oit vit
             _ = ffi.call3 fn_send srv.conn rep 0
             if fn_flush != 0

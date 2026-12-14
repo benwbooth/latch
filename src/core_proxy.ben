@@ -151,10 +151,16 @@ def run_proxy -> i64
       if not (_write_native_msg fn_write err_json)
         break
       continue
-    w = net.unix_write sock_fd payload
+    mut w = net.unix_write sock_fd payload
     if w <= 0
       net.unix_close sock_fd
-      sock_fd = -1
+      sock_fd = _connect_latch
+      if sock_fd >= 0
+        w = net.unix_write sock_fd payload
+    if w <= 0
+      if sock_fd >= 0
+        net.unix_close sock_fd
+        sock_fd = -1
       act = _extract_action payload
       err_json = json.obj [
         json.kv "action" act,
@@ -168,7 +174,15 @@ def run_proxy -> i64
     if reply.is_empty
       net.unix_close sock_fd
       sock_fd = -1
-      break
+      act = _extract_action payload
+      err_json = json.obj [
+        json.kv "action" act,
+        json.kv "errorCode" "5",
+        json.kv "error" "Latch browser connection closed."
+      ]
+      if not (_write_native_msg fn_write err_json)
+        break
+      continue
     if not (_write_native_msg fn_write reply)
       break
 

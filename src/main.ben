@@ -88,8 +88,7 @@ def run_latch -> i64
     elif a == "--background"
       env.set_env "LATCH_BACKGROUND" "1"
     elif a == "--lock"
-      _ = cli.run_cli "lock" []
-      return 0
+      return cli.run_cli "lock" []
     elif a == "--restart"
       print "latch: no running Latch to restart"
       return 1

@@ -3,8 +3,10 @@ import env
 import fs
 import ffi
 import json
+import net
 import process
 import string
+import core_paths
 import core_vault
 import core_totp
 import core_generator
@@ -400,9 +402,26 @@ def run_cli cmd:String args:Array[String] -> i64
     return 0
 
   if cmd == "lock"
-    _ = process.run_cmd "busctl" ["--user", "call", "io.github.benwbooth.Latch", "/io/github/benwbooth/Latch", "io.github.benwbooth.Latch", "Activate", "s", "{\"lock\":true}"]
-    print "Locked Latch vault."
-    return 0
+    mut locked = false
+    sock_path = core_paths.browser_socket_path
+    if not sock_path.is_empty and (fs.path_exists sock_path)
+      cfd = net.unix_connect sock_path 500
+      if cfd >= 0
+        w = net.unix_write cfd "{\"action\":\"lock-database\"}"
+        if w > 0
+          reply = net.net_read cfd 4096
+          if reply.contains "\"success\":\"true\"" or reply.contains "\"success\": \"true\""
+            locked = true
+        net.unix_close cfd
+    if not locked and (not (process.which "busctl").is_empty)
+      res = process.run_sh "busctl --user call io.github.benwbooth.Latch /io/github/benwbooth/Latch io.github.benwbooth.Latch Activate s '{\"lock\":true}' >/dev/null 2>&1"
+      if res.is_ok
+        locked = true
+    if locked
+      print "Locked Latch vault."
+      return 0
+    print "latch: no running Latch instance found to lock"
+    return 1
 
   if cmd == "autotype"
     mut q = ""

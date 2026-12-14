@@ -383,9 +383,7 @@ def _build_cloud_sync_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i6
       ui.Button text="Refresh Remotes" height=26 pad=12 radius=13 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="cs:refresh"
     ],
     ui.Card pad=8 spacing=4 radius=10 bg=th.field_bg border=th.separator children=rem_rows,
-    ui.Card pad=8 spacing=3 height=120 radius=10 bg=th.field_bg border=th.separator children=[
-      ui.Scroll scroll_y=st.scroll_sheet_y pad=2 spacing=2 flex=1 children=item_rows
-    ],
+    ui.Card pad=8 spacing=3 radius=10 bg=th.field_bg border=th.separator children=item_rows,
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Remote Vault Path" size=11 height=16 fg=th.fg_sec,
       ui.TextField text=st.cs_remote_path placeholder="Vaults/Passwords.kdbx" focused=(st.focused_field == "cs_path") width=cs_fw action="focus:cs_path"
@@ -604,11 +602,7 @@ def _build_history_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 w
       i -= 1
   if rows.is_empty
     rows.push (ui.Label text="No saved previous versions for this entry." size=12 height=24 fg=th.fg_sec)
-  body = [
-    ui.Row spacing=0 pad=0 height=280 children=[
-      ui.Scroll scroll_y=st.scroll_sheet_y pad=2 spacing=6 flex=1 children=rows
-    ]
-  ]
+  body = rows
   _sheet_wrap "Version History" 470 400 win_w win_h th body [
     ui.Button text="Close" height=30 pad=14 radius=15 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:close"
   ] st.scroll_sheet_y
@@ -630,9 +624,7 @@ def _build_login_check_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i
     rows.push (ui.Label text="No entries to check." size=12 height=24 fg=th.fg_sec)
   body = [
     ui.WrapLabel text="Audit password strength, reuse, and 2FA coverage across your vault." size=12 fg=th.fg_sec,
-    ui.Row spacing=0 pad=0 height=260 children=[
-      ui.Scroll scroll_y=st.scroll_sheet_y pad=2 spacing=4 flex=1 children=rows
-    ]
+    ui.Column spacing=4 pad=2 children=rows
   ]
   _sheet_wrap "Login Security Check" 540 410 win_w win_h th body [
     ui.Button text="Done" height=30 pad=16 radius=15 size=12 bold=true primary=true action="sheet:close"
@@ -673,9 +665,7 @@ def _build_file_picker_sheet st:ui_state.AppState th:ui_theme.LatchTheme win_w:i
       ui.Button text="Up" width=48 height=26 pad=8 radius=13 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="fp:up",
       ui.Label text=st.fp_dir size=11 mono=true height=18 flex=1 fg=th.fg_sec
     ],
-    ui.Card pad=8 spacing=3 height=240 radius=10 bg=th.field_bg border=th.separator children=[
-      ui.Scroll scroll_y=st.scroll_sheet_y pad=2 spacing=3 flex=1 children=rows
-    ]
+    ui.Card pad=8 spacing=3 radius=10 bg=th.field_bg border=th.separator children=rows
   ]
   if not st.fp_error.is_empty
     body.push (ui.WrapLabel text=st.fp_error size=11 fg=th.danger)

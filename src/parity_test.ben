@@ -10,8 +10,12 @@ import core_totp
 import core_generator
 import core_autotype
 import core_browser
+import core_cloud_sync
+import core_crypto
 import core_config
 import core_services
+import cli
+import env
 import ui_state
 import ui_app
 
@@ -71,6 +75,15 @@ def test_layout_and_viewport_bounds -> ()
       st.active_sheet = sh
       ts = ui_app.build_window_tree st w h
       chk_popup_bounds ts w h "Sheet($sh)@${w}x${h}"
+      ## Verify no double-scrolling (at most one scroll container inside the sheet popup)
+      mut in_popup = false
+      mut popup_scrolls: i64 = 0
+      for n in ts.nodes
+        if n.kind == "popup"
+          in_popup = true
+        if in_popup and n.kind == "scroll"
+          popup_scrolls += 1
+      chk_true (popup_scrolls <= 1) "Sheet($sh)@${w}x${h} has <= 1 scroll container (got $popup_scrolls)"
     st.active_sheet = ""
 
     ## Verify context menu clamps inside viewport when right-clicked near bottom-right corner
@@ -120,21 +133,7 @@ def test_entry_edit_preserves_metadata_and_custom_fields -> ()
   print "PASS: entry_edit_preserves_metadata_and_custom_fields"
   ()
 
-def test_browser_ipc_socket_roundtrip -> ()
-  mut st = ui_state.app_state_new true ""
-  mut srv = core_browser.browser_server_at "/tmp/latch_test_browser_ipc.sock"
-  started = core_browser.browser_server_start srv false
-  chk_true started "browser_server_start binds Unix socket"
-  chk_true srv.running "browser_server running"
-
-  ## Client connects and requests logins for github.com
-  cfd = net.unix_connect srv.socket_path 500
-  chk_true (cfd >= 0) "unix_connect to BrowserServer succeeds"
-  req = "{\"action\":\"get-logins\",\"url\":\"https://github.com/login\"}"
-  _ = net.unix_write cfd req
-  _ = core_browser.browser_server_poll srv st.vault st.unlocked
-
-  ## Read response from socket
+def _read_sock_reply cfd:i64 -> String
   mut resp = ""
   h = unsafe
     ffi.dlopen "libc.so.6"
@@ -153,21 +152,108 @@ def test_browser_ipc_socket_roundtrip -> ()
             ffi.read_cstr buf
         unsafe
           ffi.free buf
-  net.unix_close cfd
-  chk_true (resp.contains "GitHub") "BrowserServer get-logins returns GitHub entry"
-  chk_true (resp.contains "benwbooth") "BrowserServer get-logins returns username"
+  resp
 
-  ## Client sends lock-database and server returns lock signal
-  cfd2 = net.unix_connect srv.socket_path 500
-  chk_true (cfd2 >= 0) "second unix_connect succeeds"
-  _ = net.unix_write cfd2 "{\"action\":\"lock-database\"}"
+def test_browser_ipc_socket_roundtrip -> ()
+  mut st = ui_state.app_state_new true ""
+  mut srv = core_browser.browser_server_at "/tmp/latch_test_browser_ipc.sock"
+  started = core_browser.browser_server_start srv false
+  chk_true started "browser_server_start binds Unix socket"
+  chk_true srv.running "browser_server running"
+
+  ## Single persistent Unix client socket across multiple requests (matching latch-proxy)
+  cfd = net.unix_connect srv.socket_path 500
+  chk_true (cfd >= 0) "unix_connect to BrowserServer succeeds"
+
+  ## 1. change-public-keys: must require and return base64 32-byte public keys + incremented nonce
+  cli_pk = core_crypto.base64_encode_bytes (core_crypto.random_bytes 32)
+  nonce_in = core_crypto.base64_encode_bytes (core_crypto.random_bytes 24)
+  req1 = "{\"action\":\"change-public-keys\",\"publicKey\":\"$cli_pk\",\"nonce\":\"$nonce_in\"}"
+  _ = net.unix_write cfd req1
+  _ = core_browser.browser_server_poll srv st.vault st.unlocked
+  resp1 = _read_sock_reply cfd
+  chk_true (resp1.contains "\"success\":\"true\"") "change-public-keys succeeds"
+  chk_true (resp1.contains "\"publicKey\":") "change-public-keys returns publicKey"
+  chk_true (resp1.contains "\"nonce\":") "change-public-keys returns incremented nonce"
+  chk_i64 srv.client_fds.length 1 "BrowserServer keeps accepted client socket persistent"
+
+  ## 2. Unassociated get-logins MUST be rejected with errorCode 8 (on SAME persistent socket!)
+  req2 = "{\"action\":\"get-logins\",\"url\":\"https://github.com/login\"}"
+  _ = net.unix_write cfd req2
+  _ = core_browser.browser_server_poll srv st.vault st.unlocked
+  resp2 = _read_sock_reply cfd
+  chk_true (resp2.contains "\"errorCode\":\"8\"") "unassociated get-logins rejected with errorCode 8"
+
+  ## 3. associate -> test-associate (on SAME persistent socket!)
+  id_key = core_crypto.base64_encode_bytes (core_crypto.random_bytes 32)
+  req3 = "{\"action\":\"associate\",\"id\":\"test-ext\",\"idKey\":\"$id_key\"}"
+  _ = net.unix_write cfd req3
+  _ = core_browser.browser_server_poll srv st.vault st.unlocked
+  resp3 = _read_sock_reply cfd
+  chk_true (resp3.contains "\"success\":\"true\"") "associate succeeds"
+
+  req3b = "{\"action\":\"test-associate\",\"id\":\"test-ext\",\"key\":\"$id_key\"}"
+  _ = net.unix_write cfd req3b
+  _ = core_browser.browser_server_poll srv st.vault st.unlocked
+  resp3b = _read_sock_reply cfd
+  chk_true (resp3b.contains "\"success\":\"true\"") "test-associate succeeds with matching id+key"
+
+  req3c = "{\"action\":\"test-associate\",\"id\":\"test-ext\",\"key\":\"wrong-key\"}"
+  _ = net.unix_write cfd req3c
+  _ = core_browser.browser_server_poll srv st.vault st.unlocked
+  resp3c = _read_sock_reply cfd
+  chk_true (resp3c.contains "\"errorCode\":\"8\"") "test-associate rejects wrong key"
+
+  ## 4. Associated get-logins succeeds and returns GitHub entry (on SAME persistent socket!)
+  req4 = "{\"action\":\"get-logins\",\"url\":\"https://github.com/login\",\"keys\":[{\"id\":\"test-ext\",\"key\":\"$id_key\"}]}"
+  _ = net.unix_write cfd req4
+  _ = core_browser.browser_server_poll srv st.vault st.unlocked
+  resp4 = _read_sock_reply cfd
+  chk_true (resp4.contains "GitHub") "BrowserServer associated get-logins returns GitHub entry"
+  chk_true (resp4.contains "benwbooth") "BrowserServer associated get-logins returns username"
+
+  ## 5. lock-database on SAME persistent socket signals lock
+  _ = net.unix_write cfd "{\"action\":\"lock-database\"}"
   sig = core_browser.browser_server_poll srv st.vault st.unlocked
-  net.unix_close cfd2
+  resp5 = _read_sock_reply cfd
   chk_eq sig "lock" "BrowserServer lock-database signals lock"
+  chk_true (resp5.contains "\"success\":\"true\"") "lock-database replies success"
+
+  net.unix_close cfd
+  _ = core_browser.browser_server_poll srv st.vault st.unlocked
+  chk_i64 srv.client_fds.length 0 "BrowserServer cleans up closed client socket"
 
   core_browser.browser_server_stop srv
   chk_true (not srv.running) "browser_server_stop stops server"
-  print "PASS: browser_ipc_socket_roundtrip"
+  print "PASS: browser_ipc_socket_roundtrip (persistent socket, SO_PEERCRED, base64 keys, association validation)"
+  ()
+
+def test_gdrive_multipart_keyring_and_lock_cli -> ()
+  ## Verify Google Drive multipart/related upload body includes metadata + parents + file bytes
+  sample_bytes = core_crypto.bytes_from_str "KDBX4_BINARY_TEST_PAYLOAD"
+  mp = core_cloud_sync.gdrive_build_multipart_body "Passwords.kdbx" "folder_abc123" sample_bytes
+  mut mp_str = ""
+  for b in mp
+    mp_str += str_from_byte b
+  chk_true (mp_str.contains "Content-Type: application/json; charset=UTF-8") "GDrive multipart has JSON metadata part"
+  chk_true (mp_str.contains "\"name\":\"Passwords.kdbx\"") "GDrive multipart sets filename metadata"
+  chk_true (mp_str.contains "\"parents\":[\"folder_abc123\"]") "GDrive multipart sets parent folder metadata"
+  chk_true (mp_str.contains "Content-Type: application/octet-stream") "GDrive multipart has binary octet-stream part"
+  chk_true (mp_str.contains "KDBX4_BINARY_TEST_PAYLOAD") "GDrive multipart embeds raw file payload"
+  chk_true (mp_str.contains "--latch_kdbx_boundary_9a8f7e6d--") "GDrive multipart has closing boundary"
+
+  ## Verify keyring_supported caching and LATCH_NO_KEYRING override
+  k1 = core_services.keyring_supported
+  k2 = core_services.keyring_supported
+  chk_true (k1 == k2) "keyring_supported returns consistent cached value"
+  env.set_env "LATCH_NO_KEYRING" "1"
+  chk_true (not core_services.keyring_supported) "LATCH_NO_KEYRING=1 disables keyring_supported"
+  env.set_env "LATCH_NO_KEYRING" ""
+
+  ## Verify `latch lock` returns non-zero when no Latch instance is reachable
+  lock_rc = cli.run_cli "lock" []
+  chk_true (lock_rc != 0) "cli lock returns non-zero when no running Latch instance is reachable"
+  print "PASS: gdrive_multipart_keyring_and_lock_cli"
   ()
 
 def test_interactive_actions_shortcuts_and_settings -> ()
@@ -304,6 +390,7 @@ def run_parity_tests -> i64
   test_layout_and_viewport_bounds
   test_entry_edit_preserves_metadata_and_custom_fields
   test_browser_ipc_socket_roundtrip
+  test_gdrive_multipart_keyring_and_lock_cli
   test_interactive_actions_shortcuts_and_settings
   test_backend_kdbx_totp_autotype
   print "ALL PARITY TESTS PASSED"

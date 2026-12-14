@@ -22,8 +22,10 @@ struct AppState
   editing_entry: bool
   show_password: bool
   show_draft_password: bool
+  scroll_sidebar_y: i64
   scroll_list_y: i64
   scroll_detail_y: i64
+  scroll_sheet_y: i64
   hovered_action: String
   focused_field: String
   active_sheet: String
@@ -33,6 +35,10 @@ struct AppState
   ctx_y: i64
   toast_msg: String
   toast_undo_uuid: String
+  toast_expires_secs: i64
+  last_activity_secs: i64
+  revealed_custom_key: String
+  revealed_hist_latest: bool
 
   ## UnlockView state
   uv_vault_path: String
@@ -172,8 +178,10 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
     editing_entry: false,
     show_password: false,
     show_draft_password: false,
+    scroll_sidebar_y: 0,
     scroll_list_y: 0,
     scroll_detail_y: 0,
+    scroll_sheet_y: 0,
     hovered_action: "",
     focused_field: "uv_pw",
     active_sheet: "",
@@ -183,6 +191,10 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
     ctx_y: 0,
     toast_msg: "",
     toast_undo_uuid: "",
+    toast_expires_secs: 0,
+    last_activity_secs: time_unix_secs,
+    revealed_custom_key: "",
+    revealed_hist_latest: false,
     uv_vault_path: uv_path,
     uv_password: "",
     uv_keyfile_path: uv_kf,
@@ -203,7 +215,7 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
     draft_at_seq: "",
     draft_auto_submit: false,
     cv_name: "Personal Vault",
-    cv_path: "",
+    cv_path: "${env.get_env_or "HOME" "/home/ben"}/Documents/Passwords.kdbx",
     cv_pw1: "",
     cv_pw2: "",
     cv_kf: "",
@@ -285,9 +297,43 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
         st.bs_browsers = core_browser.detect_browsers
       elif open_sh == "cloud_sync"
         st.cs_remotes = core_cloud_sync.list_remotes
+        if not st.cs_remotes.is_empty
+          st.cs_sel_remote = st.cs_remotes[0].name
+          st.cs_sel_display = st.cs_remotes[0].display_name
       elif open_sh == "login_check"
         st.lc_items = core_services.audit_vault_logins st.vault
   st
+
+def set_toast inout st:AppState msg:String undo_uuid:String="" -> ()
+  st.toast_msg = msg
+  st.toast_undo_uuid = undo_uuid
+  mut dur: i64 = 4
+  if not undo_uuid.is_empty
+    dur = 8
+  st.toast_expires_secs = time_unix_secs + dur
+  ()
+
+def clear_toast inout st:AppState -> ()
+  st.toast_msg = ""
+  st.toast_undo_uuid = ""
+  st.toast_expires_secs = 0
+  ()
+
+def sidebar_width win_w:i64 -> i64
+  mut w = (win_w * 23) / 100
+  if w > 218
+    w = 218
+  if w < 176
+    w = 176
+  w
+
+def entry_list_width win_w:i64 -> i64
+  mut w = (win_w * 29) / 100
+  if w > 280
+    w = 280
+  if w < 224
+    w = 224
+  w
 
 def gen_regenerate inout st:AppState -> ()
   if st.gen_mode == 0

@@ -46,14 +46,15 @@ def _native_messaging_dirs browser_id:String -> String
   "$home/.config/google-chrome/NativeMessagingHosts"
 
 def _browser_binary_exists browser_id:String -> bool
+  home = env.get_env_or "HOME" "/home/ben"
   if browser_id == "brave"
-    return (not (process.which "brave").is_empty) or (not (process.which "brave-browser").is_empty) or (fs.path_exists "/home/ben/.config/BraveSoftware")
+    return (not (process.which "brave").is_empty) or (not (process.which "brave-browser").is_empty) or (fs.path_exists "$home/.config/BraveSoftware")
   if browser_id == "chrome"
     return (not (process.which "google-chrome").is_empty) or (not (process.which "google-chrome-stable").is_empty)
   if browser_id == "chromium"
     return not (process.which "chromium").is_empty
   if browser_id == "firefox"
-    return (not (process.which "firefox").is_empty) or (fs.path_exists "/home/ben/.mozilla")
+    return (not (process.which "firefox").is_empty) or (fs.path_exists "$home/.mozilla")
   if browser_id == "librewolf"
     return not (process.which "librewolf").is_empty
   if browser_id == "vivaldi"
@@ -87,7 +88,12 @@ def proxy_binary_path -> String
   p1 = process.which "latch-proxy"
   if not p1.is_empty
     return p1
-  "/home/ben/src/latch-ben/out/latch_ben"
+  exe_res = process.run_cmd "readlink" ["-f", "/proc/self/exe"]
+  if exe_res.is_ok
+    ep = exe_res.unwrap.trim
+    if not ep.is_empty and (fs.path_exists ep)
+      return ep
+  "/home/ben/src/latch/out/latch_ben"
 
 def install_browser_manifest browser_id:String enable_latch:bool enable_kpxc:bool -> bool
   dir = _native_messaging_dirs browser_id

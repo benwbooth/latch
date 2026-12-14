@@ -5,6 +5,7 @@
 ## BrowserServer, perform_autotype, harden_process, email_codes, totp, keyfile, passphrase.
 import ui
 import env
+import ffi
 import string
 import core_security
 import core_vault
@@ -119,8 +120,8 @@ def run_latch -> i64
       st.active_sheet = "quick_autotype"
       st.focused_field = "qat_query"
 
-  mut win_w: i64 = 980
-  mut win_h: i64 = 660
+  mut win_w: i64 = 1120
+  mut win_h: i64 = 740
 
   if ui.window_open_app "Latch" "io.github.benwbooth.Latch" true
     init_w = ui.window_width
@@ -131,7 +132,7 @@ def run_latch -> i64
     canvas = ui.canvas_new win_w win_h
 
     while not st.should_quit
-
+      ui_app.handle_tick st
       tree = ui_app.build_window_tree st win_w win_h
       ui.render_tree_hovered canvas tree st.hovered_action
       _ = ui.window_present canvas
@@ -168,18 +169,14 @@ def run_latch -> i64
           win_h = nh
           ui.canvas_resize canvas win_w win_h
       elif ev == 3
-        dy = ui.ui_scroll_dy
-        mx = ui.mouse_x
-        if st.unlocked and mx >= 220 and mx <= 500
-          st.scroll_list_y += dy
-          if st.scroll_list_y < 0
-            st.scroll_list_y = 0
-        else
-          st.scroll_detail_y += dy
-          if st.scroll_detail_y < 0
-            st.scroll_detail_y = 0
+        ui_app.handle_scroll st ui.mouse_x ui.ui_scroll_dy win_w
       elif ev == 4
-        ui_app.handle_key_event st ui.key_code ui.key_char
+        mut mods: i64 = 0
+        unsafe
+          wl_p = ffi.global_get 0
+          if wl_p != 0
+            mods = ffi.read_i64 wl_p (36 * 8)
+        ui_app.handle_key_event st ui.key_code ui.key_char mods
   else
     print "latch-ben: ${st.vault.entries.length} vault entries ready"
   0

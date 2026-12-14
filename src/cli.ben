@@ -210,9 +210,9 @@ def _read_secret_prompt prompt:String -> String
         ffi.free buf
   line
 
-def _open_or_sample_vault f:CliFlags -> core_vault.Vault
+def _open_or_sample_vault f:CliFlags -> Option[core_vault.Vault]
   if f.vault_path.is_empty and ((env.get_env_or "LATCH_SAMPLE" "") == "1")
-    return core_vault.vault_sample
+    return Some core_vault.vault_sample
   mut vp = f.vault_path
   if vp.is_empty
     vp = env.get_env_or "LATCH_VAULT" ""
@@ -223,13 +223,21 @@ def _open_or_sample_vault f:CliFlags -> core_vault.Vault
   if kf.is_empty
     kf = env.get_env_or "LATCH_KEYFILE" ""
 
-  if not vp.is_empty and (fs.path_exists vp)
-    pw = _read_secret_prompt "Master password for ${fs.basename vp}: "
-    if (not pw.is_empty) or (not kf.is_empty)
-      res = core_vault.vault_open vp pw kf
-      if res.is_ok
-        return res.unwrap
-  core_vault.vault_sample
+  if vp.is_empty
+    print "latch: no vault specified (pass -v <VAULT.kdbx>, set LATCH_VAULT, or pass --sample)"
+    return None
+  if not (fs.path_exists vp)
+    print "latch: vault file not found: $vp"
+    return None
+  pw = _read_secret_prompt "Master password for ${fs.basename vp}: "
+  if pw.is_empty and kf.is_empty
+    print "latch: master password or keyfile required"
+    return None
+  res = core_vault.vault_open vp pw kf
+  if not res.is_ok
+    print "latch: failed to unlock $vp (${res.error.msg})"
+    return None
+  Some res.unwrap
 
 def _entry_to_json e:core_vault.Entry reveal:bool -> String
   mut pw_s = "••••••••"
@@ -400,7 +408,10 @@ def run_cli cmd:String args:Array[String] -> i64
     mut q = ""
     if not f.pos.is_empty
       q = f.pos[0]
-    v = _open_or_sample_vault f
+    vo = _open_or_sample_vault f
+    if vo.is_none
+      return 1
+    v = vo.unwrap
     eo = core_vault.vault_find_entry v q
     if eo.is_some
       msg = core_autotype.perform_autotype eo.unwrap "default" "{USERNAME}{TAB}{PASSWORD}{ENTER}" 150
@@ -409,7 +420,10 @@ def run_cli cmd:String args:Array[String] -> i64
       print "Quick Auto-Type ready."
     return 0
 
-  mut v = _open_or_sample_vault f
+  vo = _open_or_sample_vault f
+  if vo.is_none
+    return 1
+  mut v = vo.unwrap
 
   if cmd == "ls" or cmd == "list"
     mut shown: Array[core_vault.Entry] = []
@@ -424,6 +438,11 @@ def run_cli cmd:String args:Array[String] -> i64
       for e in shown
         items.push (_entry_to_json e false)
       print (json.arr items)
+    elif f.dates
+      print "TITLE\tUSERNAME\tGROUP\tMODIFIED\tURL"
+      for e in shown
+        mod_s = core_vault.format_utc_time e.modified_secs
+        print "${e.title}\t${e.username}\t${e.group_name}\t$mod_s\t${e.url}"
     else
       print "TITLE\tUSERNAME\tGROUP\tURL"
       for e in shown
@@ -568,12 +587,28 @@ def run_cli cmd:String args:Array[String] -> i64
         tt = tk.trim
         if not tt.is_empty
           tgs.push tt
+    mut grp_uuid = v.root_uuid
+    mut grp_name = v.name
+    if not f.group.trim.is_empty
+      want_g = f.group.trim.to_lower
+      mut found_g = false
+      for g in v.groups
+        if g.name.to_lower == want_g and (not g.is_recycle_bin)
+          grp_uuid = g.uuid
+          grp_name = g.name
+          found_g = true
+          break
+      if not found_g
+        cg = core_vault.vault_create_group v f.group.trim ""
+        if cg.is_ok
+          grp_uuid = cg.unwrap.uuid
+          grp_name = cg.unwrap.name
     mut empty_cf: Array[CustomField] = []
     mut empty_h: Array[HistoryItem] = []
     e = Entry {
       uuid: "",
-      group_uuid: v.root_uuid,
-      group_name: v.name,
+      group_uuid: grp_uuid,
+      group_name: grp_name,
       title: f.pos[0],
       username: f.user,
       password: pw,

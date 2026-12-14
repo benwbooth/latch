@@ -41,6 +41,16 @@ def keyring_store_password vault_path:String pw:String -> bool
   env.set_env "LATCH_KR_PW" ""
   res.is_ok
 
+def keyring_get_password vault_path:String -> String
+  if not keyring_supported or vault_path.trim.is_empty
+    return ""
+  if (process.which "secret-tool").is_empty
+    return ""
+  res = process.run_cmd "secret-tool" ["lookup", "application", "latch", "vault", vault_path]
+  if res.is_ok
+    return res.unwrap.trim
+  ""
+
 def keyring_clear_passwords -> ()
   if keyring_supported
     _ = process.run_cmd "secret-tool" ["clear", "application", "latch"]

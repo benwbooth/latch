@@ -26,7 +26,8 @@ def _nav_row icon:String label:String count:i64 active:bool action:String th:ui_
     row_ch.push (ui.Label text="$count" size=11 height=16 align=2 fg=cnt_fg)
   ui.Row spacing=8 pad=8 height=28 radius=7 has_bg=has_bg bg=bg action=action children=row_ch
 
-def build_sidebar st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
+def build_sidebar st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 -> ui.El
+  sb_w = ui_state.sidebar_width win_w
   mut all_cnt: i64 = 0
   mut fav_cnt: i64 = 0
   mut totp_cnt: i64 = 0
@@ -65,16 +66,23 @@ def build_sidebar st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
     cs_sub = lk.remote_path
     cs_btn = "Cloud Settings…"
 
+  mut sync_btns: Array[ui.El] = []
+  if link_opt.is_some
+    sync_btns.push (ui.Button text="Sync Now" height=26 pad=8 radius=13 size=11 primary=true action="cloud:sync_now")
+    sync_btns.push (ui.Button text="Settings…" height=26 pad=8 radius=13 size=11 has_bg=true bg=th.separator has_fg=true fg=th.fg action="sheet:cloud_sync")
+  else
+    sync_btns.push (ui.Button text=cs_btn height=26 pad=8 radius=13 size=11 has_bg=true bg=th.separator has_fg=true fg=th.fg action="sheet:cloud_sync")
+
   sync_card = ui.Card pad=10 spacing=6 radius=10 bg=th.field_bg border=th.separator children=[
     ui.Row spacing=6 pad=0 height=18 children=[
       ui.Row spacing=0 pad=0 width=8 height=8 radius=4 has_bg=true bg=dot_col children=[],
       ui.Label text=cs_title size=11 bold=true height=16 flex=1 fg=th.fg
     ],
     ui.Label text=cs_sub size=10 height=14 fg=th.fg_sec,
-    ui.Button text=cs_btn height=26 pad=8 radius=13 size=11 has_bg=true bg=th.separator has_fg=true fg=th.fg action="sheet:cloud_sync"
+    ui.Row spacing=6 pad=0 height=26 children=sync_btns
   ]
 
-  ui.Column spacing=8 pad=10 width=220 has_bg=true bg=th.sidebar_bg children=[
+  ui.Column spacing=8 pad=10 width=sb_w has_bg=true bg=th.sidebar_bg children=[
     ui.Column spacing=2 pad=0 children=[
       ui.Label text="VAULT" size=10 bold=true height=16 fg=th.fg_tert,
       _nav_row "view-list-icons-symbolic|view-list-icons" "All Items" all_cnt (st.filter_kind == "all") "filter:all" th,
@@ -86,16 +94,19 @@ def build_sidebar st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
       ui.Label text="GROUPS" size=10 bold=true height=18 flex=1 fg=th.fg_tert,
       ui.Button text="+" width=24 height=22 pad=4 radius=11 size=13 bold=true has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="sheet:new_group"
     ],
-    ui.Scroll scroll_y=0 pad=0 spacing=2 flex=1 children=grp_rows,
+    ui.Scroll scroll_y=st.scroll_sidebar_y pad=0 spacing=2 flex=1 children=grp_rows,
     sync_card
   ]
 
-def build_entry_list st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
+def build_entry_list st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 -> ui.El
+  list_w = ui_state.entry_list_width win_w
   shown = ui_state.filtered_entries st
 
-  mut search_w: i64 = 224
+  mut search_w: i64 = list_w - 54
   if not st.search_query.is_empty
-    search_w = 194
+    search_w = list_w - 84
+  if search_w < 110
+    search_w = 110
   mut top_bar_ch: Array[ui.El] = [
     ui.TextField text=st.search_query placeholder="Search vault… (Ctrl+F)" focused=(st.focused_field == "search") width=search_w action="focus:search"
   ]
@@ -178,7 +189,7 @@ def build_entry_list st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
 
       list_children.push (ui.Row spacing=10 pad=8 height=54 radius=9 has_bg=has_bg bg=row_bg action="sel:${e.uuid}" children=row_ch)
 
-  ui.Column spacing=0 pad=0 width=278 has_bg=true bg=th.content_bg children=[
+  ui.Column spacing=0 pad=0 width=list_w has_bg=true bg=th.content_bg children=[
     list_hdr,
     ui.Scroll scroll_y=st.scroll_list_y pad=6 spacing=3 flex=1 children=list_children
   ]
@@ -205,7 +216,19 @@ def _format_totp code:String -> String
     return "${code[0:3]} ${code[3:6]}"
   code
 
-def _build_edit_pane st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
+def _build_edit_pane st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 -> ui.El
+  mut used_w = ui_state.entry_list_width win_w + 2
+  if st.sidebar_shown
+    used_w += ui_state.sidebar_width win_w + 1
+  mut field_w = win_w - used_w - 48
+  if field_w > 540
+    field_w = 540
+  if field_w < 240
+    field_w = 240
+  mut pw_field_w = field_w - 152
+  if pw_field_w < 120
+    pw_field_w = 120
+
   mut hdr_title = "New Entry"
   if not st.draft_uuid.is_empty
     hdr_title = "Edit Entry"
@@ -237,7 +260,7 @@ def _build_edit_pane st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Title" size=11 bold=true height=16 fg=th.fg_sec,
-      ui.TextField text=st.draft_title placeholder="e.g. GitHub" focused=(st.focused_field == "draft_title") width=420 action="focus:draft_title"
+      ui.TextField text=st.draft_title placeholder="e.g. GitHub" focused=(st.focused_field == "draft_title") width=field_w action="focus:draft_title"
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Group" size=11 bold=true height=16 fg=th.fg_sec,
@@ -245,47 +268,47 @@ def _build_edit_pane st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Username / Email" size=11 bold=true height=16 fg=th.fg_sec,
-      ui.TextField text=st.draft_username placeholder="you@example.com" focused=(st.focused_field == "draft_user") width=420 action="focus:draft_user"
+      ui.TextField text=st.draft_username placeholder="you@example.com" focused=(st.focused_field == "draft_user") width=field_w action="focus:draft_user"
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Password" size=11 bold=true height=16 fg=th.fg_sec,
       ui.Row spacing=6 pad=0 height=34 children=[
-        ui.TextField text=draft_pw_shown placeholder="Master or generated password" focused=(st.focused_field == "draft_pw") width=280 action="focus:draft_pw",
+        ui.TextField text=draft_pw_shown placeholder="Master or generated password" focused=(st.focused_field == "draft_pw") width=pw_field_w action="focus:draft_pw",
         ui.Button text=eye_lbl width=56 height=34 radius=10 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.fg action="draft:toggle_pw",
         ui.Button text="Generate…" width=84 height=34 radius=10 size=11 has_bg=true bg=th.field_bg has_fg=true fg=th.accent action="sheet:gen_apply"
       ]
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Website URL" size=11 bold=true height=16 fg=th.fg_sec,
-      ui.TextField text=st.draft_url placeholder="https://example.com" focused=(st.focused_field == "draft_url") width=420 action="focus:draft_url"
+      ui.TextField text=st.draft_url placeholder="https://example.com" focused=(st.focused_field == "draft_url") width=field_w action="focus:draft_url"
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="2FA / TOTP Secret or otpauth:// URI" size=11 bold=true height=16 fg=th.fg_sec,
-      ui.TextField text=st.draft_totp_uri placeholder="otpauth://totp/..." focused=(st.focused_field == "draft_totp") width=420 action="focus:draft_totp"
+      ui.TextField text=st.draft_totp_uri placeholder="otpauth://totp/..." focused=(st.focused_field == "draft_totp") width=field_w action="focus:draft_totp"
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Tags (comma-separated)" size=11 bold=true height=16 fg=th.fg_sec,
-      ui.TextField text=st.draft_tags placeholder="dev, work" focused=(st.focused_field == "draft_tags") width=420 action="focus:draft_tags"
+      ui.TextField text=st.draft_tags placeholder="dev, work" focused=(st.focused_field == "draft_tags") width=field_w action="focus:draft_tags"
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Notes" size=11 bold=true height=16 fg=th.fg_sec,
-      ui.TextField text=st.draft_notes placeholder="Recovery codes, notes..." focused=(st.focused_field == "draft_notes") width=420 action="focus:draft_notes"
+      ui.TextField text=st.draft_notes placeholder="Recovery codes, notes..." focused=(st.focused_field == "draft_notes") width=field_w action="focus:draft_notes"
     ],
-    ui.Row spacing=16 pad=0 height=24 children=[
+    ui.Flow spacing=14 pad=0 children=[
       ui.Switch label="Favorite" checked=st.draft_favorite width=120 action="draft:toggle_fav",
       ui.Switch label="Auto-Type enabled" checked=st.draft_at_enabled width=170 action="draft:toggle_at",
       ui.Switch label="Auto-submit" checked=st.draft_auto_submit width=140 action="draft:toggle_submit"
     ],
     ui.Column spacing=4 pad=0 children=[
       ui.Label text="Auto-Type Sequence (blank = default)" size=11 bold=true height=16 fg=th.fg_sec,
-      ui.TextField text=st.draft_at_seq placeholder="{USERNAME}{TAB}{PASSWORD}{ENTER}" focused=(st.focused_field == "draft_at_seq") width=420 action="focus:draft_at_seq"
+      ui.TextField text=st.draft_at_seq placeholder="{USERNAME}{TAB}{PASSWORD}{ENTER}" focused=(st.focused_field == "draft_at_seq") width=field_w action="focus:draft_at_seq"
     ]
   ]
   ui.Column spacing=0 pad=0 flex=1 has_bg=true bg=th.window_bg children=[form]
 
-def build_entry_detail st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
+def build_entry_detail st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 -> ui.El
   if st.editing_entry
-    return _build_edit_pane st th
+    return _build_edit_pane st th win_w
 
   sel_opt = ui_state.selected_entry st
   if sel_opt.is_none
@@ -366,11 +389,14 @@ def build_entry_detail st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
   if totp_opt.is_some
     tc = totp_opt.unwrap
     totp_pct = (tc.remaining * 100) / tc.period
+    mut rem_fg = th.fg_sec
+    if tc.remaining <= 5
+      rem_fg = th.danger
     cards.push (_field_card "ONE-TIME PASSWORD (2FA / TOTP)" th [
       ui.Row spacing=10 pad=0 height=34 children=[
         ui.Label text=(_format_totp tc.code) size=22 bold=true mono=true width=118 height=30 fg=th.accent,
         ui.Column spacing=4 pad=0 flex=1 children=[
-          ui.Label text="Refreshes in ${tc.remaining}s" size=11 height=14 fg=th.fg_sec,
+          ui.Label text="Refreshes in ${tc.remaining}s" size=11 height=14 fg=rem_fg,
           ui.Progress value=totp_pct height=4
         ],
         ui.Button text="Copy" height=26 pad=10 radius=13 size=11 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="copy:totp:${e.uuid}"
@@ -402,13 +428,23 @@ def build_entry_detail st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
   if not e.custom_fields.is_empty
     mut cf_els: Array[ui.El] = []
     for cf in e.custom_fields
+      is_rev = (not cf.is_protected) or (st.revealed_custom_key == cf.key)
       mut val_s = cf.value
+      if not is_rev
+        val_s = ui_theme.mask_dots cf.value
+      mut cf_row_ch: Array[ui.El] = [
+        ui.Column spacing=2 pad=0 flex=1 children=[
+          ui.Label text=cf.key size=10 bold=true height=14 fg=th.fg_sec,
+          ui.Label text=val_s size=13 mono=true height=18 fg=th.fg
+        ]
+      ]
       if cf.is_protected
-        val_s = "••••••••"
-      cf_els.push (ui.Column spacing=2 pad=0 children=[
-        ui.Label text=cf.key size=10 bold=true height=14 fg=th.fg_sec,
-        ui.Label text=val_s size=13 mono=true height=18 fg=th.fg
-      ])
+        mut rlbl = "Reveal"
+        if is_rev
+          rlbl = "Hide"
+        cf_row_ch.push (ui.Button text=rlbl height=24 pad=8 radius=12 size=10 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="entry:toggle_cf:${cf.key}")
+      cf_row_ch.push (ui.Button text="Copy" height=24 pad=8 radius=12 size=10 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="copy:cf:${e.uuid}:${cf.key}")
+      cf_els.push (ui.Row spacing=6 pad=0 height=34 children=cf_row_ch)
     cards.push (_field_card "CUSTOM FIELDS" th cf_els)
 
   ## TAGS
@@ -420,14 +456,35 @@ def build_entry_detail st:ui_state.AppState th:ui_theme.LatchTheme -> ui.El
       ])
     cards.push (ui.Flow spacing=6 pad=0 children=tag_pills)
 
-  ## VERSION HISTORY
+  ## VERSION HISTORY (inline latest version + Browse All Versions)
   if not e.history.is_empty
-    cards.push (_field_card "VERSION HISTORY" th [
-      ui.Row spacing=8 pad=0 height=28 children=[
-        ui.Label text="${e.history.length} saved version(s)" size=12 height=20 flex=1 fg=th.fg_sec,
-        ui.Button text="Browse All Versions…" height=26 pad=12 radius=13 size=11 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="sheet:history"
+    last_idx = e.history.length - 1
+    lh = e.history[last_idx]
+    mut hist_pw = ui_theme.mask_dots lh.password
+    mut hist_rev_lbl = "Reveal"
+    if st.revealed_hist_latest
+      hist_pw = lh.password
+      hist_rev_lbl = "Hide"
+    mut hist_ts = lh.modified
+    if lh.modified_secs > 0
+      hist_ts = core_vault.format_utc_time lh.modified_secs
+    mut hist_ch: Array[ui.El] = [
+      ui.Row spacing=6 pad=0 height=34 children=[
+        ui.Column spacing=2 pad=0 flex=1 children=[
+          ui.Label text="$hist_ts · ${lh.username}" size=11 height=15 fg=th.fg_sec,
+          ui.Label text=hist_pw size=12 mono=true height=16 fg=th.fg
+        ],
+        ui.Button text=hist_rev_lbl height=24 pad=8 radius=12 size=10 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="entry:toggle_hist_pw",
+        ui.Button text="Copy" height=24 pad=8 radius=12 size=10 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="copy:hist:${e.uuid}",
+        ui.Button text="Restore" height=24 pad=10 radius=12 size=10 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="hist:restore:$last_idx"
       ]
-    ])
+    ]
+    if e.history.length > 1
+      hist_ch.push (ui.Row spacing=8 pad=0 height=26 children=[
+        ui.Spacer flex=1,
+        ui.Button text="Browse All ${e.history.length} Versions…" height=24 pad=10 radius=12 size=10 has_bg=true bg=th.card_bg has_fg=true fg=th.fg action="sheet:history"
+      ])
+    cards.push (_field_card "VERSION HISTORY (${e.history.length} SAVED)" th hist_ch)
 
   ui.Column spacing=0 pad=0 flex=1 has_bg=true bg=th.window_bg children=[
     ui.Scroll scroll_y=st.scroll_detail_y pad=20 spacing=12 flex=1 children=cards

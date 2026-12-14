@@ -113,12 +113,15 @@ def build_unlock_view st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_
   if not st.uv_error.is_empty
     children.push (ui.WrapLabel text=st.uv_error size=12 bold=false fg=th.danger)
 
-  ## Primary Unlock pill button
+  ## Primary Unlock pill button (+ Quick Unlock when keychain/quick_unlock enabled)
   can_unlock = (not st.uv_vault_path.trim.is_empty) and ((not st.uv_password.is_empty) or (not st.uv_keyfile_path.trim.is_empty))
   if can_unlock
     children.push (ui.Button text="Unlock" width=(card_w - 40) height=36 radius=18 size=14 bold=true primary=true enabled=true action="unlock:submit")
   else
     children.push (ui.Button text="Unlock" width=(card_w - 40) height=36 radius=18 size=14 bold=true primary=true enabled=false has_bg=true bg=(ui.color_rgb 22 72 128) has_fg=true fg=(ui.color_rgb 255 255 255) action="unlock:submit")
+
+  if core_services.keyring_supported and (st.settings.quick_unlock or st.settings.save_password_in_keyring) and (not st.uv_vault_path.trim.is_empty)
+    children.push (ui.Button text="Quick Unlock (Keychain)" width=(card_w - 40) height=32 radius=16 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.accent action="unlock:quick")
 
   children.push (ui.Divider)
 

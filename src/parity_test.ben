@@ -15,6 +15,7 @@ import core_crypto
 import core_json
 import core_config
 import core_services
+import core_dbus
 import cli
 import env
 import ui_state
@@ -452,7 +453,52 @@ def test_backend_kdbx_totp_autotype -> ()
   print "PASS: backend_kdbx_totp_autotype"
   ()
 
+def test_native_ffi_zero_cli_wrappers -> ()
+  ## 1. Native clipboard FFI (in-process + clear_if_matches, guarded from touching live Wayland clipboard)
+  env.set_env "LATCH_NO_WAYLAND_CLIPBOARD" "1"
+  env.set_env "LATCH_NO_BROWSER" "1"
+  env.set_env "LATCH_NO_AUTOTYPE_INJECT" "1"
+  chk_true (core_services.copy_to_clipboard "S3cr3t!Pass" true 30) "copy_to_clipboard returns true"
+  chk_eq core_services.clipboard_get_local "S3cr3t!Pass" "clipboard_get_local stores copied text"
+  chk_true (not (core_services.clipboard_clear_if_matches "wrong")) "clipboard_clear_if_matches ignores non-matching text"
+  chk_true (core_services.clipboard_clear_if_matches "S3cr3t!Pass") "clipboard_clear_if_matches clears matching secret"
+  chk_eq core_services.clipboard_get_local "" "clipboard is empty after clear"
+
+  ## 2. Native Auto-Type evdev keycode mapping (for Wayland zwp_virtual_keyboard_v1 & /dev/uinput)
+  ka = core_autotype.evdev_for_ascii 97
+  chk_i64 ka.code 30 "evdev 'a' == 30"
+  chk_true (not ka.shift) "evdev 'a' shift == false"
+  kA = core_autotype.evdev_for_ascii 65
+  chk_i64 kA.code 30 "evdev 'A' == 30"
+  chk_true kA.shift "evdev 'A' shift == true"
+  kBang = core_autotype.evdev_for_ascii 33
+  chk_i64 kBang.code 2 "evdev '!' == 2"
+  chk_true kBang.shift "evdev '!' shift == true"
+  chk_i64 (core_autotype.evdev_for_key "Tab") 15 "evdev Tab == 15"
+  chk_i64 (core_autotype.evdev_for_key "Return") 28 "evdev Return == 28"
+  chk_i64 (core_autotype.evdev_for_key "BackSpace") 14 "evdev BackSpace == 14"
+  chk_i64 (core_autotype.evdev_for_key "Delete") 111 "evdev Delete == 111"
+  chk_i64 (core_autotype.evdev_for_key "Escape") 1 "evdev Escape == 1"
+
+  ## 3. Native fs.realpath /proc/self/exe in proxy_binary_path
+  px = core_browser.proxy_binary_path
+  chk_true (not px.is_empty) "proxy_binary_path non-empty"
+  chk_true (px.starts_with "/") "proxy_binary_path resolves absolute path via fs.realpath"
+  chk_true (fs.path_exists px) "proxy_binary_path exists on disk"
+
+  ## 4. Native libdbus-1.so.3 FFI probes do not crash and return deterministic booleans
+  _ = core_dbus.dbus_session_available
+  _ = core_services.tray_supported
+  _ = core_services.system_auth_supported
+  _ = core_services.is_screen_locked
+  chk_eq (core_services.email_codes_recent "nonexistent.invalid" 0) "" "email_codes_recent handles absent service cleanly"
+  print "PASS: native_ffi_zero_cli_wrappers (libdbus-1, clipboard, evdev/uinput, fs.realpath)"
+  ()
+
 def run_parity_tests -> i64
+  env.set_env "LATCH_NO_WAYLAND_CLIPBOARD" "1"
+  env.set_env "LATCH_NO_BROWSER" "1"
+  env.set_env "LATCH_NO_AUTOTYPE_INJECT" "1"
   test_layout_and_viewport_bounds
   test_entry_edit_preserves_metadata_and_custom_fields
   test_nacl_crypto_box_rfc_vector
@@ -460,6 +506,7 @@ def run_parity_tests -> i64
   test_gdrive_multipart_keyring_and_lock_cli
   test_interactive_actions_shortcuts_and_settings
   test_backend_kdbx_totp_autotype
+  test_native_ffi_zero_cli_wrappers
   print "ALL PARITY TESTS PASSED"
   0
 

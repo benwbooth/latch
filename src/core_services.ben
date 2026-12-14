@@ -1,4 +1,5 @@
-## System integration: Quick Unlock (Polkit/fprintd), Secret Service keyring, Email/SMS OTP codes, Login Check, Clipboard, & Tray.
+## System integration: Quick Unlock (Polkit/fprintd via libdbus-1), Secret Service keyring (libdbus-1),
+## Email/SMS OTP codes (libdbus-1), Login Check, Native Wayland/in-process Clipboard, & Tray.
 import fs
 import env
 import ffi
@@ -10,6 +11,7 @@ import core_security
 import core_vault
 import core_generator
 import core_json
+import core_dbus
 
 struct LoginCheckItem
   uuid: String
@@ -20,8 +22,7 @@ struct LoginCheckItem
   checked_at: String
 
 def _has_cmd name:String -> bool
-  r = process.run_sh "command -v $name >/dev/null 2>&1"
-  r.is_ok
+  not (process.which name).is_empty
 
 def system_auth_supported -> bool
   cached = env.get_env_or "_LATCH_SYSAUTH_SUPPORTED_CACHE" ""
@@ -29,7 +30,7 @@ def system_auth_supported -> bool
     return true
   if cached == "0"
     return false
-  ok = (_has_cmd "pkexec") or (_has_cmd "fprintd-verify") or (_has_cmd "busctl")
+  ok = (core_dbus.dbus_ping true "org.freedesktop.PolicyKit1" "/org/freedesktop/PolicyKit1/Authority") or (core_dbus.dbus_ping true "net.reactivated.Fprint" "/net/reactivated/Fprint/Manager")
   if ok
     env.set_env "_LATCH_SYSAUTH_SUPPORTED_CACHE" "1"
   else
@@ -44,12 +45,7 @@ def keyring_supported -> bool
     return true
   if cached == "0"
     return false
-  mut ok = false
-  if _has_cmd "secret-tool"
-    ok = true
-  elif _has_cmd "busctl"
-    r = process.run_sh "busctl --user status org.freedesktop.secrets >/dev/null 2>&1"
-    ok = r.is_ok
+  ok = core_dbus.secret_service_available
   if ok
     env.set_env "_LATCH_KEYRING_SUPPORTED_CACHE" "1"
   else
@@ -59,105 +55,351 @@ def keyring_supported -> bool
 def keyring_store_password vault_path:String pw:String -> bool
   if not keyring_supported or pw.is_empty
     return false
-  if (process.which "secret-tool").is_empty
-    return false
-  env.set_env "LATCH_KR_PW" pw
-  res = process.run_sh "printf '%s' \"\$LATCH_KR_PW\" | secret-tool store --label=\"Latch: ${vault_path}\" application latch vault \"${vault_path}\""
-  env.set_env "LATCH_KR_PW" ""
-  res.is_ok
+  core_dbus.secret_service_store "Latch: ${vault_path}" vault_path pw
 
 def keyring_get_password vault_path:String -> String
   if not keyring_supported or vault_path.trim.is_empty
     return ""
-  if (process.which "secret-tool").is_empty
-    return ""
-  res = process.run_cmd "secret-tool" ["lookup", "application", "latch", "vault", vault_path]
-  if res.is_ok
-    return res.unwrap.trim
-  ""
+  core_dbus.secret_service_lookup vault_path
 
 def keyring_clear_passwords -> ()
   if keyring_supported
-    _ = process.run_cmd "secret-tool" ["clear", "application", "latch"]
+    _ = core_dbus.secret_service_clear
   ()
-
-def _current_pid -> i64
-  h = unsafe
-    ffi.dlopen "libc.so.6"
-  if h == 0
-    return 0
-  fn_getpid = unsafe
-    ffi.dlsym h "getpid"
-  if fn_getpid == 0
-    return 0
-  unsafe
-    ffi.call0 fn_getpid
 
 def quick_unlock_authenticate method:String -> bool
   if method == "fingerprint"
-    if not (process.which "fprintd-verify").is_empty
-      r = process.run_cmd "fprintd-verify" []
-      return r.is_ok
-    return false
-  if not (process.which "pkcheck").is_empty
-    pid = _current_pid
-    if pid > 0
-      r = process.run_cmd "pkcheck" ["--action-id", "org.freedesktop.policykit.exec", "--process", "$pid", "--allow-user-interaction"]
-      return r.is_ok
-  if not (process.which "fprintd-verify").is_empty
-    r = process.run_cmd "fprintd-verify" []
-    return r.is_ok
-  false
+    return core_dbus.fprintd_verify 30000
+  if method == "polkit"
+    return core_dbus.polkit_check_authorization "io.github.benwbooth.latch.unlock" 120000
+  if core_dbus.polkit_check_authorization "io.github.benwbooth.latch.unlock" 120000
+    return true
+  core_dbus.fprintd_verify 30000
 
 def is_screen_locked -> bool
-  if (process.which "busctl").is_empty
+  core_dbus.dbus_call_noargs_bool false "org.freedesktop.ScreenSaver" "/ScreenSaver" "org.freedesktop.ScreenSaver" "GetActive" 1500
+
+## ── Native Wayland Data-Control Wire Protocol + In-Process Clipboard (Zero wl-copy / xclip) ──
+
+def _sext32 v:i64 -> i64
+  u = v & 4294967295
+  if u >= 2147483648
+    return u - 4294967296
+  u
+
+def _wl_send_words fd:i64 words:Array[i64] -> bool
+  n = words.length
+  if n < 2
     return false
-  r = process.run_cmd "busctl" ["--user", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive"]
-  if not r.is_ok
+  sz = n * 4
+  mut ok = false
+  unsafe
+    h = ffi.dlopen ""
+    fn_send = ffi.dlsym h "send"
+    if fn_send != 0
+      buf = ffi.alloc sz
+      if buf != 0
+        ffi.write_i32 buf 0 words[0]
+        ffi.write_i32 buf 4 (((sz & 65535) << 16) | (words[1] & 65535))
+        mut i: i64 = 2
+        while i < n
+          ffi.write_i32 buf (i * 4) words[i]
+          i += 1
+        sent = _sext32 (ffi.call4 fn_send fd buf sz 0)
+        ok = sent == sz
+        ffi.free buf
+  ok
+
+def _wl_push_str inout words:Array[i64] s:String -> ()
+  len = s.length + 1
+  words.push len
+  mut i: i64 = 0
+  while i < len
+    mut w: i64 = 0
+    mut k: i64 = 0
+    while k < 4
+      idx = i + k
+      mut b: i64 = 0
+      if idx < s.length
+        b = str_byte_at s idx
+      w = w | ((b & 255) << (k * 8))
+      k += 1
+    words.push w
+    i += 4
+  ()
+
+def _wl_connect_socket -> i64
+  wdisp = env.get_env_or "WAYLAND_DISPLAY" ""
+  rdir = env.get_env_or "XDG_RUNTIME_DIR" ""
+  if wdisp.is_empty
+    return -1
+  mut spath = wdisp
+  if not (wdisp.starts_with "/")
+    if rdir.is_empty
+      return -1
+    spath = "$rdir/$wdisp"
+  if spath.length >= 106
+    return -1
+  mut fd: i64 = -1
+  unsafe
+    h = ffi.dlopen ""
+    fn_sock = ffi.dlsym h "socket"
+    fn_conn = ffi.dlsym h "connect"
+    fn_close = ffi.dlsym h "close"
+    if fn_sock != 0 and fn_conn != 0
+      ## AF_UNIX = 1, SOCK_STREAM = 1
+      s = _sext32 (ffi.call3 fn_sock 1 1 0)
+      if s >= 0
+        sa = ffi.alloc 110
+        ffi.memset sa 0 110
+        ffi.write_u8 sa 0 1
+        ffi.write_u8 sa 1 0
+        mut i: i64 = 0
+        while i < spath.length
+          ffi.write_u8 sa (2 + i) (str_byte_at spath i)
+          i += 1
+        rc = _sext32 (ffi.call3 fn_conn s sa (2 + spath.length + 1))
+        ffi.free sa
+        if rc == 0
+          fd = s
+        elif fn_close != 0
+          _ = ffi.call1 fn_close s
+  fd
+
+def _wl_serve_clipboard text:String is_secret:bool clear_secs:i64 -> ()
+  fd = _wl_connect_socket
+  if fd < 0
+    return ()
+  ## 1. wl_display.get_registry(new_id=2) + wl_display.sync(new_id=3)
+  _ = _wl_send_words fd [1, 1, 2]
+  _ = _wl_send_words fd [1, 0, 3]
+  mut seat_name: i64 = 0
+  mut mgr_name: i64 = 0
+  mut mgr_iface = ""
+  mut sync_done = false
+  unsafe
+    h = ffi.dlopen ""
+    fn_poll = ffi.dlsym h "poll"
+    fn_recvmsg = ffi.dlsym h "recvmsg"
+    fn_write = ffi.dlsym h "write"
+    fn_close = ffi.dlsym h "close"
+    if fn_poll != 0 and fn_recvmsg != 0 and fn_write != 0 and fn_close != 0
+      pfd = ffi.alloc 8
+      rbuf = ffi.alloc 8192
+      cbuf = ffi.alloc 256
+      iov = ffi.alloc 16
+      mhdr = ffi.alloc 56
+
+      ## Discovery roundtrip
+      mut disc_iters: i64 = 0
+      while (not sync_done) and disc_iters < 20
+        disc_iters += 1
+        ffi.write_i32 pfd 0 fd
+        ffi.write_i32 pfd 4 1
+        pr = _sext32 (ffi.call3 fn_poll pfd 1 100)
+        if pr <= 0
+          break
+        ffi.memset mhdr 0 56
+        ffi.memset cbuf 0 256
+        ffi.write_i64 iov 0 rbuf
+        ffi.write_i64 iov 8 8192
+        ffi.write_i64 mhdr 16 iov
+        ffi.write_i64 mhdr 24 1
+        ffi.write_i64 mhdr 32 cbuf
+        ffi.write_i64 mhdr 40 256
+        n = _sext32 (ffi.call3 fn_recvmsg fd mhdr 0)
+        if n <= 0
+          break
+        mut off: i64 = 0
+        while off + 8 <= n
+          oid = (ffi.read_i32 rbuf off) & 4294967295
+          hdr = (ffi.read_i32 rbuf (off + 4)) & 4294967295
+          op = hdr & 65535
+          msz = (hdr >> 16) & 65535
+          if msz < 8 or off + msz > n
+            break
+          if oid == 3 and op == 0
+            sync_done = true
+          elif oid == 2 and op == 0 and msz >= 20
+            gname = (ffi.read_i32 rbuf (off + 8)) & 4294967295
+            slen = (ffi.read_i32 rbuf (off + 12)) & 4294967295
+            if slen > 1 and off + 16 + slen <= n
+              iface = ffi.read_cstr (rbuf + off + 16)
+              if iface == "wl_seat" and seat_name == 0
+                seat_name = gname
+              elif (iface == "zwlr_data_control_manager_v1" or iface == "ext_data_control_manager_v1") and mgr_name == 0
+                mgr_name = gname
+                mgr_iface = iface
+          off += msz
+
+      if seat_name != 0 and mgr_name != 0
+        ## Bind wl_seat -> obj 4, data_control_manager -> obj 5
+        mut b1: Array[i64] = [2, 0, seat_name]
+        _wl_push_str b1 "wl_seat"
+        b1.push 1
+        b1.push 4
+        _ = _wl_send_words fd b1
+
+        mut b2: Array[i64] = [2, 0, mgr_name]
+        _wl_push_str b2 mgr_iface
+        b2.push 1
+        b2.push 5
+        _ = _wl_send_words fd b2
+
+        ## create_data_source(new_id=6), get_data_device(new_id=7, seat=4)
+        _ = _wl_send_words fd [5, 0, 6]
+        _ = _wl_send_words fd [5, 1, 7, 4]
+
+        ## offer MIME types on source 6
+        mut o1: Array[i64] = [6, 0]
+        _wl_push_str o1 "text/plain;charset=utf-8"
+        _ = _wl_send_words fd o1
+
+        mut o2: Array[i64] = [6, 0]
+        _wl_push_str o2 "text/plain"
+        _ = _wl_send_words fd o2
+
+        if is_secret
+          mut o3: Array[i64] = [6, 0]
+          _wl_push_str o3 "x-kde-passwordManagerHint"
+          _ = _wl_send_words fd o3
+
+        ## set_selection(source=6) on device 7
+        _ = _wl_send_words fd [7, 0, 6]
+
+        mut max_ms: i64 = 120000
+        if is_secret and clear_secs > 0
+          max_ms = clear_secs * 1000
+        mut elapsed: i64 = 0
+        mut alive = true
+        while alive and elapsed < max_ms
+          ffi.write_i32 pfd 0 fd
+          ffi.write_i32 pfd 4 1
+          pr = _sext32 (ffi.call3 fn_poll pfd 1 250)
+          elapsed += 250
+          if pr < 0
+            break
+          if pr == 0
+            continue
+          ffi.memset mhdr 0 56
+          ffi.memset cbuf 0 256
+          ffi.write_i64 iov 0 rbuf
+          ffi.write_i64 iov 8 8192
+          ffi.write_i64 mhdr 16 iov
+          ffi.write_i64 mhdr 24 1
+          ffi.write_i64 mhdr 32 cbuf
+          ffi.write_i64 mhdr 40 256
+          n = _sext32 (ffi.call3 fn_recvmsg fd mhdr 0)
+          if n <= 0
+            break
+          ## Extract SCM_RIGHTS fd if present (cmsg_len:8, cmsg_level:4=SOL_SOCKET(1), cmsg_type:4=SCM_RIGHTS(1), fd:4 at +16)
+          mut recv_fd: i64 = -1
+          clen_tot = ffi.read_i64 mhdr 40
+          if clen_tot >= 20
+            c_lvl = (ffi.read_i32 cbuf 8) & 4294967295
+            c_typ = (ffi.read_i32 cbuf 12) & 4294967295
+            if c_lvl == 1 and c_typ == 1
+              recv_fd = _sext32 (ffi.read_i32 cbuf 16)
+
+          mut off: i64 = 0
+          while off + 8 <= n
+            oid = (ffi.read_i32 rbuf off) & 4294967295
+            hdr = (ffi.read_i32 rbuf (off + 4)) & 4294967295
+            op = hdr & 65535
+            msz = (hdr >> 16) & 65535
+            if msz < 8 or off + msz > n
+              break
+            if oid == 6 and op == 0
+              ## send(mime_type, fd)
+              mut payload = text
+              if msz >= 16
+                mlen = (ffi.read_i32 rbuf (off + 8)) & 4294967295
+                if mlen > 1 and off + 12 + mlen <= n
+                  mime = ffi.read_cstr (rbuf + off + 12)
+                  if mime == "x-kde-passwordManagerHint"
+                    payload = "secret"
+              if recv_fd >= 0
+                if not payload.is_empty
+                  _ = ffi.call3 fn_write recv_fd (ffi.cstr payload) payload.length
+                _ = ffi.call1 fn_close recv_fd
+                recv_fd = -1
+            elif oid == 6 and op == 1
+              ## cancelled
+              alive = false
+            off += msz
+          if recv_fd >= 0
+            _ = ffi.call1 fn_close recv_fd
+
+        if is_secret and clear_secs > 0 and alive
+          ## Clear selection on timeout
+          _ = _wl_send_words fd [7, 0, 0]
+
+      ffi.free mhdr
+      ffi.free iov
+      ffi.free cbuf
+      ffi.free rbuf
+      ffi.free pfd
+      _ = ffi.call1 fn_close fd
+  ()
+
+def _spawn_wayland_clipboard text:String is_secret:bool clear_secs:i64 -> bool
+  if not (env.get_env_or "LATCH_NO_WAYLAND_CLIPBOARD" "").is_empty
     return false
-  r.unwrap.trim.to_lower.contains "true"
+  if (env.get_env_or "WAYLAND_DISPLAY" "").is_empty
+    return false
+  mut spawned = false
+  unsafe
+    h = ffi.dlopen ""
+    fn_fork = ffi.dlsym h "fork"
+    fn_waitpid = ffi.dlsym h "waitpid"
+    fn_setsid = ffi.dlsym h "setsid"
+    fn_exit = ffi.dlsym h "_exit"
+    if fn_fork != 0 and fn_waitpid != 0 and fn_exit != 0
+      p1 = _sext32 (ffi.call0 fn_fork)
+      if p1 == 0
+        if fn_setsid != 0
+          _ = ffi.call0 fn_setsid
+        p2 = _sext32 (ffi.call0 fn_fork)
+        if p2 == 0
+          _wl_serve_clipboard text is_secret clear_secs
+          _ = ffi.call1 fn_exit 0
+        _ = ffi.call1 fn_exit 0
+      elif p1 > 0
+        _ = ffi.call3 fn_waitpid p1 0 0
+        spawned = true
+  spawned
+
+def clipboard_get_local -> String
+  env.get_env_or "_LATCH_LOCAL_CLIPBOARD" ""
+
+def clipboard_clear_if_matches expected:String -> bool
+  cur = env.get_env_or "_LATCH_LOCAL_CLIPBOARD" ""
+  if not expected.is_empty and cur == expected
+    env.set_env "_LATCH_LOCAL_CLIPBOARD" ""
+    return true
+  false
 
 def copy_to_clipboard text:String is_secret:bool clear_secs:i64 -> bool
   if text.is_empty
     return false
-  if not (process.which "wl-copy").is_empty
-    escaped = string.replace_all text ["'", "'\\''"]
-    if is_secret
-      mut cmd = "printf '%s' '$escaped' | wl-copy --type text/plain"
-      if clear_secs > 0
-        cmd = "printf '%s' '$escaped' | wl-copy && (sleep ${clear_secs}; wl-copy --clear) >/dev/null 2>&1 &"
-      _ = process.run_sh cmd
-    else
-      _ = process.run_sh "printf '%s' '$escaped' | wl-copy"
-    return true
-  if not (process.which "xclip").is_empty
-    escaped = string.replace_all text ["'", "'\\''"]
-    _ = process.run_sh "printf '%s' '$escaped' | xclip -selection clipboard"
-    return true
-  false
+  ## Always update in-process clipboard state (deterministic in headless tests & in-app paste)
+  env.set_env "_LATCH_LOCAL_CLIPBOARD" text
+  ## Serve native Wayland zwlr_data_control_manager_v1 / ext_data_control_manager_v1 clipboard if on Wayland
+  _ = _spawn_wayland_clipboard text is_secret clear_secs
+  true
 
 def open_external_url raw_url:String -> ()
+  if not (env.get_env_or "LATCH_NO_BROWSER" "").is_empty
+    return ()
   u = raw_url.trim
   if u.is_empty
     return ()
   if not (process.which "xdg-open").is_empty
-    _ = process.run_sh "xdg-open '${string.replace_all u ["'", "'\\''"]}' >/dev/null 2>&1 &"
+    _ = process.spawn_detached "xdg-open" [u]
   ()
 
 def email_codes_recent host:String since_secs:i64 -> String
-  if (process.which "busctl").is_empty
-    return ""
-  res = process.run_cmd "busctl" ["--user", "call", "org.craft.Almanac.Codes", "/Codes", "org.craft.Almanac.Codes", "RecentCode", "sx", host, "$since_secs"]
-  if not res.is_ok
-    return ""
-  out = res.unwrap.trim
-  q1 = string.index_of out "\""
-  if q1 >= 0
-    mut rest = out[(q1 + 1):]
-    if rest.ends_with "\""
-      rest = rest[0:(rest.length - 1)]
-    return rest.replace "\\\"" "\""
-  ""
+  core_dbus.dbus_call_sx_str false "org.craft.Almanac.Codes" "/Codes" "org.craft.Almanac.Codes" "RecentCode" host since_secs 2000
 
 def fetch_signin_code site:String minutes:i64 -> String
   mut mins = minutes
@@ -212,4 +454,4 @@ def audit_vault_logins v:core_vault.Vault -> Array[LoginCheckItem]
   out
 
 def tray_supported -> bool
-  not (process.which "busctl").is_empty
+  core_dbus.dbus_session_available

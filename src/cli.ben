@@ -15,6 +15,7 @@ import core_cloud_sync
 import core_browser
 import core_autotype
 import core_services
+import core_dbus
 import core_crypto
 
 def cli_usage -> String
@@ -413,9 +414,8 @@ def run_cli cmd:String args:Array[String] -> i64
           if reply.contains "\"success\":\"true\"" or reply.contains "\"success\": \"true\""
             locked = true
         net.unix_close cfd
-    if not locked and (not (process.which "busctl").is_empty)
-      res = process.run_sh "busctl --user call io.github.benwbooth.Latch /io/github/benwbooth/Latch io.github.benwbooth.Latch Activate s '{\"lock\":true}' >/dev/null 2>&1"
-      if res.is_ok
+    if not locked
+      if core_dbus.dbus_call_str_ok false "io.github.benwbooth.Latch" "/io/github/benwbooth/Latch" "io.github.benwbooth.Latch" "Activate" "{\"lock\":true}" 1500
         locked = true
     if locked
       print "Locked Latch vault."

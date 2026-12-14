@@ -1,6 +1,7 @@
 ## Hearth Hub & rclone two-way native cloud sync (with KDBX entry-level merge and backups).
 import fs
 import process
+import http_client
 import string
 import json
 import error
@@ -10,6 +11,7 @@ import core_security
 import core_config
 import core_vault
 import core_json
+import core_dbus
 
 struct RcloneRemote
   name: String
@@ -82,30 +84,9 @@ def list_remotes -> Array[RcloneRemote]
   out
 
 def _hearth_google_token account_id:String force_refresh:bool -> String
-  if (process.which "busctl").is_empty
+  if account_id.is_empty
     return ""
-  mut ref_s = "false"
-  if force_refresh
-    ref_s = "true"
-  res = process.run_cmd "busctl" [
-    "--user", "call",
-    "io.github.benwbooth.Accounts1",
-    "/io/github/benwbooth/Accounts1",
-    "io.github.benwbooth.Accounts1",
-    "AccessToken",
-    "sb", account_id, ref_s
-  ]
-  if not res.is_ok
-    return ""
-  out = res.unwrap.trim
-  q1 = string.index_of out "\""
-  if q1 < 0
-    return ""
-  mut rest = out[(q1 + 1):]
-  q2 = string.index_of rest "\""
-  if q2 < 0
-    return ""
-  rest[0:q2]
+  core_dbus.dbus_call_sb_str false "io.github.benwbooth.Accounts1" "/io/github/benwbooth/Accounts1" "io.github.benwbooth.Accounts1" "AccessToken" account_id force_refresh 3000
 
 def _url_encode s:String -> String
   mut out = ""
@@ -125,16 +106,16 @@ def _url_encode s:String -> String
   out
 
 def _gdrive_find_child token:String parent_id:String name:String folders_only:bool -> String
-  if (process.which "curl").is_empty or token.is_empty
+  if token.is_empty
     return ""
   mut q = "'$parent_id' in parents and name = '${string.replace_all name ["'", "\\'"]}' and trashed = false"
   if folders_only
     q = "$q and mimeType = 'application/vnd.google-apps.folder'"
   url = "https://www.googleapis.com/drive/v3/files?q=${_url_encode q}&fields=files(id,name,mimeType)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true"
-  res = process.run_cmd "curl" ["-sS", "-f", "-H", "Authorization: Bearer $token", url]
-  if not res.is_ok
+  resp = http_client.http_get url ["Authorization: Bearer $token"] 15000
+  if (not resp.error.is_empty) or resp.status < 200 or resp.status >= 300
     return ""
-  jv = core_json.parse_json res.unwrap
+  jv = core_json.parse_json resp.body
   files = core_json.j_get jv "files"
   if (core_json.j_kind files) != "arr"
     return ""
@@ -158,17 +139,17 @@ def _gdrive_resolve_folder token:String subpath:String -> String
 def _gdrive_list_items account_id:String subpath:String -> Array[RemoteItem]
   mut out: Array[RemoteItem] = []
   tok = _hearth_google_token account_id false
-  if tok.is_empty or (process.which "curl").is_empty
+  if tok.is_empty
     return out
   parent_id = _gdrive_resolve_folder tok subpath
   if parent_id.is_empty
     return out
   q = "'$parent_id' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or name contains '.kdbx')"
   url = "https://www.googleapis.com/drive/v3/files?q=${_url_encode q}&fields=files(id,name,mimeType,size,modifiedTime)&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true"
-  res = process.run_cmd "curl" ["-sS", "-f", "-H", "Authorization: Bearer $tok", url]
-  if not res.is_ok
+  resp = http_client.http_get url ["Authorization: Bearer $tok"] 15000
+  if (not resp.error.is_empty) or resp.status < 200 or resp.status >= 300
     return out
-  jv = core_json.parse_json res.unwrap
+  jv = core_json.parse_json resp.body
   files = core_json.j_get jv "files"
   if (core_json.j_kind files) != "arr"
     return out
@@ -206,18 +187,18 @@ def _gdrive_resolve_file_id token:String remote_path:String -> String
 
 def _gdrive_download account_id:String remote_path:String local_dest:String -> bool
   tok = _hearth_google_token account_id false
-  if tok.is_empty or (process.which "curl").is_empty
+  if tok.is_empty
     return false
   fid = _gdrive_resolve_file_id tok remote_path
   if fid.is_empty
     return false
   _ = fs.mkdir_p (fs.parent_dir local_dest)
   url = "https://www.googleapis.com/drive/v3/files/$fid?alt=media&supportsAllDrives=true"
-  res = process.run_cmd "curl" ["-sS", "-f", "-H", "Authorization: Bearer $tok", "-o", local_dest, url]
-  res.is_ok and (fs.path_exists local_dest)
+  st = http_client.http_download url local_dest ["Authorization: Bearer $tok"] 30000
+  st >= 200 and st < 300 and (fs.path_exists local_dest)
 
 def _gdrive_create_folder token:String parent_id:String name:String -> String
-  if (process.which "curl").is_empty or token.is_empty or name.is_empty
+  if token.is_empty or name.is_empty
     return ""
   parents_arr = json.arr [json.quote parent_id]
   meta = json.obj [
@@ -226,10 +207,10 @@ def _gdrive_create_folder token:String parent_id:String name:String -> String
     "\"parents\":${parents_arr}"
   ]
   url = "https://www.googleapis.com/drive/v3/files?fields=id&supportsAllDrives=true"
-  res = process.run_cmd "curl" ["-sS", "-f", "-X", "POST", "-H", "Authorization: Bearer $token", "-H", "Content-Type: application/json; charset=UTF-8", "--data-raw", meta, url]
-  if not res.is_ok
+  resp = http_client.http_post url meta ["Authorization: Bearer $token", "Content-Type: application/json; charset=UTF-8"] 15000
+  if (not resp.error.is_empty) or resp.status < 200 or resp.status >= 300
     return ""
-  jv = core_json.parse_json res.unwrap
+  jv = core_json.parse_json resp.body
   core_json.j_str_or (core_json.j_get jv "id") ""
 
 def _gdrive_resolve_or_create_folder token:String dir_parts:Array[String] -> String
@@ -269,9 +250,15 @@ def gdrive_build_multipart_body file_name:String parent_id:String file_bytes:Arr
   _append_str_bytes body mp_foot
   body
 
+def _bytes_to_bin_str bytes:Array[i64] -> String
+  mut out = ""
+  for b in bytes
+    out += str_from_byte (b & 255)
+  out
+
 def _gdrive_upload account_id:String local_src:String remote_path:String -> bool
   tok = _hearth_google_token account_id false
-  if tok.is_empty or (process.which "curl").is_empty
+  if tok.is_empty
     return false
   parts = remote_path.trim.split "/"
   mut clean: Array[String] = []
@@ -290,24 +277,21 @@ def _gdrive_upload account_id:String local_src:String remote_path:String -> bool
   parent_id = _gdrive_resolve_or_create_folder tok dir_parts
   if parent_id.is_empty
     return false
-  fid = _gdrive_find_child tok parent_id file_name false
-  if not fid.is_empty
-    url = "https://www.googleapis.com/upload/drive/v3/files/$fid?uploadType=media&supportsAllDrives=true"
-    res = process.run_cmd "curl" ["-sS", "-f", "-X", "PATCH", "-H", "Authorization: Bearer $tok", "-H", "Content-Type: application/octet-stream", "--data-binary", "@$local_src", url]
-    return res.is_ok
-  ## Create new file via Drive v3 multipart/related upload with filename + parent metadata
   raw_res = core_security.read_file_bytes local_src
   if not raw_res.is_ok
     return false
+  fid = _gdrive_find_child tok parent_id file_name false
+  if not fid.is_empty
+    url = "https://www.googleapis.com/upload/drive/v3/files/$fid?uploadType=media&supportsAllDrives=true"
+    raw_str = _bytes_to_bin_str raw_res.unwrap
+    resp = http_client.http_request "PATCH" url raw_str ["Authorization: Bearer $tok", "Content-Type: application/octet-stream"] 30000
+    return resp.error.is_empty and resp.status >= 200 and resp.status < 300
+  ## Create new file via Drive v3 multipart/related upload with filename + parent metadata
   body = gdrive_build_multipart_body file_name parent_id raw_res.unwrap
-  tmp_mp = "${core_paths.config_dir}/gdrive_mp_${time_unix_secs}_${body.length}.tmp"
-  w_res = core_security.write_bytes_atomic_private tmp_mp body
-  if not w_res.is_ok
-    return false
+  mp_str = _bytes_to_bin_str body
   url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,md5Checksum,size,modifiedTime,version&supportsAllDrives=true"
-  res = process.run_cmd "curl" ["-sS", "-f", "-X", "POST", "-H", "Authorization: Bearer $tok", "-H", "Content-Type: multipart/related; boundary=latch_kdbx_boundary_9a8f7e6d", "--data-binary", "@$tmp_mp", url]
-  _ = fs.remove_file tmp_mp
-  res.is_ok
+  resp = http_client.http_post url mp_str ["Authorization: Bearer $tok", "Content-Type: multipart/related; boundary=latch_kdbx_boundary_9a8f7e6d"] 30000
+  resp.error.is_empty and resp.status >= 200 and resp.status < 300
 
 def list_remote_items remote:String subpath:String -> Array[RemoteItem]
   if remote.starts_with "hearth-google:"

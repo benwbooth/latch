@@ -1,4 +1,5 @@
-## Auto-Type sequence parser, xdg-desktop-portal RemoteDesktop typing, GlobalShortcuts, & history.
+## Auto-Type sequence parser, xdg-desktop-portal RemoteDesktop (libdbus-1),
+## native Wayland zwp_virtual_keyboard_manager_v1 + Linux /dev/uinput ioctl FFI, GlobalShortcuts, & history.
 import fs
 import env
 import process
@@ -11,6 +12,7 @@ import core_config
 import core_vault
 import core_totp
 import core_json
+import core_dbus
 
 struct AutoTypeStep
   kind: String
@@ -21,6 +23,10 @@ struct ShortcutInfo
   id: String
   description: String
   trigger: String
+
+struct KeyMapping
+  code: i64
+  shift: bool
 
 def parse_sequence seq:String e:core_vault.Entry -> Array[AutoTypeStep]
   mut steps: Array[AutoTypeStep] = []
@@ -37,9 +43,9 @@ def parse_sequence seq:String e:core_vault.Entry -> Array[AutoTypeStep]
         if not literal.is_empty
           steps.push (AutoTypeStep { kind: "text", val: literal, delay_ms: 0 })
           literal = ""
-        if up == "USERNAME"
+        if up == "USERNAME" or up == "USER"
           steps.push (AutoTypeStep { kind: "text", val: e.username, delay_ms: 0 })
-        elif up == "PASSWORD"
+        elif up == "PASSWORD" or up == "PASS"
           steps.push (AutoTypeStep { kind: "text", val: e.password, delay_ms: 0 })
         elif up == "TITLE"
           steps.push (AutoTypeStep { kind: "text", val: e.title, delay_ms: 0 })
@@ -90,23 +96,10 @@ def has_portal_restore_token -> bool
   not raw.trim.is_empty
 
 def authorize_portal -> bool
-  ## Call org.freedesktop.portal.RemoteDesktop.CreateSession via busctl and verify a real request handle is returned
-  if (process.which "busctl").is_empty
-    return false
+  ## Call org.freedesktop.portal.RemoteDesktop.CreateSession via native libdbus-1.so.3 FFI
   tok = "latch_at_${time_unix_secs}"
-  res = process.run_cmd "busctl" [
-    "--user", "call",
-    "org.freedesktop.portal.Desktop",
-    "/org/freedesktop/portal/desktop",
-    "org.freedesktop.portal.RemoteDesktop",
-    "CreateSession",
-    "a{sv}", "2",
-    "handle_token", "s", tok,
-    "session_handle_token", "s", "latch_rd_${time_unix_secs}"
-  ]
-  if not res.is_ok
-    return false
-  out = res.unwrap.trim
+  stok = "latch_rd_${time_unix_secs}"
+  out = core_dbus.portal_remote_desktop_create_session tok stok
   if not (out.contains "/org/freedesktop/portal/desktop/request/")
     return false
   p = core_paths.portal_restore_token_path
@@ -131,14 +124,496 @@ def record_autotype_history window_title:String entry_uuid:String -> ()
   ()
 
 def _sleep_ms ms:i64 -> ()
-  if ms <= 0
-    return ()
+  process.sleep_ms ms
+  ()
+
+## ── US QWERTY ASCII & Special Key -> Linux Evdev Keycode Mapping ──
+
+def evdev_for_ascii ch:i64 -> KeyMapping
+  ## Lowercase a-z
+  if ch == 97
+    return KeyMapping { code: 30, shift: false }
+  if ch == 98
+    return KeyMapping { code: 48, shift: false }
+  if ch == 99
+    return KeyMapping { code: 46, shift: false }
+  if ch == 100
+    return KeyMapping { code: 32, shift: false }
+  if ch == 101
+    return KeyMapping { code: 18, shift: false }
+  if ch == 102
+    return KeyMapping { code: 33, shift: false }
+  if ch == 103
+    return KeyMapping { code: 34, shift: false }
+  if ch == 104
+    return KeyMapping { code: 35, shift: false }
+  if ch == 105
+    return KeyMapping { code: 23, shift: false }
+  if ch == 106
+    return KeyMapping { code: 36, shift: false }
+  if ch == 107
+    return KeyMapping { code: 37, shift: false }
+  if ch == 108
+    return KeyMapping { code: 38, shift: false }
+  if ch == 109
+    return KeyMapping { code: 50, shift: false }
+  if ch == 110
+    return KeyMapping { code: 49, shift: false }
+  if ch == 111
+    return KeyMapping { code: 24, shift: false }
+  if ch == 112
+    return KeyMapping { code: 25, shift: false }
+  if ch == 113
+    return KeyMapping { code: 16, shift: false }
+  if ch == 114
+    return KeyMapping { code: 19, shift: false }
+  if ch == 115
+    return KeyMapping { code: 31, shift: false }
+  if ch == 116
+    return KeyMapping { code: 20, shift: false }
+  if ch == 117
+    return KeyMapping { code: 22, shift: false }
+  if ch == 118
+    return KeyMapping { code: 47, shift: false }
+  if ch == 119
+    return KeyMapping { code: 17, shift: false }
+  if ch == 120
+    return KeyMapping { code: 45, shift: false }
+  if ch == 121
+    return KeyMapping { code: 21, shift: false }
+  if ch == 122
+    return KeyMapping { code: 44, shift: false }
+  ## Uppercase A-Z
+  if ch >= 65 and ch <= 90
+    low = evdev_for_ascii (ch + 32)
+    return KeyMapping { code: low.code, shift: true }
+  ## Digits 0-9
+  if ch >= 49 and ch <= 57
+    return KeyMapping { code: (ch - 49) + 2, shift: false }
+  if ch == 48
+    return KeyMapping { code: 11, shift: false }
+  ## Whitespace & punctuation
+  if ch == 32
+    return KeyMapping { code: 57, shift: false }
+  if ch == 9
+    return KeyMapping { code: 15, shift: false }
+  if ch == 10 or ch == 13
+    return KeyMapping { code: 28, shift: false }
+  if ch == 45
+    return KeyMapping { code: 12, shift: false }
+  if ch == 95
+    return KeyMapping { code: 12, shift: true }
+  if ch == 61
+    return KeyMapping { code: 13, shift: false }
+  if ch == 43
+    return KeyMapping { code: 13, shift: true }
+  if ch == 91
+    return KeyMapping { code: 26, shift: false }
+  if ch == 123
+    return KeyMapping { code: 26, shift: true }
+  if ch == 93
+    return KeyMapping { code: 27, shift: false }
+  if ch == 125
+    return KeyMapping { code: 27, shift: true }
+  if ch == 92
+    return KeyMapping { code: 43, shift: false }
+  if ch == 124
+    return KeyMapping { code: 43, shift: true }
+  if ch == 59
+    return KeyMapping { code: 39, shift: false }
+  if ch == 58
+    return KeyMapping { code: 39, shift: true }
+  if ch == 39
+    return KeyMapping { code: 40, shift: false }
+  if ch == 34
+    return KeyMapping { code: 40, shift: true }
+  if ch == 96
+    return KeyMapping { code: 41, shift: false }
+  if ch == 126
+    return KeyMapping { code: 41, shift: true }
+  if ch == 44
+    return KeyMapping { code: 51, shift: false }
+  if ch == 60
+    return KeyMapping { code: 51, shift: true }
+  if ch == 46
+    return KeyMapping { code: 52, shift: false }
+  if ch == 62
+    return KeyMapping { code: 52, shift: true }
+  if ch == 47
+    return KeyMapping { code: 53, shift: false }
+  if ch == 63
+    return KeyMapping { code: 53, shift: true }
+  ## Shifted digit symbols: ! @ # $ % ^ & * ( )
+  if ch == 33
+    return KeyMapping { code: 2, shift: true }
+  if ch == 64
+    return KeyMapping { code: 3, shift: true }
+  if ch == 35
+    return KeyMapping { code: 4, shift: true }
+  if ch == 36
+    return KeyMapping { code: 5, shift: true }
+  if ch == 37
+    return KeyMapping { code: 6, shift: true }
+  if ch == 94
+    return KeyMapping { code: 7, shift: true }
+  if ch == 38
+    return KeyMapping { code: 8, shift: true }
+  if ch == 42
+    return KeyMapping { code: 9, shift: true }
+  if ch == 40
+    return KeyMapping { code: 10, shift: true }
+  if ch == 41
+    return KeyMapping { code: 11, shift: true }
+  KeyMapping { code: 0, shift: false }
+
+def evdev_for_key name:String -> i64
+  if name == "Tab"
+    return 15
+  if name == "Return" or name == "Enter"
+    return 28
+  if name == "space"
+    return 57
+  if name == "BackSpace"
+    return 14
+  if name == "Delete"
+    return 111
+  if name == "Escape"
+    return 1
+  if name == "Up"
+    return 103
+  if name == "Down"
+    return 108
+  if name == "Left"
+    return 105
+  if name == "Right"
+    return 106
+  if name == "Home"
+    return 102
+  if name == "End"
+    return 107
+  0
+
+def _at_sext32 v:i64 -> i64
+  u = v & 4294967295
+  if u >= 2147483648
+    return u - 4294967296
+  u
+
+## ── Native Wayland `zwp_virtual_keyboard_manager_v1` Wire Protocol FFI ──
+
+def _vk_send_words fd:i64 words:Array[i64] -> bool
+  n = words.length
+  if n < 2
+    return false
+  sz = n * 4
+  mut ok = false
   unsafe
     h = ffi.dlopen ""
-    fn_us = ffi.dlsym h "usleep"
-    if fn_us != 0
-      _ = ffi.call1 fn_us (ms * 1000)
+    fn_send = ffi.dlsym h "send"
+    if fn_send != 0
+      buf = ffi.alloc sz
+      if buf != 0
+        ffi.write_i32 buf 0 words[0]
+        ffi.write_i32 buf 4 (((sz & 65535) << 16) | (words[1] & 65535))
+        mut i: i64 = 2
+        while i < n
+          ffi.write_i32 buf (i * 4) words[i]
+          i += 1
+        sent = _at_sext32 (ffi.call4 fn_send fd buf sz 0)
+        ok = sent == sz
+        ffi.free buf
+  ok
+
+def _vk_push_str inout words:Array[i64] s:String -> ()
+  len = s.length + 1
+  words.push len
+  mut i: i64 = 0
+  while i < len
+    mut w: i64 = 0
+    mut k: i64 = 0
+    while k < 4
+      idx = i + k
+      mut b: i64 = 0
+      if idx < s.length
+        b = str_byte_at s idx
+      w = w | ((b & 255) << (k * 8))
+      k += 1
+    words.push w
+    i += 4
   ()
+
+def _vk_send_keymap fd:i64 vk_id:i64 -> bool
+  ## Minimal standard XKB US keymap for evdev keycodes
+  xkb = "xkb_keymap {\n  xkb_keycodes { include \"evdev\" };\n  xkb_types { include \"complete\" };\n  xkb_compat { include \"complete\" };\n  xkb_symbols { include \"pc+us+inet(evdev)\" };\n};\n"
+  mut ok = false
+  unsafe
+    h = ffi.dlopen ""
+    fn_memfd = ffi.dlsym h "memfd_create"
+    fn_write = ffi.dlsym h "write"
+    fn_lseek = ffi.dlsym h "lseek"
+    fn_sendmsg = ffi.dlsym h "sendmsg"
+    fn_close = ffi.dlsym h "close"
+    if fn_memfd != 0 and fn_write != 0 and fn_sendmsg != 0 and fn_close != 0
+      mfd = _at_sext32 (ffi.call2 fn_memfd (ffi.cstr "latch_xkb") 1)
+      if mfd >= 0
+        _ = ffi.call3 fn_write mfd (ffi.cstr xkb) xkb.length
+        if fn_lseek != 0
+          _ = ffi.call3 fn_lseek mfd 0 0
+        ## keymap(format=1 (XKB_V1), fd via SCM_RIGHTS, size=xkb.length) -> 16 bytes
+        buf = ffi.alloc 16
+        ffi.write_i32 buf 0 vk_id
+        ffi.write_i32 buf 4 ((16 << 16) | 0)
+        ffi.write_i32 buf 8 1
+        ffi.write_i32 buf 12 xkb.length
+        iov = ffi.alloc 16
+        ffi.write_i64 iov 0 buf
+        ffi.write_i64 iov 8 16
+        cbuf = ffi.alloc 32
+        ffi.memset cbuf 0 32
+        ffi.write_i64 cbuf 0 20
+        ffi.write_i32 cbuf 8 1
+        ffi.write_i32 cbuf 12 1
+        ffi.write_i32 cbuf 16 mfd
+        mhdr = ffi.alloc 56
+        ffi.memset mhdr 0 56
+        ffi.write_i64 mhdr 16 iov
+        ffi.write_i64 mhdr 24 1
+        ffi.write_i64 mhdr 32 cbuf
+        ffi.write_i64 mhdr 40 24
+        sent = _at_sext32 (ffi.call3 fn_sendmsg fd mhdr 0)
+        ok = sent == 16
+        ffi.free mhdr
+        ffi.free cbuf
+        ffi.free iov
+        ffi.free buf
+        _ = ffi.call1 fn_close mfd
+  ok
+
+def _autotype_wayland_vk steps:Array[AutoTypeStep] -> bool
+  wdisp = env.get_env_or "WAYLAND_DISPLAY" ""
+  rdir = env.get_env_or "XDG_RUNTIME_DIR" ""
+  if wdisp.is_empty
+    return false
+  mut spath = wdisp
+  if not (wdisp.starts_with "/")
+    if rdir.is_empty
+      return false
+    spath = "$rdir/$wdisp"
+  if spath.length >= 106
+    return false
+  mut used = false
+  unsafe
+    h = ffi.dlopen ""
+    fn_sock = ffi.dlsym h "socket"
+    fn_conn = ffi.dlsym h "connect"
+    fn_poll = ffi.dlsym h "poll"
+    fn_recv = ffi.dlsym h "recv"
+    fn_close = ffi.dlsym h "close"
+    if fn_sock != 0 and fn_conn != 0 and fn_poll != 0 and fn_recv != 0 and fn_close != 0
+      fd = _at_sext32 (ffi.call3 fn_sock 1 1 0)
+      if fd >= 0
+        sa = ffi.alloc 110
+        ffi.memset sa 0 110
+        ffi.write_u8 sa 0 1
+        ffi.write_u8 sa 1 0
+        mut i: i64 = 0
+        while i < spath.length
+          ffi.write_u8 sa (2 + i) (str_byte_at spath i)
+          i += 1
+        rc = _at_sext32 (ffi.call3 fn_conn fd sa (2 + spath.length + 1))
+        ffi.free sa
+        if rc == 0
+          _ = _vk_send_words fd [1, 1, 2]
+          _ = _vk_send_words fd [1, 0, 3]
+          mut seat_name: i64 = 0
+          mut vk_mgr_name: i64 = 0
+          mut sync_done = false
+          pfd = ffi.alloc 8
+          rbuf = ffi.alloc 8192
+          mut iters: i64 = 0
+          while (not sync_done) and iters < 20
+            iters += 1
+            ffi.write_i32 pfd 0 fd
+            ffi.write_i32 pfd 4 1
+            pr = _at_sext32 (ffi.call3 fn_poll pfd 1 100)
+            if pr <= 0
+              break
+            n = _at_sext32 (ffi.call4 fn_recv fd rbuf 8192 0)
+            if n <= 0
+              break
+            mut off: i64 = 0
+            while off + 8 <= n
+              oid = (ffi.read_i32 rbuf off) & 4294967295
+              hdr = (ffi.read_i32 rbuf (off + 4)) & 4294967295
+              op = hdr & 65535
+              msz = (hdr >> 16) & 65535
+              if msz < 8 or off + msz > n
+                break
+              if oid == 3 and op == 0
+                sync_done = true
+              elif oid == 2 and op == 0 and msz >= 20
+                gname = (ffi.read_i32 rbuf (off + 8)) & 4294967295
+                slen = (ffi.read_i32 rbuf (off + 12)) & 4294967295
+                if slen > 1 and off + 16 + slen <= n
+                  iface = ffi.read_cstr (rbuf + off + 16)
+                  if iface == "wl_seat" and seat_name == 0
+                    seat_name = gname
+                  elif iface == "zwp_virtual_keyboard_manager_v1" and vk_mgr_name == 0
+                    vk_mgr_name = gname
+              off += msz
+          ffi.free rbuf
+          ffi.free pfd
+
+          if seat_name != 0 and vk_mgr_name != 0
+            mut b1: Array[i64] = [2, 0, seat_name]
+            _vk_push_str b1 "wl_seat"
+            b1.push 1
+            b1.push 4
+            _ = _vk_send_words fd b1
+
+            mut b2: Array[i64] = [2, 0, vk_mgr_name]
+            _vk_push_str b2 "zwp_virtual_keyboard_manager_v1"
+            b2.push 1
+            b2.push 5
+            _ = _vk_send_words fd b2
+
+            ## create_virtual_keyboard(seat=4, id=6)
+            _ = _vk_send_words fd [5, 0, 4, 6]
+            if _vk_send_keymap fd 6
+              mut ts: i64 = 100
+              for st in steps
+                if st.kind == "delay"
+                  _sleep_ms st.delay_ms
+                elif st.kind == "text" and (not st.val.is_empty)
+                  mut ci: i64 = 0
+                  while ci < st.val.length
+                    km = evdev_for_ascii (str_byte_at st.val ci)
+                    if km.code > 0
+                      if km.shift
+                        _ = _vk_send_words fd [6, 2, 1, 0, 0, 0]
+                      _ = _vk_send_words fd [6, 1, ts, km.code, 1]
+                      ts += 5
+                      _ = _vk_send_words fd [6, 1, ts, km.code, 0]
+                      ts += 5
+                      if km.shift
+                        _ = _vk_send_words fd [6, 2, 0, 0, 0, 0]
+                    ci += 1
+                elif st.kind == "clear"
+                  ## Ctrl+A then BackSpace
+                  _ = _vk_send_words fd [6, 2, 4, 0, 0, 0]
+                  _ = _vk_send_words fd [6, 1, ts, 30, 1]
+                  ts += 5
+                  _ = _vk_send_words fd [6, 1, ts, 30, 0]
+                  ts += 5
+                  _ = _vk_send_words fd [6, 2, 0, 0, 0, 0]
+                  _ = _vk_send_words fd [6, 1, ts, 14, 1]
+                  ts += 5
+                  _ = _vk_send_words fd [6, 1, ts, 14, 0]
+                  ts += 5
+                elif st.kind == "key"
+                  kc = evdev_for_key st.val
+                  if kc > 0
+                    _ = _vk_send_words fd [6, 1, ts, kc, 1]
+                    ts += 5
+                    _ = _vk_send_words fd [6, 1, ts, kc, 0]
+                    ts += 5
+              ## Final sync roundtrip so compositor processes all events before close
+              _ = _vk_send_words fd [1, 0, 7]
+              _sleep_ms 20
+              used = true
+        _ = ffi.call1 fn_close fd
+  used
+
+## ── Native Linux `/dev/uinput` ioctl FFI Fallback ──
+
+def _uinput_emit fn_write:i64 fd:i64 ev_type:i64 code:i64 val:i64 -> ()
+  unsafe
+    ev = ffi.alloc 24
+    ffi.memset ev 0 24
+    ffi.write_u8 ev 16 (ev_type & 255)
+    ffi.write_u8 ev 17 ((ev_type >> 8) & 255)
+    ffi.write_u8 ev 18 (code & 255)
+    ffi.write_u8 ev 19 ((code >> 8) & 255)
+    ffi.write_i32 ev 20 val
+    _ = ffi.call3 fn_write fd ev 24
+    ffi.free ev
+  ()
+
+def _uinput_tap fn_write:i64 fd:i64 code:i64 -> ()
+  _uinput_emit fn_write fd 1 code 1
+  _uinput_emit fn_write fd 0 0 0
+  _uinput_emit fn_write fd 1 code 0
+  _uinput_emit fn_write fd 0 0 0
+  ()
+
+def _autotype_uinput steps:Array[AutoTypeStep] -> bool
+  mut used = false
+  unsafe
+    h = ffi.dlopen ""
+    fn_open = ffi.dlsym h "open"
+    fn_ioctl = ffi.dlsym h "ioctl"
+    fn_write = ffi.dlsym h "write"
+    fn_close = ffi.dlsym h "close"
+    if fn_open != 0 and fn_ioctl != 0 and fn_write != 0 and fn_close != 0
+      ## O_WRONLY | O_NONBLOCK = 1 | 2048 = 2049
+      fd = _at_sext32 (ffi.call3 fn_open (ffi.cstr "/dev/uinput") 2049 0)
+      if fd >= 0
+        ## UI_SET_EVBIT (1074025828) -> EV_KEY (1)
+        _ = ffi.call3 fn_ioctl fd 1074025828 1
+        ## UI_SET_KEYBIT (1074025829) for keycodes 1..120
+        mut k: i64 = 1
+        while k <= 120
+          _ = ffi.call3 fn_ioctl fd 1074025829 k
+          k += 1
+        ## UI_DEV_SETUP (1079792899): struct uinput_setup (92 bytes)
+        setup = ffi.alloc 92
+        ffi.memset setup 0 92
+        ## bustype = BUS_VIRTUAL (6)
+        ffi.write_u8 setup 0 6
+        nm = "Latch Virtual Keyboard"
+        mut ni: i64 = 0
+        while ni < nm.length
+          ffi.write_u8 setup (8 + ni) (str_byte_at nm ni)
+          ni += 1
+        _ = ffi.call3 fn_ioctl fd 1079792899 setup
+        ffi.free setup
+        ## UI_DEV_CREATE (21761)
+        _ = ffi.call2 fn_ioctl fd 21761
+        _sleep_ms 40
+
+        for st in steps
+          if st.kind == "delay"
+            _sleep_ms st.delay_ms
+          elif st.kind == "text" and (not st.val.is_empty)
+            mut ci: i64 = 0
+            while ci < st.val.length
+              km = evdev_for_ascii (str_byte_at st.val ci)
+              if km.code > 0
+                if km.shift
+                  _uinput_emit fn_write fd 1 42 1
+                  _uinput_emit fn_write fd 0 0 0
+                _uinput_tap fn_write fd km.code
+                if km.shift
+                  _uinput_emit fn_write fd 1 42 0
+                  _uinput_emit fn_write fd 0 0 0
+              ci += 1
+          elif st.kind == "clear"
+            _uinput_emit fn_write fd 1 29 1
+            _uinput_emit fn_write fd 0 0 0
+            _uinput_tap fn_write fd 30
+            _uinput_emit fn_write fd 1 29 0
+            _uinput_emit fn_write fd 0 0 0
+            _uinput_tap fn_write fd 14
+          elif st.kind == "key"
+            kc = evdev_for_key st.val
+            if kc > 0
+              _uinput_tap fn_write fd kc
+
+        ## UI_DEV_DESTROY (21762)
+        _ = ffi.call2 fn_ioctl fd 21762
+        _ = ffi.call1 fn_close fd
+        used = true
+  used
 
 def perform_autotype e:core_vault.Entry mode:String default_seq:String delay_ms:i64 -> String
   mut seq = default_seq
@@ -161,31 +636,9 @@ def perform_autotype e:core_vault.Entry mode:String default_seq:String delay_ms:
     _sleep_ms delay_ms
 
   steps = parse_sequence seq e
-  wtype_bin = process.which "wtype"
-  ydotool_bin = process.which "ydotool"
-  xdotool_bin = process.which "xdotool"
-  for st in steps
-    if st.kind == "delay"
-      _sleep_ms st.delay_ms
-    elif st.kind == "text" and (not st.val.is_empty)
-      if not wtype_bin.is_empty
-        _ = process.run_cmd wtype_bin [st.val]
-      elif not xdotool_bin.is_empty
-        _ = process.run_cmd xdotool_bin ["type", "--clearmodifiers", "--", st.val]
-      elif not ydotool_bin.is_empty
-        _ = process.run_cmd ydotool_bin ["type", "--", st.val]
-    elif st.kind == "clear"
-      if not wtype_bin.is_empty
-        _ = process.run_cmd wtype_bin ["-M", "ctrl", "a", "-m", "ctrl", "-k", "BackSpace"]
-      elif not xdotool_bin.is_empty
-        _ = process.run_cmd xdotool_bin ["key", "--clearmodifiers", "ctrl+a", "BackSpace"]
-      elif not ydotool_bin.is_empty
-        _ = process.run_cmd ydotool_bin ["key", "29:1", "30:1", "30:0", "29:0", "14:1", "14:0"]
-    elif st.kind == "key"
-      if not wtype_bin.is_empty
-        _ = process.run_cmd wtype_bin ["-k", st.val]
-      elif not xdotool_bin.is_empty
-        _ = process.run_cmd xdotool_bin ["key", st.val]
+  if (env.get_env_or "LATCH_NO_AUTOTYPE_INJECT" "").is_empty
+    if not (_autotype_wayland_vk steps)
+      _ = _autotype_uinput steps
   record_autotype_history e.title e.uuid
   "Typed ${steps.length} Auto-Type step(s) for ${e.title}."
 

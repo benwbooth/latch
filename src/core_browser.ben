@@ -620,11 +620,9 @@ def proxy_binary_path -> String
   p1 = process.which "latch-proxy"
   if not p1.is_empty
     return p1
-  exe_res = process.run_cmd "readlink" ["-f", "/proc/self/exe"]
-  if exe_res.is_ok
-    ep = exe_res.unwrap.trim
-    if not ep.is_empty and (fs.path_exists ep)
-      return ep
+  ep = (fs.realpath "/proc/self/exe").trim
+  if not ep.is_empty and (fs.path_exists ep)
+    return ep
   "latch-proxy"
 
 def install_browser_manifest browser_id:String enable_latch:bool enable_kpxc:bool -> bool

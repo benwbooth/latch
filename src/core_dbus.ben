@@ -1,0 +1,883 @@
+## Pure-BenLang Native D-Bus (`libdbus-1.so.3`) FFI Helpers for Latch
+## Replaces all `busctl`, `secret-tool`, `fprintd-verify`, and `pkcheck` CLI calls
+## with direct `libdbus-1.so.3` + `dbus.ben` FFI.
+import ffi
+import dbus
+import string
+
+def _dbus_open_lib -> i64
+  unsafe
+    h1 = ffi.dlopen "libdbus-1.so.3"
+    if h1 != 0
+      return h1
+    ffi.dlopen "libdbus-1.so"
+
+def _dbus_get_bus h:i64 system_bus:bool -> i64
+  if h == 0
+    return 0
+  mut conn: i64 = 0
+  mut bus_type: i64 = 0
+  if system_bus
+    bus_type = 1
+  unsafe
+    fn_bus = ffi.dlsym h "dbus_bus_get"
+    fn_err_init = ffi.dlsym h "dbus_error_init"
+    fn_err_free = ffi.dlsym h "dbus_error_free"
+    if fn_bus != 0
+      err = ffi.alloc 64
+      ffi.memset err 0 64
+      if fn_err_init != 0
+        _ = ffi.call1 fn_err_init err
+      conn = ffi.call2 fn_bus bus_type err
+      if fn_err_free != 0
+        _ = ffi.call1 fn_err_free err
+      ffi.free err
+  conn
+
+def _dbus_send_block h:i64 conn:i64 msg:i64 timeout_ms:i64 -> i64
+  if h == 0 or conn == 0 or msg == 0
+    return 0
+  mut reply: i64 = 0
+  unsafe
+    fn_call = ffi.dlsym h "dbus_connection_send_with_reply_and_block"
+    fn_err_init = ffi.dlsym h "dbus_error_init"
+    fn_err_free = ffi.dlsym h "dbus_error_free"
+    if fn_call != 0
+      err = ffi.alloc 64
+      ffi.memset err 0 64
+      if fn_err_init != 0
+        _ = ffi.call1 fn_err_init err
+      reply = ffi.call4 fn_call conn msg timeout_ms err
+      if fn_err_free != 0
+        _ = ffi.call1 fn_err_free err
+      ffi.free err
+  reply
+
+def _dbus_is_return h:i64 reply:i64 -> bool
+  if h == 0 or reply == 0
+    return false
+  mut ok = false
+  unsafe
+    fn_mt = ffi.dlsym h "dbus_message_get_type"
+    if fn_mt != 0
+      rtype = (ffi.call1 fn_mt reply) & 4294967295
+      ok = rtype == 2
+    else
+      ok = true
+  ok
+
+def _dbus_unref h:i64 msg:i64 -> ()
+  if h == 0 or msg == 0
+    return ()
+  unsafe
+    fn_unref = ffi.dlsym h "dbus_message_unref"
+    if fn_unref != 0
+      _ = ffi.call1 fn_unref msg
+  ()
+
+def _dbus_read_str_from_iter h:i64 iter:i64 -> String
+  mut out = ""
+  unsafe
+    fn_type = ffi.dlsym h "dbus_message_iter_get_arg_type"
+    fn_basic = ffi.dlsym h "dbus_message_iter_get_basic"
+    if fn_type != 0 and fn_basic != 0
+      t = (ffi.call1 fn_type iter) & 4294967295
+      ## 's' = 115, 'o' = 111
+      if t == 115 or t == 111
+        box = ffi.alloc 8
+        ffi.write_i64 box 0 0
+        _ = ffi.call2 fn_basic iter box
+        sp = ffi.read_i64 box 0
+        if sp != 0
+          out = ffi.read_cstr sp
+        ffi.free box
+  out
+
+def _dbus_read_bool_from_iter h:i64 iter:i64 -> bool
+  mut out = false
+  unsafe
+    fn_type = ffi.dlsym h "dbus_message_iter_get_arg_type"
+    fn_basic = ffi.dlsym h "dbus_message_iter_get_basic"
+    if fn_type != 0 and fn_basic != 0
+      t = (ffi.call1 fn_type iter) & 4294967295
+      ## 'b' = 98
+      if t == 98
+        box = ffi.alloc 8
+        ffi.write_i64 box 0 0
+        _ = ffi.call2 fn_basic iter box
+        v = (ffi.read_i32 box 0) & 4294967295
+        out = v != 0
+        ffi.free box
+  out
+
+def dbus_session_available -> bool
+  info = dbus.dbus_probe
+  info.session_connected
+
+def dbus_ping system_bus:bool bus_name:String obj_path:String -> bool
+  if not system_bus
+    return dbus.dbus_ping_session bus_name obj_path
+  if bus_name.is_empty or obj_path.is_empty
+    return false
+  h = _dbus_open_lib
+  if h == 0
+    return false
+  conn = _dbus_get_bus h true
+  if conn == 0
+    return false
+  mut ok = false
+  unsafe
+    fn_new_call = ffi.dlsym h "dbus_message_new_method_call"
+    if fn_new_call != 0
+      msg = ffi.call4 fn_new_call (ffi.cstr bus_name) (ffi.cstr obj_path) (ffi.cstr "org.freedesktop.DBus.Peer") (ffi.cstr "Ping")
+      if msg != 0
+        reply = _dbus_send_block h conn msg 1500
+        if reply != 0
+          ok = _dbus_is_return h reply
+          _dbus_unref h reply
+        _dbus_unref h msg
+  ok
+
+## Call a D-Bus method taking a single `s` argument and return true if METHOD_RETURN.
+def dbus_call_str_ok system_bus:bool dest:String path:String iface:String method:String arg_s:String timeout_ms:i64 -> bool
+  h = _dbus_open_lib
+  if h == 0
+    return false
+  conn = _dbus_get_bus h system_bus
+  if conn == 0
+    return false
+  mut ok = false
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    if fn_new != 0 and fn_init != 0 and fn_basic != 0
+      msg = ffi.call4 fn_new (ffi.cstr dest) (ffi.cstr path) (ffi.cstr iface) (ffi.cstr method)
+      if msg != 0
+        iter = ffi.alloc 128
+        sbox = ffi.alloc 8
+        _ = ffi.call2 fn_init msg iter
+        ffi.write_i64 sbox 0 (ffi.cstr arg_s)
+        _ = ffi.call3 fn_basic iter 115 sbox
+        ffi.free sbox
+        ffi.free iter
+        reply = _dbus_send_block h conn msg timeout_ms
+        if reply != 0
+          ok = _dbus_is_return h reply
+          _dbus_unref h reply
+        _dbus_unref h msg
+  ok
+
+## Call a D-Bus method taking no arguments and returning a single `b` boolean.
+def dbus_call_noargs_bool system_bus:bool dest:String path:String iface:String method:String timeout_ms:i64 -> bool
+  h = _dbus_open_lib
+  if h == 0
+    return false
+  conn = _dbus_get_bus h system_bus
+  if conn == 0
+    return false
+  mut out = false
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    if fn_new != 0 and fn_iter_init != 0
+      msg = ffi.call4 fn_new (ffi.cstr dest) (ffi.cstr path) (ffi.cstr iface) (ffi.cstr method)
+      if msg != 0
+        reply = _dbus_send_block h conn msg timeout_ms
+        if reply != 0
+          if _dbus_is_return h reply
+            iter = ffi.alloc 128
+            has_arg = (ffi.call2 fn_iter_init reply iter) & 4294967295
+            if has_arg != 0
+              out = _dbus_read_bool_from_iter h iter
+            ffi.free iter
+          _dbus_unref h reply
+        _dbus_unref h msg
+  out
+
+## Call a D-Bus method taking `(s, x)` (string + int64) and returning `s`.
+def dbus_call_sx_str system_bus:bool dest:String path:String iface:String method:String arg_s:String arg_x:i64 timeout_ms:i64 -> String
+  h = _dbus_open_lib
+  if h == 0
+    return ""
+  conn = _dbus_get_bus h system_bus
+  if conn == 0
+    return ""
+  mut out = ""
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init_app = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    if fn_new != 0 and fn_init_app != 0 and fn_basic != 0 and fn_iter_init != 0
+      msg = ffi.call4 fn_new (ffi.cstr dest) (ffi.cstr path) (ffi.cstr iface) (ffi.cstr method)
+      if msg != 0
+        iter = ffi.alloc 128
+        sbox = ffi.alloc 8
+        xbox = ffi.alloc 8
+        _ = ffi.call2 fn_init_app msg iter
+        ffi.write_i64 sbox 0 (ffi.cstr arg_s)
+        _ = ffi.call3 fn_basic iter 115 sbox
+        ffi.write_i64 xbox 0 arg_x
+        _ = ffi.call3 fn_basic iter 120 xbox
+        ffi.free xbox
+        ffi.free sbox
+        ffi.free iter
+        reply = _dbus_send_block h conn msg timeout_ms
+        if reply != 0
+          if _dbus_is_return h reply
+            riter = ffi.alloc 128
+            has_arg = (ffi.call2 fn_iter_init reply riter) & 4294967295
+            if has_arg != 0
+              out = _dbus_read_str_from_iter h riter
+            ffi.free riter
+          _dbus_unref h reply
+        _dbus_unref h msg
+  out
+
+## Call a D-Bus method taking `(s, b)` (string + bool) and returning `s`.
+def dbus_call_sb_str system_bus:bool dest:String path:String iface:String method:String arg_s:String arg_b:bool timeout_ms:i64 -> String
+  h = _dbus_open_lib
+  if h == 0
+    return ""
+  conn = _dbus_get_bus h system_bus
+  if conn == 0
+    return ""
+  mut out = ""
+  mut bval: i64 = 0
+  if arg_b
+    bval = 1
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init_app = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    if fn_new != 0 and fn_init_app != 0 and fn_basic != 0 and fn_iter_init != 0
+      msg = ffi.call4 fn_new (ffi.cstr dest) (ffi.cstr path) (ffi.cstr iface) (ffi.cstr method)
+      if msg != 0
+        iter = ffi.alloc 128
+        sbox = ffi.alloc 8
+        bbox = ffi.alloc 4
+        _ = ffi.call2 fn_init_app msg iter
+        ffi.write_i64 sbox 0 (ffi.cstr arg_s)
+        _ = ffi.call3 fn_basic iter 115 sbox
+        ffi.write_i32 bbox 0 bval
+        _ = ffi.call3 fn_basic iter 98 bbox
+        ffi.free bbox
+        ffi.free sbox
+        ffi.free iter
+        reply = _dbus_send_block h conn msg timeout_ms
+        if reply != 0
+          if _dbus_is_return h reply
+            riter = ffi.alloc 128
+            has_arg = (ffi.call2 fn_iter_init reply riter) & 4294967295
+            if has_arg != 0
+              out = _dbus_read_str_from_iter h riter
+            ffi.free riter
+          _dbus_unref h reply
+        _dbus_unref h msg
+  out
+
+## Helper to append a `{s: variant(s)}` entry into an open `a{sv}` container.
+def _append_sv_str h:i64 dict_it:i64 key:String val:String -> ()
+  unsafe
+    fn_open = ffi.dlsym h "dbus_message_iter_open_container"
+    fn_close = ffi.dlsym h "dbus_message_iter_close_container"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    if fn_open == 0 or fn_close == 0 or fn_basic == 0
+      return ()
+    ent = ffi.alloc 128
+    vit = ffi.alloc 128
+    kbox = ffi.alloc 8
+    vbox = ffi.alloc 8
+    _ = ffi.call4 fn_open dict_it 101 0 ent
+    ffi.write_i64 kbox 0 (ffi.cstr key)
+    _ = ffi.call3 fn_basic ent 115 kbox
+    _ = ffi.call4 fn_open ent 118 (ffi.cstr "s") vit
+    ffi.write_i64 vbox 0 (ffi.cstr val)
+    _ = ffi.call3 fn_basic vit 115 vbox
+    _ = ffi.call2 fn_close ent vit
+    _ = ffi.call2 fn_close dict_it ent
+    ffi.free vbox
+    ffi.free kbox
+    ffi.free vit
+    ffi.free ent
+  ()
+
+## Helper to append a `{s: s}` entry into an open `a{ss}` container.
+def _append_ss h:i64 dict_it:i64 key:String val:String -> ()
+  unsafe
+    fn_open = ffi.dlsym h "dbus_message_iter_open_container"
+    fn_close = ffi.dlsym h "dbus_message_iter_close_container"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    if fn_open == 0 or fn_close == 0 or fn_basic == 0
+      return ()
+    ent = ffi.alloc 128
+    kbox = ffi.alloc 8
+    vbox = ffi.alloc 8
+    _ = ffi.call4 fn_open dict_it 101 0 ent
+    ffi.write_i64 kbox 0 (ffi.cstr key)
+    _ = ffi.call3 fn_basic ent 115 kbox
+    ffi.write_i64 vbox 0 (ffi.cstr val)
+    _ = ffi.call3 fn_basic ent 115 vbox
+    _ = ffi.call2 fn_close dict_it ent
+    ffi.free vbox
+    ffi.free kbox
+    ffi.free ent
+  ()
+
+## Call `org.freedesktop.portal.RemoteDesktop.CreateSession` via `libdbus-1.so.3` and return request handle path.
+def portal_remote_desktop_create_session handle_token:String session_token:String -> String
+  h = _dbus_open_lib
+  if h == 0
+    return ""
+  conn = _dbus_get_bus h false
+  if conn == 0
+    return ""
+  mut out = ""
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init_app = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_open = ffi.dlsym h "dbus_message_iter_open_container"
+    fn_close = ffi.dlsym h "dbus_message_iter_close_container"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    if fn_new != 0 and fn_init_app != 0 and fn_open != 0 and fn_close != 0 and fn_iter_init != 0
+      msg = ffi.call4 fn_new (ffi.cstr "org.freedesktop.portal.Desktop") (ffi.cstr "/org/freedesktop/portal/desktop") (ffi.cstr "org.freedesktop.portal.RemoteDesktop") (ffi.cstr "CreateSession")
+      if msg != 0
+        iter = ffi.alloc 128
+        dict_it = ffi.alloc 128
+        _ = ffi.call2 fn_init_app msg iter
+        _ = ffi.call4 fn_open iter 97 (ffi.cstr "{sv}") dict_it
+        _append_sv_str h dict_it "handle_token" handle_token
+        _append_sv_str h dict_it "session_handle_token" session_token
+        _ = ffi.call2 fn_close iter dict_it
+        ffi.free dict_it
+        ffi.free iter
+        reply = _dbus_send_block h conn msg 3000
+        if reply != 0
+          if _dbus_is_return h reply
+            riter = ffi.alloc 128
+            has_arg = (ffi.call2 fn_iter_init reply riter) & 4294967295
+            if has_arg != 0
+              out = _dbus_read_str_from_iter h riter
+            ffi.free riter
+          _dbus_unref h reply
+        _dbus_unref h msg
+  out
+
+## ── Native Freedesktop Secret Service (`org.freedesktop.secrets`) over `libdbus-1.so.3` ──
+
+def _secret_open_session h:i64 conn:i64 -> String
+  mut sess_path = ""
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init_app = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    fn_open = ffi.dlsym h "dbus_message_iter_open_container"
+    fn_close = ffi.dlsym h "dbus_message_iter_close_container"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    fn_next = ffi.dlsym h "dbus_message_iter_next"
+    if fn_new != 0 and fn_init_app != 0 and fn_basic != 0 and fn_open != 0 and fn_close != 0 and fn_iter_init != 0 and fn_next != 0
+      msg = ffi.call4 fn_new (ffi.cstr "org.freedesktop.secrets") (ffi.cstr "/org/freedesktop/secrets") (ffi.cstr "org.freedesktop.Secret.Service") (ffi.cstr "OpenSession")
+      if msg != 0
+        iter = ffi.alloc 128
+        vit = ffi.alloc 128
+        sbox = ffi.alloc 8
+        _ = ffi.call2 fn_init_app msg iter
+        ffi.write_i64 sbox 0 (ffi.cstr "plain")
+        _ = ffi.call3 fn_basic iter 115 sbox
+        _ = ffi.call4 fn_open iter 118 (ffi.cstr "s") vit
+        ffi.write_i64 sbox 0 (ffi.cstr "")
+        _ = ffi.call3 fn_basic vit 115 sbox
+        _ = ffi.call2 fn_close iter vit
+        ffi.free sbox
+        ffi.free vit
+        ffi.free iter
+        reply = _dbus_send_block h conn msg 3000
+        if reply != 0
+          if _dbus_is_return h reply
+            riter = ffi.alloc 128
+            has_arg = (ffi.call2 fn_iter_init reply riter) & 4294967295
+            if has_arg != 0
+              ## Skip first arg (variant output), advance to second arg (object path session)
+              has_next = (ffi.call1 fn_next riter) & 4294967295
+              if has_next != 0
+                sess_path = _dbus_read_str_from_iter h riter
+            ffi.free riter
+          _dbus_unref h reply
+        _dbus_unref h msg
+  sess_path
+
+def _secret_close_session h:i64 conn:i64 sess_path:String -> ()
+  if sess_path.is_empty
+    return ()
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    if fn_new != 0
+      msg = ffi.call4 fn_new (ffi.cstr "org.freedesktop.secrets") (ffi.cstr sess_path) (ffi.cstr "org.freedesktop.Secret.Session") (ffi.cstr "Close")
+      if msg != 0
+        reply = _dbus_send_block h conn msg 1500
+        if reply != 0
+          _dbus_unref h reply
+        _dbus_unref h msg
+  ()
+
+def _secret_search_items h:i64 conn:i64 vault_path:String include_locked:bool -> Array[String]
+  mut paths: Array[String] = []
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init_app = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_open = ffi.dlsym h "dbus_message_iter_open_container"
+    fn_close = ffi.dlsym h "dbus_message_iter_close_container"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    fn_recurse = ffi.dlsym h "dbus_message_iter_recurse"
+    fn_type = ffi.dlsym h "dbus_message_iter_get_arg_type"
+    fn_next = ffi.dlsym h "dbus_message_iter_next"
+    if fn_new != 0 and fn_init_app != 0 and fn_open != 0 and fn_close != 0 and fn_iter_init != 0 and fn_recurse != 0 and fn_type != 0 and fn_next != 0
+      msg = ffi.call4 fn_new (ffi.cstr "org.freedesktop.secrets") (ffi.cstr "/org/freedesktop/secrets") (ffi.cstr "org.freedesktop.Secret.Service") (ffi.cstr "SearchItems")
+      if msg != 0
+        iter = ffi.alloc 128
+        dict_it = ffi.alloc 128
+        _ = ffi.call2 fn_init_app msg iter
+        _ = ffi.call4 fn_open iter 97 (ffi.cstr "{ss}") dict_it
+        _append_ss h dict_it "application" "latch"
+        if not vault_path.is_empty
+          _append_ss h dict_it "vault" vault_path
+        _ = ffi.call2 fn_close iter dict_it
+        ffi.free dict_it
+        ffi.free iter
+        reply = _dbus_send_block h conn msg 3000
+        if reply != 0
+          if _dbus_is_return h reply
+            riter = ffi.alloc 128
+            sub = ffi.alloc 128
+            has_arg = (ffi.call2 fn_iter_init reply riter) & 4294967295
+            if has_arg != 0
+              ## Arg 0: ao unlocked
+              if ((ffi.call1 fn_type riter) & 4294967295) == 97
+                _ = ffi.call2 fn_recurse riter sub
+                while ((ffi.call1 fn_type sub) & 4294967295) != 0
+                  p = _dbus_read_str_from_iter h sub
+                  if not p.is_empty
+                    paths.push p
+                  _ = ffi.call1 fn_next sub
+              if include_locked
+                if ((ffi.call1 fn_next riter) & 4294967295) != 0
+                  if ((ffi.call1 fn_type riter) & 4294967295) == 97
+                    _ = ffi.call2 fn_recurse riter sub
+                    while ((ffi.call1 fn_type sub) & 4294967295) != 0
+                      p = _dbus_read_str_from_iter h sub
+                      if not p.is_empty
+                        paths.push p
+                      _ = ffi.call1 fn_next sub
+            ffi.free sub
+            ffi.free riter
+          _dbus_unref h reply
+        _dbus_unref h msg
+  paths
+
+def secret_service_available -> bool
+  dbus.dbus_ping_session "org.freedesktop.secrets" "/org/freedesktop/secrets"
+
+def secret_service_store label:String vault_path:String pw:String -> bool
+  if vault_path.is_empty or pw.is_empty
+    return false
+  h = _dbus_open_lib
+  if h == 0
+    return false
+  conn = _dbus_get_bus h false
+  if conn == 0
+    return false
+  sess = _secret_open_session h conn
+  if sess.is_empty
+    return false
+  mut ok = false
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init_app = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    fn_open = ffi.dlsym h "dbus_message_iter_open_container"
+    fn_close = ffi.dlsym h "dbus_message_iter_close_container"
+    if fn_new != 0 and fn_init_app != 0 and fn_basic != 0 and fn_open != 0 and fn_close != 0
+      msg = ffi.call4 fn_new (ffi.cstr "org.freedesktop.secrets") (ffi.cstr "/org/freedesktop/secrets/aliases/default") (ffi.cstr "org.freedesktop.Secret.Collection") (ffi.cstr "CreateItem")
+      if msg != 0
+        iter = ffi.alloc 128
+        props = ffi.alloc 128
+        ent = ffi.alloc 128
+        vit = ffi.alloc 128
+        attrs = ffi.alloc 128
+        sec = ffi.alloc 128
+        arr = ffi.alloc 128
+        sbox = ffi.alloc 8
+        bbox = ffi.alloc 4
+        ybox = ffi.alloc 4
+        _ = ffi.call2 fn_init_app msg iter
+
+        ## Arg 0: properties a{sv}
+        _ = ffi.call4 fn_open iter 97 (ffi.cstr "{sv}") props
+        _append_sv_str h props "org.freedesktop.Secret.Item.Label" label
+        ## org.freedesktop.Secret.Item.Attributes -> variant a{ss}
+        _ = ffi.call4 fn_open props 101 0 ent
+        ffi.write_i64 sbox 0 (ffi.cstr "org.freedesktop.Secret.Item.Attributes")
+        _ = ffi.call3 fn_basic ent 115 sbox
+        _ = ffi.call4 fn_open ent 118 (ffi.cstr "a{ss}") vit
+        _ = ffi.call4 fn_open vit 97 (ffi.cstr "{ss}") attrs
+        _append_ss h attrs "application" "latch"
+        _append_ss h attrs "vault" vault_path
+        _ = ffi.call2 fn_close vit attrs
+        _ = ffi.call2 fn_close ent vit
+        _ = ffi.call2 fn_close props ent
+        _ = ffi.call2 fn_close iter props
+
+        ## Arg 1: secret (oayays)
+        _ = ffi.call4 fn_open iter 114 0 sec
+        ffi.write_i64 sbox 0 (ffi.cstr sess)
+        _ = ffi.call3 fn_basic sec 111 sbox
+        ## parameters: empty ay
+        _ = ffi.call4 fn_open sec 97 (ffi.cstr "y") arr
+        _ = ffi.call2 fn_close sec arr
+        ## value: ay (UTF-8 password bytes)
+        _ = ffi.call4 fn_open sec 97 (ffi.cstr "y") arr
+        mut pi: i64 = 0
+        while pi < pw.length
+          ffi.write_u8 ybox 0 (str_byte_at pw pi)
+          _ = ffi.call3 fn_basic arr 121 ybox
+          pi += 1
+        _ = ffi.call2 fn_close sec arr
+        ## content_type: s
+        ffi.write_i64 sbox 0 (ffi.cstr "text/plain; charset=utf8")
+        _ = ffi.call3 fn_basic sec 115 sbox
+        _ = ffi.call2 fn_close iter sec
+
+        ## Arg 2: replace (b = true)
+        ffi.write_i32 bbox 0 1
+        _ = ffi.call3 fn_basic iter 98 bbox
+
+        ffi.free ybox
+        ffi.free bbox
+        ffi.free sbox
+        ffi.free arr
+        ffi.free sec
+        ffi.free attrs
+        ffi.free vit
+        ffi.free ent
+        ffi.free props
+        ffi.free iter
+
+        reply = _dbus_send_block h conn msg 5000
+        if reply != 0
+          ok = _dbus_is_return h reply
+          _dbus_unref h reply
+        _dbus_unref h msg
+  _secret_close_session h conn sess
+  ok
+
+def secret_service_lookup vault_path:String -> String
+  if vault_path.is_empty
+    return ""
+  h = _dbus_open_lib
+  if h == 0
+    return ""
+  conn = _dbus_get_bus h false
+  if conn == 0
+    return ""
+  items = _secret_search_items h conn vault_path false
+  if items.is_empty
+    return ""
+  sess = _secret_open_session h conn
+  if sess.is_empty
+    return ""
+  mut out = ""
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init_app = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    fn_open = ffi.dlsym h "dbus_message_iter_open_container"
+    fn_close = ffi.dlsym h "dbus_message_iter_close_container"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    fn_recurse = ffi.dlsym h "dbus_message_iter_recurse"
+    fn_type = ffi.dlsym h "dbus_message_iter_get_arg_type"
+    fn_next = ffi.dlsym h "dbus_message_iter_next"
+    fn_get_basic = ffi.dlsym h "dbus_message_iter_get_basic"
+    if fn_new != 0 and fn_init_app != 0 and fn_basic != 0 and fn_open != 0 and fn_close != 0 and fn_iter_init != 0 and fn_recurse != 0 and fn_type != 0 and fn_next != 0 and fn_get_basic != 0
+      msg = ffi.call4 fn_new (ffi.cstr "org.freedesktop.secrets") (ffi.cstr "/org/freedesktop/secrets") (ffi.cstr "org.freedesktop.Secret.Service") (ffi.cstr "GetSecrets")
+      if msg != 0
+        iter = ffi.alloc 128
+        arr = ffi.alloc 128
+        sbox = ffi.alloc 8
+        _ = ffi.call2 fn_init_app msg iter
+        ## Arg 0: ao [items[0]]
+        _ = ffi.call4 fn_open iter 97 (ffi.cstr "o") arr
+        ffi.write_i64 sbox 0 (ffi.cstr items[0])
+        _ = ffi.call3 fn_basic arr 111 sbox
+        _ = ffi.call2 fn_close iter arr
+        ## Arg 1: o session
+        ffi.write_i64 sbox 0 (ffi.cstr sess)
+        _ = ffi.call3 fn_basic iter 111 sbox
+        ffi.free sbox
+        ffi.free arr
+        ffi.free iter
+        reply = _dbus_send_block h conn msg 5000
+        if reply != 0
+          if _dbus_is_return h reply
+            ## Reply: a{o(oayays)}
+            riter = ffi.alloc 128
+            dict_sub = ffi.alloc 128
+            ent_sub = ffi.alloc 128
+            sec_sub = ffi.alloc 128
+            val_sub = ffi.alloc 128
+            ybox = ffi.alloc 4
+            if ((ffi.call2 fn_iter_init reply riter) & 4294967295) != 0
+              if ((ffi.call1 fn_type riter) & 4294967295) == 97
+                _ = ffi.call2 fn_recurse riter dict_sub
+                if ((ffi.call1 fn_type dict_sub) & 4294967295) == 101
+                  _ = ffi.call2 fn_recurse dict_sub ent_sub
+                  ## Skip dict key (o), move to value struct (oayays)
+                  if ((ffi.call1 fn_next ent_sub) & 4294967295) != 0
+                    if ((ffi.call1 fn_type ent_sub) & 4294967295) == 114
+                      _ = ffi.call2 fn_recurse ent_sub sec_sub
+                      ## Field 0: o (session), Field 1: ay (params), Field 2: ay (value)
+                      _ = ffi.call1 fn_next sec_sub
+                      _ = ffi.call1 fn_next sec_sub
+                      if ((ffi.call1 fn_type sec_sub) & 4294967295) == 97
+                        _ = ffi.call2 fn_recurse sec_sub val_sub
+                        while ((ffi.call1 fn_type val_sub) & 4294967295) == 121
+                          ffi.write_i32 ybox 0 0
+                          _ = ffi.call2 fn_get_basic val_sub ybox
+                          b = (ffi.read_u8 ybox 0) & 255
+                          out += str_from_byte b
+                          _ = ffi.call1 fn_next val_sub
+            ffi.free ybox
+            ffi.free val_sub
+            ffi.free sec_sub
+            ffi.free ent_sub
+            ffi.free dict_sub
+            ffi.free riter
+          _dbus_unref h reply
+        _dbus_unref h msg
+  _secret_close_session h conn sess
+  out
+
+def secret_service_clear -> bool
+  h = _dbus_open_lib
+  if h == 0
+    return false
+  conn = _dbus_get_bus h false
+  if conn == 0
+    return false
+  items = _secret_search_items h conn "" true
+  mut cleared = true
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    if fn_new != 0
+      for item_path in items
+        msg = ffi.call4 fn_new (ffi.cstr "org.freedesktop.secrets") (ffi.cstr item_path) (ffi.cstr "org.freedesktop.Secret.Item") (ffi.cstr "Delete")
+        if msg != 0
+          reply = _dbus_send_block h conn msg 3000
+          if reply != 0
+            if not (_dbus_is_return h reply)
+              cleared = false
+            _dbus_unref h reply
+          _dbus_unref h msg
+  cleared
+
+## ── Native PolicyKit1 (`org.freedesktop.PolicyKit1`) over `libdbus-1.so.3` (system bus) ──
+
+def polkit_check_authorization action_id:String timeout_ms:i64 -> bool
+  h = _dbus_open_lib
+  if h == 0
+    return false
+  conn = _dbus_get_bus h true
+  if conn == 0
+    return false
+  mut authorized = false
+  unsafe
+    fn_uniq = ffi.dlsym h "dbus_bus_get_unique_name"
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init_app = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    fn_open = ffi.dlsym h "dbus_message_iter_open_container"
+    fn_close = ffi.dlsym h "dbus_message_iter_close_container"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    fn_recurse = ffi.dlsym h "dbus_message_iter_recurse"
+    fn_type = ffi.dlsym h "dbus_message_iter_get_arg_type"
+    if fn_uniq != 0 and fn_new != 0 and fn_init_app != 0 and fn_basic != 0 and fn_open != 0 and fn_close != 0 and fn_iter_init != 0 and fn_recurse != 0 and fn_type != 0
+      up = ffi.call1 fn_uniq conn
+      if up != 0
+        uname = ffi.read_cstr up
+        msg = ffi.call4 fn_new (ffi.cstr "org.freedesktop.PolicyKit1") (ffi.cstr "/org/freedesktop/PolicyKit1/Authority") (ffi.cstr "org.freedesktop.PolicyKit1.Authority") (ffi.cstr "CheckAuthorization")
+        if msg != 0
+          iter = ffi.alloc 128
+          subj = ffi.alloc 128
+          sdict = ffi.alloc 128
+          ddict = ffi.alloc 128
+          sbox = ffi.alloc 8
+          ubox = ffi.alloc 4
+          _ = ffi.call2 fn_init_app msg iter
+
+          ## Arg 0: subject (sa{sv}) = ("system-bus-name", {"name": variant(s, uname)})
+          _ = ffi.call4 fn_open iter 114 0 subj
+          ffi.write_i64 sbox 0 (ffi.cstr "system-bus-name")
+          _ = ffi.call3 fn_basic subj 115 sbox
+          _ = ffi.call4 fn_open subj 97 (ffi.cstr "{sv}") sdict
+          _append_sv_str h sdict "name" uname
+          _ = ffi.call2 fn_close subj sdict
+          _ = ffi.call2 fn_close iter subj
+
+          ## Arg 1: action_id (s)
+          ffi.write_i64 sbox 0 (ffi.cstr action_id)
+          _ = ffi.call3 fn_basic iter 115 sbox
+
+          ## Arg 2: details (a{ss}) empty
+          _ = ffi.call4 fn_open iter 97 (ffi.cstr "{ss}") ddict
+          _ = ffi.call2 fn_close iter ddict
+
+          ## Arg 3: flags (u) = 1 (AllowUserInteraction)
+          ffi.write_i32 ubox 0 1
+          _ = ffi.call3 fn_basic iter 117 ubox
+
+          ## Arg 4: cancellation_id (s) = ""
+          ffi.write_i64 sbox 0 (ffi.cstr "")
+          _ = ffi.call3 fn_basic iter 115 sbox
+
+          ffi.free ubox
+          ffi.free sbox
+          ffi.free ddict
+          ffi.free sdict
+          ffi.free subj
+          ffi.free iter
+
+          reply = _dbus_send_block h conn msg timeout_ms
+          if reply != 0
+            if _dbus_is_return h reply
+              ## Reply: (bba{ss}) -> first field is_authorized
+              riter = ffi.alloc 128
+              rsub = ffi.alloc 128
+              if ((ffi.call2 fn_iter_init reply riter) & 4294967295) != 0
+                if ((ffi.call1 fn_type riter) & 4294967295) == 114
+                  _ = ffi.call2 fn_recurse riter rsub
+                  authorized = _dbus_read_bool_from_iter h rsub
+              ffi.free rsub
+              ffi.free riter
+            _dbus_unref h reply
+          _dbus_unref h msg
+  authorized
+
+## ── Native fprintd (`net.reactivated.Fprint`) over `libdbus-1.so.3` (system bus) ──
+
+def fprintd_verify timeout_ms:i64 -> bool
+  h = _dbus_open_lib
+  if h == 0
+    return false
+  conn = _dbus_get_bus h true
+  if conn == 0
+    return false
+  mut matched = false
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init_app = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    fn_next = ffi.dlsym h "dbus_message_iter_next"
+    fn_add_match = ffi.dlsym h "dbus_bus_add_match"
+    fn_rw = ffi.dlsym h "dbus_connection_read_write"
+    fn_pop = ffi.dlsym h "dbus_connection_pop_message"
+    fn_is_sig = ffi.dlsym h "dbus_message_is_signal"
+    if fn_new != 0 and fn_init_app != 0 and fn_basic != 0 and fn_iter_init != 0 and fn_next != 0 and fn_rw != 0 and fn_pop != 0 and fn_is_sig != 0
+      ## 1. Manager.GetDefaultDevice() -> o dev_path
+      mut dev_path = ""
+      m_get = ffi.call4 fn_new (ffi.cstr "net.reactivated.Fprint") (ffi.cstr "/net/reactivated/Fprint/Manager") (ffi.cstr "net.reactivated.Fprint.Manager") (ffi.cstr "GetDefaultDevice")
+      if m_get != 0
+        r_get = _dbus_send_block h conn m_get 3000
+        if r_get != 0
+          if _dbus_is_return h r_get
+            riter = ffi.alloc 128
+            if ((ffi.call2 fn_iter_init r_get riter) & 4294967295) != 0
+              dev_path = _dbus_read_str_from_iter h riter
+            ffi.free riter
+          _dbus_unref h r_get
+        _dbus_unref h m_get
+      if dev_path.is_empty
+        return false
+
+      ## 2. Device.Claim("")
+      mut claimed = false
+      m_cl = ffi.call4 fn_new (ffi.cstr "net.reactivated.Fprint") (ffi.cstr dev_path) (ffi.cstr "net.reactivated.Fprint.Device") (ffi.cstr "Claim")
+      if m_cl != 0
+        iter = ffi.alloc 128
+        sbox = ffi.alloc 8
+        _ = ffi.call2 fn_init_app m_cl iter
+        ffi.write_i64 sbox 0 (ffi.cstr "")
+        _ = ffi.call3 fn_basic iter 115 sbox
+        ffi.free sbox
+        ffi.free iter
+        r_cl = _dbus_send_block h conn m_cl 3000
+        if r_cl != 0
+          claimed = _dbus_is_return h r_cl
+          _dbus_unref h r_cl
+        _dbus_unref h m_cl
+      if not claimed
+        return false
+
+      ## 3. Subscribe to VerifyStatus signal and call Device.VerifyStart("any")
+      if fn_add_match != 0
+        _ = ffi.call3 fn_add_match conn (ffi.cstr "type='signal',interface='net.reactivated.Fprint.Device',member='VerifyStatus'") 0
+      mut started = false
+      m_st = ffi.call4 fn_new (ffi.cstr "net.reactivated.Fprint") (ffi.cstr dev_path) (ffi.cstr "net.reactivated.Fprint.Device") (ffi.cstr "VerifyStart")
+      if m_st != 0
+        iter = ffi.alloc 128
+        sbox = ffi.alloc 8
+        _ = ffi.call2 fn_init_app m_st iter
+        ffi.write_i64 sbox 0 (ffi.cstr "any")
+        _ = ffi.call3 fn_basic iter 115 sbox
+        ffi.free sbox
+        ffi.free iter
+        r_st = _dbus_send_block h conn m_st 3000
+        if r_st != 0
+          started = _dbus_is_return h r_st
+          _dbus_unref h r_st
+        _dbus_unref h m_st
+
+      ## 4. Wait for VerifyStatus(s status, b done) signal up to timeout_ms
+      if started
+        mut elapsed: i64 = 0
+        mut finished = false
+        while (not finished) and elapsed < timeout_ms
+          _ = ffi.call2 fn_rw conn 250
+          elapsed += 250
+          while true
+            sig = ffi.call1 fn_pop conn
+            if sig == 0
+              break
+            is_vs = (ffi.call3 fn_is_sig sig (ffi.cstr "net.reactivated.Fprint.Device") (ffi.cstr "VerifyStatus")) & 4294967295
+            if is_vs != 0
+              siter = ffi.alloc 128
+              if ((ffi.call2 fn_iter_init sig siter) & 4294967295) != 0
+                status = _dbus_read_str_from_iter h siter
+                mut done = false
+                if ((ffi.call1 fn_next siter) & 4294967295) != 0
+                  done = _dbus_read_bool_from_iter h siter
+                if status == "verify-match"
+                  matched = true
+                  finished = true
+                elif done or status == "verify-no-match"
+                  finished = true
+              ffi.free siter
+            _dbus_unref h sig
+            if finished
+              break
+
+      ## 5. Always VerifyStop() and Release()
+      m_sp = ffi.call4 fn_new (ffi.cstr "net.reactivated.Fprint") (ffi.cstr dev_path) (ffi.cstr "net.reactivated.Fprint.Device") (ffi.cstr "VerifyStop")
+      if m_sp != 0
+        r_sp = _dbus_send_block h conn m_sp 2000
+        if r_sp != 0
+          _dbus_unref h r_sp
+        _dbus_unref h m_sp
+      m_rl = ffi.call4 fn_new (ffi.cstr "net.reactivated.Fprint") (ffi.cstr dev_path) (ffi.cstr "net.reactivated.Fprint.Device") (ffi.cstr "Release")
+      if m_rl != 0
+        r_rl = _dbus_send_block h conn m_rl 2000
+        if r_rl != 0
+          _dbus_unref h r_rl
+        _dbus_unref h m_rl
+  matched

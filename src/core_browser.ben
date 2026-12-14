@@ -10,6 +10,7 @@ import core_security
 import core_vault
 import core_json
 import core_crypto
+import core_totp
 import core_generator
 
 struct BrowserInfo
@@ -19,12 +20,18 @@ struct BrowserInfo
   installed: bool
   keepassxc_compat_installed: bool
 
+struct BrowserSession
+  client_id: String
+  host_sk: Array[i64]
+  client_pk: Array[i64]
+
 struct BrowserServer
   socket_path: String
   compat_socket_path: String
   listen_fd: i64
   compat_fd: i64
   client_fds: Array[i64]
+  sessions: Array[BrowserSession]
   running: bool
 
 def browser_server_new -> BrowserServer
@@ -34,6 +41,7 @@ def browser_server_new -> BrowserServer
     listen_fd: -1,
     compat_fd: -1,
     client_fds: [],
+    sessions: [],
     running: false
   }
 
@@ -44,6 +52,7 @@ def browser_server_at path:String -> BrowserServer
     listen_fd: -1,
     compat_fd: -1,
     client_fds: [],
+    sessions: [],
     running: false
   }
 
@@ -143,25 +152,48 @@ def browser_server_stop inout srv:BrowserServer -> ()
   if srv.compat_fd >= 0 and (fs.path_exists srv.compat_socket_path)
     _ = fs.remove_file srv.compat_socket_path
   srv.client_fds = []
+  srv.sessions = []
   srv.listen_fd = -1
   srv.compat_fd = -1
   srv.running = false
   ()
 
-def _increment_nonce_b64 nonce_b64:String -> String
-  if nonce_b64.trim.is_empty
-    return ""
-  mut b = core_crypto.base64_decode_bytes nonce_b64.trim
-  if b.length != 24
-    return ""
-  mut carry: i64 = 1
-  mut i: i64 = 0
-  while i < 24 and carry > 0
-    sum = b[i] + carry
-    b[i] = sum & 255
-    carry = sum >> 8
-    i += 1
-  core_crypto.base64_encode_bytes b
+def _session_set inout srv:BrowserServer cid:String host_sk:Array[i64] client_pk:Array[i64] -> ()
+  mut updated: Array[BrowserSession] = []
+  for s in srv.sessions
+    if s.client_id != cid
+      updated.push s
+  updated.push (BrowserSession { client_id: cid, host_sk, client_pk })
+  srv.sessions = updated
+  ()
+
+def _session_find srv:BrowserServer cid:String -> Option[BrowserSession]
+  for s in srv.sessions
+    if s.client_id == cid
+      return Some s
+  None
+
+def _error_reply act:String code:String msg:String req_id:String -> String
+  mut fields: Array[String] = [
+    json.kv "action" act,
+    json.kv "errorCode" code,
+    json.kv "error" msg
+  ]
+  if not req_id.is_empty
+    fields.push (json.kv "requestID" req_id)
+  json.obj fields
+
+def _encrypt_reply act:String sess:BrowserSession nonce_out:Array[i64] inner_json:String req_id:String -> String
+  pt = core_crypto.bytes_from_str inner_json
+  ct = core_crypto.nacl_box pt nonce_out sess.client_pk sess.host_sk
+  mut fields: Array[String] = [
+    json.kv "action" act,
+    json.kv "message" (core_crypto.base64_encode_bytes ct),
+    json.kv "nonce" (core_crypto.base64_encode_bytes nonce_out)
+  ]
+  if not req_id.is_empty
+    fields.push (json.kv "requestID" req_id)
+  json.obj fields
 
 def _verify_association v:core_vault.Vault cid:String ckey:String -> bool
   if cid.is_empty or ckey.is_empty
@@ -171,35 +203,59 @@ def _verify_association v:core_vault.Vault cid:String ckey:String -> bool
       return true
   false
 
-def _handle_browser_json req:String inout v:core_vault.Vault unlocked:bool -> String
+def _handle_browser_json inout srv:BrowserServer req:String inout v:core_vault.Vault unlocked:bool -> String
   jv = core_json.parse_json req
   act = core_json.j_str_or (core_json.j_get jv "action") ""
+  client_id = core_json.j_str_or (core_json.j_get jv "clientID") ""
+  req_id = core_json.j_str_or (core_json.j_get jv "requestID") ""
   if act.is_empty
-    return json.obj [
-      json.kv "action" "",
-      json.kv "errorCode" "12",
-      json.kv "error" "Incorrect action"
-    ]
+    return _error_reply "" "12" "Incorrect action" req_id
+
+  ## 1. Key exchange (unencrypted X25519 handshake, stores per-clientID session keypair)
   if act == "change-public-keys"
     pk_in = core_json.j_str_or (core_json.j_get jv "publicKey") ""
     pk_dec = core_crypto.base64_decode_bytes pk_in.trim
     if pk_dec.length != 32
-      return json.obj [
-        json.kv "action" act,
-        json.kv "errorCode" "3",
-        json.kv "error" "Client public key not received"
-      ]
-    host_pub_b64 = core_crypto.base64_encode_bytes (core_crypto.random_bytes 32)
-    nonce_out = _increment_nonce_b64 (core_json.j_str_or (core_json.j_get jv "nonce") "")
+      return _error_reply act "3" "Client public key not received" req_id
+    nonce_in = core_crypto.base64_decode_bytes (core_json.j_str_or (core_json.j_get jv "nonce") "").trim
+    if nonce_in.length != 24
+      return _error_reply act "4" "Cannot decrypt message" req_id
+    nonce_out = core_crypto.nacl_increment_nonce nonce_in
+    host_sk = core_crypto.random_bytes 32
+    host_pk = core_crypto.x25519_scalarmult_base host_sk
+    _session_set srv client_id host_sk pk_dec
     mut fields: Array[String] = [
       json.kv "action" act,
       json.kv "version" "2.7.10",
-      json.kv "publicKey" host_pub_b64,
+      json.kv "publicKey" (core_crypto.base64_encode_bytes host_pk),
+      json.kv "nonce" (core_crypto.base64_encode_bytes nonce_out),
       json.kv "success" "true"
     ]
-    if not nonce_out.is_empty
-      fields.push (json.kv "nonce" nonce_out)
+    if not req_id.is_empty
+      fields.push (json.kv "requestID" req_id)
     return json.obj fields
+
+  ## Local CLI `latch lock` over same-UID Unix socket (unencrypted when no nonce is present)
+  nonce_raw = (core_json.j_str_or (core_json.j_get jv "nonce") "").trim
+  if act == "lock-database" and nonce_raw.is_empty
+    return json.obj [
+      json.kv "action" act,
+      json.kv "version" "2.7.10",
+      json.kv "success" "true"
+    ]
+
+  ## 2. All post-handshake actions require a valid 24-byte nonce and active clientID session
+  nonce_in = core_crypto.base64_decode_bytes nonce_raw
+  if nonce_in.length != 24
+    return _error_reply act "4" "Cannot decrypt message" req_id
+  nonce_out = core_crypto.nacl_increment_nonce nonce_in
+  nonce_out_b64 = core_crypto.base64_encode_bytes nonce_out
+  sess_opt = _session_find srv client_id
+  if sess_opt.is_none
+    return _error_reply act "10" "Encryption key is not recognized" req_id
+  sess = sess_opt.unwrap
+
+  ## Actions that do not carry an encrypted request `message` body (reply IS encrypted)
   if act == "generate-password"
     pw = core_generator.generate_password (PasswordOptions {
       pw_len: 24,
@@ -212,76 +268,103 @@ def _handle_browser_json req:String inout v:core_vault.Vault unlocked:bool -> St
       custom_symbols: "",
       exclude_chars: ""
     })
-    return json.obj [
-      json.kv "action" act,
+    mut inner_f: Array[String] = [
       json.kv "version" "2.7.10",
       json.kv "password" pw,
-      json.kv "success" "true"
+      json.kv "success" "true",
+      json.kv "nonce" nonce_out_b64
     ]
-  if act == "lock-database"
-    return json.obj [
+    if not req_id.is_empty
+      inner_f.push (json.kv "requestID" req_id)
+    return _encrypt_reply act sess nonce_out (json.obj inner_f) req_id
+
+  if act == "request-autotype"
+    inner = json.obj [
+      json.kv "version" "2.7.10",
+      json.kv "success" "true",
+      json.kv "nonce" nonce_out_b64
+    ]
+    return _encrypt_reply act sess nonce_out inner req_id
+
+  if act == "request-unlock"
+    inner = json.obj [
       json.kv "action" act,
       json.kv "version" "2.7.10",
+      json.kv_bool "unlocked" unlocked,
+      json.kv "success" "true",
+      json.kv "nonce" nonce_out_b64
+    ]
+    return _encrypt_reply act sess nonce_out inner req_id
+
+  ## 3. Decrypt NaCl crypto_box payload from req.message using req.nonce
+  msg_b64 = (core_json.j_str_or (core_json.j_get jv "message") "").trim
+  if msg_b64.is_empty
+    return _error_reply act "13" "Empty message received" req_id
+  ct_in = core_crypto.base64_decode_bytes msg_b64
+  pt_opt = core_crypto.nacl_box_open ct_in nonce_in sess.client_pk sess.host_sk
+  if pt_opt.is_none
+    return _error_reply act "4" "Cannot decrypt message" req_id
+  payload = core_json.parse_json (core_crypto.str_from_bytes pt_opt.unwrap)
+
+  if act == "lock-database"
+    inner = json.obj [
+      json.kv "action" act,
+      json.kv "version" "2.7.10",
+      json.kv "nonce" nonce_out_b64,
       json.kv "success" "true"
     ]
+    return _encrypt_reply act sess nonce_out inner req_id
+
   if not unlocked
-    return json.obj [
-      json.kv "action" act,
-      json.kv "errorCode" "1",
-      json.kv "error" "Database not opened"
-    ]
+    return _error_reply act "1" "Database not opened" req_id
+
   db_hash = core_crypto.bytes_to_hex (core_crypto.sha256_bytes (core_crypto.bytes_from_str "${v.root_uuid}:${v.name}"))
   if act == "get-databasehash"
-    return json.obj [
+    inner = json.obj [
       json.kv "action" act,
-      json.kv "version" "2.7.10",
       json.kv "hash" db_hash,
+      json.kv "version" "2.7.10",
+      json.kv "nonce" nonce_out_b64,
       json.kv "success" "true"
     ]
+    return _encrypt_reply act sess nonce_out inner req_id
+
   if act == "associate"
-    id_key = core_json.j_str_or (core_json.j_get jv "idKey") ""
+    id_key = core_json.j_str_or (core_json.j_get payload "idKey") ""
     if id_key.trim.is_empty
-      return json.obj [
-        json.kv "action" act,
-        json.kv "errorCode" "8",
-        json.kv "error" "Association failed"
-      ]
-    mut assoc_id = core_json.j_str_or (core_json.j_get jv "id") ""
+      return _error_reply act "8" "Association failed" req_id
+    mut assoc_id = core_json.j_str_or (core_json.j_get payload "id") ""
     if assoc_id.trim.is_empty
       assoc_id = "latch-browser-${v.associations.length + 1}"
     v.associations.push (BrowserAssociation { id: assoc_id, key: id_key.trim, created_at: "${time_unix_secs}" })
-    return json.obj [
-      json.kv "action" act,
-      json.kv "version" "2.7.10",
-      json.kv "id" assoc_id,
+    inner = json.obj [
       json.kv "hash" db_hash,
-      json.kv "success" "true"
+      json.kv "version" "2.7.10",
+      json.kv "success" "true",
+      json.kv "id" assoc_id,
+      json.kv "nonce" nonce_out_b64
     ]
+    return _encrypt_reply act sess nonce_out inner req_id
+
   if act == "test-associate"
-    cid = core_json.j_str_or (core_json.j_get jv "id") ""
-    ckey = core_json.j_str_or (core_json.j_get jv "key") ""
+    cid = core_json.j_str_or (core_json.j_get payload "id") ""
+    ckey = core_json.j_str_or (core_json.j_get payload "key") ""
     if _verify_association v cid ckey
-      return json.obj [
-        json.kv "action" act,
+      inner = json.obj [
         json.kv "version" "2.7.10",
-        json.kv "id" cid,
+        json.kv "nonce" nonce_out_b64,
         json.kv "hash" db_hash,
+        json.kv "id" cid,
         json.kv "success" "true"
       ]
-    return json.obj [
-      json.kv "action" act,
-      json.kv "errorCode" "8",
-      json.kv "error" "Association failed"
-    ]
+      return _encrypt_reply act sess nonce_out inner req_id
+    return _error_reply act "8" "Association failed" req_id
+
   if act == "get-logins"
-    req_url = core_json.j_str_or (core_json.j_get jv "url") ""
+    req_url = core_json.j_str_or (core_json.j_get payload "url") ""
     if req_url.trim.is_empty
-      return json.obj [
-        json.kv "action" act,
-        json.kv "errorCode" "14",
-        json.kv "error" "No URL provided"
-      ]
-    keys_val = core_json.j_get jv "keys"
+      return _error_reply act "14" "No URL provided" req_id
+    keys_val = core_json.j_get payload "keys"
     mut authorized = false
     if (core_json.j_kind keys_val) == "arr"
       for kobj in (core_json.j_items keys_val)
@@ -291,40 +374,38 @@ def _handle_browser_json req:String inout v:core_vault.Vault unlocked:bool -> St
           authorized = true
           break
     if not authorized
-      return json.obj [
-        json.kv "action" act,
-        json.kv "errorCode" "8",
-        json.kv "error" "Association failed"
-      ]
+      return _error_reply act "8" "Association failed" req_id
     hits = find_entries_by_url v req_url
     if hits.is_empty
-      return json.obj [
-        json.kv "action" act,
-        json.kv "errorCode" "15",
-        json.kv "error" "No logins found"
-      ]
+      return _error_reply act "15" "No logins found" req_id
     mut arr: Array[String] = []
     for e in hits
-      arr.push (json.obj [
-        json.kv "name" e.title,
+      mut ef: Array[String] = [
         json.kv "login" e.username,
+        json.kv "name" e.title,
         json.kv "password" e.password,
-        json.kv "uuid" e.uuid
-      ])
-    return json.obj [
-      json.kv "action" act,
-      json.kv "version" "2.7.10",
-      json.kv "hash" db_hash,
-      json.kv_int "count" arr.length,
+        json.kv "uuid" e.uuid,
+        json.kv "group" e.group_name
+      ]
+      if e.auto_submit
+        ef.push (json.kv "autoSubmit" "true")
+      if not e.totp_uri.trim.is_empty
+        t_cfg = core_totp.parse_totp_uri e.totp_uri
+        if t_cfg.is_ok
+          t_code = core_totp.generate_now t_cfg.unwrap
+          ef.push (json.kv "totp" t_code.code)
+      arr.push (json.obj ef)
+    inner = json.obj [
+      json.kv "count" "${arr.length}",
       "\"entries\":${json.arr arr}",
-      json.kv "success" "true"
+      json.kv "nonce" nonce_out_b64,
+      json.kv "success" "true",
+      json.kv "hash" db_hash,
+      json.kv "version" "2.7.10"
     ]
-  json.obj [
-    json.kv "action" act,
-    json.kv "version" "2.7.10",
-    json.kv "errorCode" "12",
-    json.kv "error" "Incorrect action"
-  ]
+    return _encrypt_reply act sess nonce_out inner req_id
+
+  _error_reply act "12" "Incorrect action" req_id
 
 def _verify_peer_uid h:i64 cfd:i64 -> bool
   fn_getsockopt = unsafe
@@ -442,7 +523,7 @@ def browser_server_poll inout srv:BrowserServer inout v:core_vault.Vault unlocke
         jv = core_json.parse_json req
         if (core_json.j_str_or (core_json.j_get jv "action") "") == "lock-database"
           sig = "lock"
-        resp = _handle_browser_json req v unlocked
+        resp = _handle_browser_json srv req v unlocked
         if not resp.is_empty
           w = unsafe
             ffi.call3 fn_write cfd (ffi.cstr resp) resp.length

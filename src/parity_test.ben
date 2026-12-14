@@ -12,6 +12,7 @@ import core_autotype
 import core_browser
 import core_cloud_sync
 import core_crypto
+import core_json
 import core_config
 import core_services
 import cli
@@ -154,6 +155,50 @@ def _read_sock_reply cfd:i64 -> String
           ffi.free buf
   resp
 
+def test_nacl_crypto_box_rfc_vector -> ()
+  ## Official NaCl / libsodium / TweetNaCl crypto_box & RFC 7748 X25519 test vector
+  alice_sk = core_crypto.bytes_from_hex "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"
+  bob_sk = core_crypto.bytes_from_hex "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb"
+  alice_pk = core_crypto.x25519_scalarmult_base alice_sk
+  bob_pk = core_crypto.x25519_scalarmult_base bob_sk
+  chk_eq (core_crypto.bytes_to_hex alice_pk) "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a" "RFC 7748 Alice X25519 pubkey"
+  chk_eq (core_crypto.bytes_to_hex bob_pk) "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f" "RFC 7748 Bob X25519 pubkey"
+  shared = core_crypto.x25519_scalarmult alice_sk bob_pk
+  chk_eq (core_crypto.bytes_to_hex shared) "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742" "RFC 7748 X25519 shared secret"
+
+  nonce = core_crypto.bytes_from_hex "69696ee955b62b73cd62bda875fc73d68219e0036b7a0b37"
+  pt = core_crypto.bytes_from_hex "be075fc53c81f2d5cf141316ebeb0c7b5228c52a4c62cbd44b66849b64244ffce5ecbaaf33bd751a1ac728d45e6c61296cdc3c01233561f41db66cce314adb310e3be8250c46f06dceea3a7fa1348057e2f6556ad6b1318a024a838f21af1fde048977eb48f59ffd4924ca1c60902e52f0a089bc76897040e082f937763848645e0705"
+  expected_ct = "f3ffc7703f9400e52a7dfb4b3d3305d98e993b9f48681273c29650ba32fc76ce48332ea7164d96a4476fb8c531a1186ac0dfc17c98dce87b4da7f011ec48c97271d2c20f9b928fe2270d6fb863d51738b48eeee314a7cc8ab932164548e526ae90224368517acfeabd6bb3732bc0e9da99832b61ca01b6de56244a9e88d5f9b37973f622a43d14a6599b1f654cb45a74e355a5"
+  boxed = core_crypto.nacl_box pt nonce bob_pk alice_sk
+  chk_eq (core_crypto.bytes_to_hex boxed) expected_ct "NaCl crypto_box matches official test vector bit-for-bit"
+  opened = core_crypto.nacl_box_open boxed nonce alice_pk bob_sk
+  chk_true opened.is_some "NaCl crypto_box_open succeeds"
+  chk_eq (core_crypto.bytes_to_hex opened.unwrap) (core_crypto.bytes_to_hex pt) "NaCl crypto_box_open recovers exact plaintext"
+  mut tampered = boxed
+  tampered[0] = tampered[0] ^ 1
+  chk_true (core_crypto.nacl_box_open tampered nonce alice_pk bob_sk).is_none "NaCl crypto_box_open rejects tampered tag"
+  print "PASS: nacl_crypto_box_rfc_vector (X25519 + HSalsa20 + XSalsa20-Poly1305 bit-exact)"
+  ()
+
+def _send_encrypted_req cfd:i64 inout srv:core_browser.BrowserServer inout st:ui_state.AppState action:String inner_json:String nonce:Array[i64] client_id:String host_pk:Array[i64] client_sk:Array[i64] -> String
+  ct = core_crypto.nacl_box (core_crypto.bytes_from_str inner_json) nonce host_pk client_sk
+  req = "{\"action\":\"$action\",\"message\":\"${core_crypto.base64_encode_bytes ct}\",\"nonce\":\"${core_crypto.base64_encode_bytes nonce}\",\"clientID\":\"$client_id\"}"
+  _ = net.unix_write cfd req
+  _ = core_browser.browser_server_poll srv st.vault st.unlocked
+  _read_sock_reply cfd
+
+def _decrypt_resp resp_raw:String req_nonce:Array[i64] host_pk:Array[i64] client_sk:Array[i64] -> String
+  rj = core_json.parse_json resp_raw
+  r_nonce_b64 = core_json.j_str_or (core_json.j_get rj "nonce") ""
+  r_msg_b64 = core_json.j_str_or (core_json.j_get rj "message") ""
+  exp_nonce_b64 = core_crypto.base64_encode_bytes (core_crypto.nacl_increment_nonce req_nonce)
+  chk_eq r_nonce_b64 exp_nonce_b64 "response nonce equals increment(request nonce)"
+  r_nonce = core_crypto.base64_decode_bytes r_nonce_b64
+  r_ct = core_crypto.base64_decode_bytes r_msg_b64
+  pt_opt = core_crypto.nacl_box_open r_ct r_nonce host_pk client_sk
+  chk_true pt_opt.is_some "client decrypts BrowserServer NaCl box reply"
+  core_crypto.str_from_bytes pt_opt.unwrap
+
 def test_browser_ipc_socket_roundtrip -> ()
   mut st = ui_state.app_state_new true ""
   mut srv = core_browser.browser_server_at "/tmp/latch_test_browser_ipc.sock"
@@ -161,63 +206,84 @@ def test_browser_ipc_socket_roundtrip -> ()
   chk_true started "browser_server_start binds Unix socket"
   chk_true srv.running "browser_server running"
 
-  ## Single persistent Unix client socket across multiple requests (matching latch-proxy)
+  ## Single persistent Unix client socket across full NaCl-encrypted browser session
   cfd = net.unix_connect srv.socket_path 500
   chk_true (cfd >= 0) "unix_connect to BrowserServer succeeds"
 
-  ## 1. change-public-keys: must require and return base64 32-byte public keys + incremented nonce
-  cli_pk = core_crypto.base64_encode_bytes (core_crypto.random_bytes 32)
-  nonce_in = core_crypto.base64_encode_bytes (core_crypto.random_bytes 24)
-  req1 = "{\"action\":\"change-public-keys\",\"publicKey\":\"$cli_pk\",\"nonce\":\"$nonce_in\"}"
+  ## 1. change-public-keys: real X25519 keypair exchange + per-clientID session storage
+  client_sk = core_crypto.random_bytes 32
+  client_pk = core_crypto.x25519_scalarmult_base client_sk
+  client_id = core_crypto.base64_encode_bytes (core_crypto.random_bytes 24)
+  n1 = core_crypto.random_bytes 24
+  req1 = "{\"action\":\"change-public-keys\",\"publicKey\":\"${core_crypto.base64_encode_bytes client_pk}\",\"nonce\":\"${core_crypto.base64_encode_bytes n1}\",\"clientID\":\"$client_id\"}"
   _ = net.unix_write cfd req1
   _ = core_browser.browser_server_poll srv st.vault st.unlocked
   resp1 = _read_sock_reply cfd
-  chk_true (resp1.contains "\"success\":\"true\"") "change-public-keys succeeds"
-  chk_true (resp1.contains "\"publicKey\":") "change-public-keys returns publicKey"
-  chk_true (resp1.contains "\"nonce\":") "change-public-keys returns incremented nonce"
+  r1j = core_json.parse_json resp1
+  chk_eq (core_json.j_str_or (core_json.j_get r1j "success") "") "true" "change-public-keys succeeds"
+  host_pk = core_crypto.base64_decode_bytes (core_json.j_str_or (core_json.j_get r1j "publicKey") "")
+  chk_i64 host_pk.length 32 "host X25519 publicKey decodes to 32 bytes"
+  chk_eq (core_json.j_str_or (core_json.j_get r1j "nonce") "") (core_crypto.base64_encode_bytes (core_crypto.nacl_increment_nonce n1)) "handshake nonce incremented"
   chk_i64 srv.client_fds.length 1 "BrowserServer keeps accepted client socket persistent"
+  chk_i64 srv.sessions.length 1 "BrowserServer stored per-clientID session"
 
-  ## 2. Unassociated get-logins MUST be rejected with errorCode 8 (on SAME persistent socket!)
-  req2 = "{\"action\":\"get-logins\",\"url\":\"https://github.com/login\"}"
-  _ = net.unix_write cfd req2
+  ## 2. Encrypted get-databasehash roundtrip
+  n2 = core_crypto.random_bytes 24
+  r2 = _send_encrypted_req cfd srv st "get-databasehash" "{\"action\":\"get-databasehash\"}" n2 client_id host_pk client_sk
+  p2 = _decrypt_resp r2 n2 host_pk client_sk
+  chk_true (p2.contains "\"success\":\"true\"") "encrypted get-databasehash succeeds"
+  chk_true (p2.contains "\"hash\":") "encrypted get-databasehash returns hash"
+
+  ## 3. generate-password (no req.message, encrypted reply)
+  n2b = core_crypto.random_bytes 24
+  _ = net.unix_write cfd "{\"action\":\"generate-password\",\"nonce\":\"${core_crypto.base64_encode_bytes n2b}\",\"clientID\":\"$client_id\"}"
   _ = core_browser.browser_server_poll srv st.vault st.unlocked
-  resp2 = _read_sock_reply cfd
-  chk_true (resp2.contains "\"errorCode\":\"8\"") "unassociated get-logins rejected with errorCode 8"
+  p2b = _decrypt_resp (_read_sock_reply cfd) n2b host_pk client_sk
+  chk_true (p2b.contains "\"password\":") "encrypted generate-password returns password"
 
-  ## 3. associate -> test-associate (on SAME persistent socket!)
+  ## 4. Unassociated encrypted get-logins MUST be rejected with errorCode 8
+  n3 = core_crypto.random_bytes 24
+  r3 = _send_encrypted_req cfd srv st "get-logins" "{\"action\":\"get-logins\",\"url\":\"https://github.com/login\"}" n3 client_id host_pk client_sk
+  chk_true (r3.contains "\"errorCode\":\"8\"") "unassociated encrypted get-logins rejected with errorCode 8"
+
+  ## 5. Encrypted associate -> encrypted test-associate (valid + invalid key)
   id_key = core_crypto.base64_encode_bytes (core_crypto.random_bytes 32)
-  req3 = "{\"action\":\"associate\",\"id\":\"test-ext\",\"idKey\":\"$id_key\"}"
-  _ = net.unix_write cfd req3
-  _ = core_browser.browser_server_poll srv st.vault st.unlocked
-  resp3 = _read_sock_reply cfd
-  chk_true (resp3.contains "\"success\":\"true\"") "associate succeeds"
+  n4 = core_crypto.random_bytes 24
+  r4 = _send_encrypted_req cfd srv st "associate" "{\"action\":\"associate\",\"id\":\"test-ext\",\"idKey\":\"$id_key\"}" n4 client_id host_pk client_sk
+  p4 = _decrypt_resp r4 n4 host_pk client_sk
+  chk_true (p4.contains "\"success\":\"true\"") "encrypted associate succeeds"
+  chk_true (p4.contains "\"id\":\"test-ext\"") "encrypted associate returns association id"
 
-  req3b = "{\"action\":\"test-associate\",\"id\":\"test-ext\",\"key\":\"$id_key\"}"
-  _ = net.unix_write cfd req3b
-  _ = core_browser.browser_server_poll srv st.vault st.unlocked
-  resp3b = _read_sock_reply cfd
-  chk_true (resp3b.contains "\"success\":\"true\"") "test-associate succeeds with matching id+key"
+  n5 = core_crypto.random_bytes 24
+  r5 = _send_encrypted_req cfd srv st "test-associate" "{\"action\":\"test-associate\",\"id\":\"test-ext\",\"key\":\"$id_key\"}" n5 client_id host_pk client_sk
+  p5 = _decrypt_resp r5 n5 host_pk client_sk
+  chk_true (p5.contains "\"success\":\"true\"") "encrypted test-associate succeeds"
 
-  req3c = "{\"action\":\"test-associate\",\"id\":\"test-ext\",\"key\":\"wrong-key\"}"
-  _ = net.unix_write cfd req3c
-  _ = core_browser.browser_server_poll srv st.vault st.unlocked
-  resp3c = _read_sock_reply cfd
-  chk_true (resp3c.contains "\"errorCode\":\"8\"") "test-associate rejects wrong key"
+  n5b = core_crypto.random_bytes 24
+  r5b = _send_encrypted_req cfd srv st "test-associate" "{\"action\":\"test-associate\",\"id\":\"test-ext\",\"key\":\"wrong-key\"}" n5b client_id host_pk client_sk
+  chk_true (r5b.contains "\"errorCode\":\"8\"") "encrypted test-associate rejects wrong key"
 
-  ## 4. Associated get-logins succeeds and returns GitHub entry (on SAME persistent socket!)
-  req4 = "{\"action\":\"get-logins\",\"url\":\"https://github.com/login\",\"keys\":[{\"id\":\"test-ext\",\"key\":\"$id_key\"}]}"
-  _ = net.unix_write cfd req4
-  _ = core_browser.browser_server_poll srv st.vault st.unlocked
-  resp4 = _read_sock_reply cfd
-  chk_true (resp4.contains "GitHub") "BrowserServer associated get-logins returns GitHub entry"
-  chk_true (resp4.contains "benwbooth") "BrowserServer associated get-logins returns username"
+  ## 6. Associated encrypted get-logins returns decrypted GitHub entry + username
+  n6 = core_crypto.random_bytes 24
+  r6 = _send_encrypted_req cfd srv st "get-logins" "{\"action\":\"get-logins\",\"url\":\"https://github.com/login\",\"keys\":[{\"id\":\"test-ext\",\"key\":\"$id_key\"}]}" n6 client_id host_pk client_sk
+  chk_true (not (r6.contains "benwbooth")) "wire response is encrypted (no plaintext username)"
+  p6 = _decrypt_resp r6 n6 host_pk client_sk
+  chk_true (p6.contains "GitHub") "decrypted get-logins returns GitHub entry"
+  chk_true (p6.contains "benwbooth") "decrypted get-logins returns username"
 
-  ## 5. lock-database on SAME persistent socket signals lock
-  _ = net.unix_write cfd "{\"action\":\"lock-database\"}"
+  ## 7. Unknown clientID rejected with errorCode 10
+  n7 = core_crypto.random_bytes 24
+  r7 = _send_encrypted_req cfd srv st "get-databasehash" "{\"action\":\"get-databasehash\"}" n7 "unknown-client-id" host_pk client_sk
+  chk_true (r7.contains "\"errorCode\":\"10\"") "unknown clientID rejected with errorCode 10"
+
+  ## 8. Encrypted lock-database on SAME persistent socket signals lock
+  n8 = core_crypto.random_bytes 24
+  ct8 = core_crypto.nacl_box (core_crypto.bytes_from_str "{\"action\":\"lock-database\"}") n8 host_pk client_sk
+  _ = net.unix_write cfd "{\"action\":\"lock-database\",\"message\":\"${core_crypto.base64_encode_bytes ct8}\",\"nonce\":\"${core_crypto.base64_encode_bytes n8}\",\"clientID\":\"$client_id\"}"
   sig = core_browser.browser_server_poll srv st.vault st.unlocked
-  resp5 = _read_sock_reply cfd
-  chk_eq sig "lock" "BrowserServer lock-database signals lock"
-  chk_true (resp5.contains "\"success\":\"true\"") "lock-database replies success"
+  p8 = _decrypt_resp (_read_sock_reply cfd) n8 host_pk client_sk
+  chk_eq sig "lock" "encrypted lock-database signals lock"
+  chk_true (p8.contains "\"success\":\"true\"") "encrypted lock-database replies success"
 
   net.unix_close cfd
   _ = core_browser.browser_server_poll srv st.vault st.unlocked
@@ -225,7 +291,7 @@ def test_browser_ipc_socket_roundtrip -> ()
 
   core_browser.browser_server_stop srv
   chk_true (not srv.running) "browser_server_stop stops server"
-  print "PASS: browser_ipc_socket_roundtrip (persistent socket, SO_PEERCRED, base64 keys, association validation)"
+  print "PASS: browser_ipc_socket_roundtrip (NaCl crypto_box encrypted session, persistent socket, SO_PEERCRED, association validation)"
   ()
 
 def test_gdrive_multipart_keyring_and_lock_cli -> ()
@@ -389,6 +455,7 @@ def test_backend_kdbx_totp_autotype -> ()
 def run_parity_tests -> i64
   test_layout_and_viewport_bounds
   test_entry_edit_preserves_metadata_and_custom_fields
+  test_nacl_crypto_box_rfc_vector
   test_browser_ipc_socket_roundtrip
   test_gdrive_multipart_keyring_and_lock_cli
   test_interactive_actions_shortcuts_and_settings

@@ -790,3 +790,394 @@ def gzip_decompress data:Array[i64] -> Array[i64]
           ffi.free out_p
       ffi.free strm
   out
+
+## ============================================================================
+## Pure-BenLang NaCl crypto_box (X25519 + HSalsa20 + XSalsa20-Poly1305)
+## Bit-for-bit compatible with TweetNaCl, libsodium, and Rust crypto_box::SalsaBox.
+## ============================================================================
+
+def _hsalsa20 key32:Array[i64] in16:Array[i64] -> Array[i64]
+  mut x: Array[i64] = [
+    0x61707865,
+    read_u32_le key32 0, read_u32_le key32 4, read_u32_le key32 8, read_u32_le key32 12,
+    0x3320646e,
+    read_u32_le in16 0, read_u32_le in16 4, read_u32_le in16 8, read_u32_le in16 12,
+    0x79622d32,
+    read_u32_le key32 16, read_u32_le key32 20, read_u32_le key32 24, read_u32_le key32 28,
+    0x6b206574
+  ]
+  mut r: i64 = 0
+  while r < 10
+    _salsa_qr x 0 4 8 12
+    _salsa_qr x 5 9 13 1
+    _salsa_qr x 10 14 2 6
+    _salsa_qr x 15 3 7 11
+    _salsa_qr x 0 1 2 3
+    _salsa_qr x 5 6 7 4
+    _salsa_qr x 10 11 8 9
+    _salsa_qr x 15 12 13 14
+    r += 1
+  mut out: Array[i64] = []
+  push_u32_le out x[0]
+  push_u32_le out x[5]
+  push_u32_le out x[10]
+  push_u32_le out x[15]
+  push_u32_le out x[6]
+  push_u32_le out x[7]
+  push_u32_le out x[8]
+  push_u32_le out x[9]
+  out
+
+def _gf_zero -> Array[i64]
+  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+def _gf_one -> Array[i64]
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+def _gf_car inout o:Array[i64] -> ()
+  mut i: i64 = 0
+  while i < 16
+    o[i] = o[i] + 65536
+    c = o[i] >> 16
+    if i < 15
+      o[i + 1] = o[i + 1] + (c - 1)
+    else
+      o[0] = o[0] + 38 * (c - 1)
+    o[i] = o[i] - (c << 16)
+    i += 1
+  ()
+
+def _gf_sel25519 inout p:Array[i64] inout q:Array[i64] b:i64 -> ()
+  c = 0 - b
+  mut i: i64 = 0
+  while i < 16
+    t = c & (p[i] ^ q[i])
+    p[i] = p[i] ^ t
+    q[i] = q[i] ^ t
+    i += 1
+  ()
+
+def _gf_add a:Array[i64] b:Array[i64] -> Array[i64]
+  mut o = _gf_zero
+  mut i: i64 = 0
+  while i < 16
+    o[i] = a[i] + b[i]
+    i += 1
+  o
+
+def _gf_sub a:Array[i64] b:Array[i64] -> Array[i64]
+  mut o = _gf_zero
+  mut i: i64 = 0
+  while i < 16
+    o[i] = a[i] - b[i]
+    i += 1
+  o
+
+def _gf_mul a:Array[i64] b:Array[i64] -> Array[i64]
+  mut t: Array[i64] = []
+  mut k: i64 = 0
+  while k < 31
+    t.push 0
+    k += 1
+  mut i: i64 = 0
+  while i < 16
+    mut j: i64 = 0
+    while j < 16
+      t[i + j] = t[i + j] + a[i] * b[j]
+      j += 1
+    i += 1
+  i = 0
+  while i < 15
+    t[i] = t[i] + 38 * t[i + 16]
+    i += 1
+  mut o = _gf_zero
+  i = 0
+  while i < 16
+    o[i] = t[i]
+    i += 1
+  _gf_car o
+  _gf_car o
+  o
+
+def _gf_sq a:Array[i64] -> Array[i64]
+  _gf_mul a a
+
+def _gf_inv z:Array[i64] -> Array[i64]
+  mut c: Array[i64] = []
+  for v in z
+    c.push v
+  mut a: i64 = 253
+  while a >= 0
+    c = _gf_sq c
+    if a != 2 and a != 4
+      c = _gf_mul c z
+    a -= 1
+  c
+
+def _gf_unpack n:Array[i64] -> Array[i64]
+  mut o = _gf_zero
+  mut i: i64 = 0
+  while i < 16
+    o[i] = (n[2 * i] & 255) + ((n[2 * i + 1] & 255) << 8)
+    i += 1
+  o[15] = o[15] & 0x7fff
+  o
+
+def _gf_pack n:Array[i64] -> Array[i64]
+  mut t: Array[i64] = []
+  for v in n
+    t.push v
+  _gf_car t
+  _gf_car t
+  _gf_car t
+  mut m = _gf_zero
+  mut j: i64 = 0
+  while j < 2
+    m[0] = t[0] - 0xffed
+    mut i: i64 = 1
+    while i < 15
+      m[i] = t[i] - 0xffff - ((m[i - 1] >> 16) & 1)
+      m[i - 1] = m[i - 1] & 0xffff
+      i += 1
+    m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1)
+    b = (m[15] >> 16) & 1
+    m[14] = m[14] & 0xffff
+    _gf_sel25519 t m (1 - b)
+    j += 1
+  mut out: Array[i64] = []
+  mut i: i64 = 0
+  while i < 16
+    out.push (t[i] & 255)
+    out.push ((t[i] >> 8) & 255)
+    i += 1
+  out
+
+def x25519_scalarmult scalar32:Array[i64] point32:Array[i64] -> Array[i64]
+  mut z: Array[i64] = []
+  mut i: i64 = 0
+  while i < 32
+    z.push (scalar32[i] & 255)
+    i += 1
+  z[31] = (z[31] & 127) | 64
+  z[0] = z[0] & 248
+  x = _gf_unpack point32
+  mut a = _gf_one
+  mut b: Array[i64] = []
+  for v in x
+    b.push v
+  mut c = _gf_zero
+  mut d = _gf_one
+  c121665: Array[i64] = [0xdb41, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  mut bit: i64 = 254
+  while bit >= 0
+    r = (z[bit >> 3] >> (bit & 7)) & 1
+    _gf_sel25519 a b r
+    _gf_sel25519 c d r
+    mut e = _gf_add a c
+    a = _gf_sub a c
+    c = _gf_add b d
+    b = _gf_sub b d
+    d = _gf_sq e
+    f = _gf_sq a
+    a = _gf_mul c a
+    c = _gf_mul b e
+    e = _gf_add a c
+    a = _gf_sub a c
+    b = _gf_sq a
+    c = _gf_sub d f
+    a = _gf_mul c c121665
+    a = _gf_add a d
+    c = _gf_mul c a
+    a = _gf_mul d f
+    d = _gf_mul b x
+    b = _gf_sq e
+    _gf_sel25519 a b r
+    _gf_sel25519 c d r
+    bit -= 1
+  _gf_pack (_gf_mul a (_gf_inv c))
+
+def x25519_scalarmult_base scalar32:Array[i64] -> Array[i64]
+  base9: Array[i64] = [
+    9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+  ]
+  x25519_scalarmult scalar32 base9
+
+def poly1305_mac msg:Array[i64] key32:Array[i64] -> Array[i64]
+  r0 = (read_u32_le key32 0) & 0x3ffffff
+  r1 = ((read_u32_le key32 3) >> 2) & 0x3ffff03
+  r2 = ((read_u32_le key32 6) >> 4) & 0x3ffc0ff
+  r3 = ((read_u32_le key32 9) >> 6) & 0x3f03fff
+  r4 = ((read_u32_le key32 12) >> 8) & 0x00fffff
+  s1 = r1 * 5
+  s2 = r2 * 5
+  s3 = r3 * 5
+  s4 = r4 * 5
+  mut h0: i64 = 0
+  mut h1: i64 = 0
+  mut h2: i64 = 0
+  mut h3: i64 = 0
+  mut h4: i64 = 0
+  mut pos: i64 = 0
+  total = msg.length
+  while pos < total
+    rem = total - pos
+    mut blk: Array[i64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    mut take = rem
+    if take > 16
+      take = 16
+    mut j: i64 = 0
+    while j < take
+      blk[j] = msg[pos + j] & 255
+      j += 1
+    mut hibit: i64 = 16777216
+    if take < 16
+      blk[take] = 1
+      hibit = 0
+    h0 += (read_u32_le blk 0) & 0x3ffffff
+    h1 += ((read_u32_le blk 3) >> 2) & 0x3ffffff
+    h2 += ((read_u32_le blk 6) >> 4) & 0x3ffffff
+    h3 += ((read_u32_le blk 9) >> 6) & 0x3ffffff
+    h4 += ((read_u32_le blk 12) >> 8) | hibit
+    d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1
+    mut d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2
+    mut d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3
+    mut d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4
+    mut d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0
+    mut c = d0 >> 26
+    h0 = d0 & 0x3ffffff
+    d1 += c
+    c = d1 >> 26
+    h1 = d1 & 0x3ffffff
+    d2 += c
+    c = d2 >> 26
+    h2 = d2 & 0x3ffffff
+    d3 += c
+    c = d3 >> 26
+    h3 = d3 & 0x3ffffff
+    d4 += c
+    c = d4 >> 26
+    h4 = d4 & 0x3ffffff
+    h0 += c * 5
+    c = h0 >> 26
+    h0 = h0 & 0x3ffffff
+    h1 += c
+    pos += take
+  mut c = h1 >> 26
+  h1 = h1 & 0x3ffffff
+  h2 += c
+  c = h2 >> 26
+  h2 = h2 & 0x3ffffff
+  h3 += c
+  c = h3 >> 26
+  h3 = h3 & 0x3ffffff
+  h4 += c
+  c = h4 >> 26
+  h4 = h4 & 0x3ffffff
+  h0 += c * 5
+  c = h0 >> 26
+  h0 = h0 & 0x3ffffff
+  h1 += c
+  mut g0 = h0 + 5
+  c = g0 >> 26
+  g0 = g0 & 0x3ffffff
+  mut g1 = h1 + c
+  c = g1 >> 26
+  g1 = g1 & 0x3ffffff
+  mut g2 = h2 + c
+  c = g2 >> 26
+  g2 = g2 & 0x3ffffff
+  mut g3 = h3 + c
+  c = g3 >> 26
+  g3 = g3 & 0x3ffffff
+  g4 = h4 + c - 67108864
+  mask = (g4 >> 63)
+  h0 = (h0 & mask) | (g0 & (mask ^ -1))
+  h1 = (h1 & mask) | (g1 & (mask ^ -1))
+  h2 = (h2 & mask) | (g2 & (mask ^ -1))
+  h3 = (h3 & mask) | (g3 & (mask ^ -1))
+  h4 = (h4 & mask) | (g4 & (mask ^ -1))
+  m32: i64 = 4294967295
+  f0 = ((h0 | (h1 << 26)) & m32) + (read_u32_le key32 16)
+  f1 = (((h1 >> 6) | (h2 << 20)) & m32) + (read_u32_le key32 20) + (f0 >> 32)
+  f2 = (((h2 >> 12) | (h3 << 14)) & m32) + (read_u32_le key32 24) + (f1 >> 32)
+  f3 = (((h3 >> 18) | (h4 << 8)) & m32) + (read_u32_le key32 28) + (f2 >> 32)
+  mut tag: Array[i64] = []
+  push_u32_le tag (f0 & m32)
+  push_u32_le tag (f1 & m32)
+  push_u32_le tag (f2 & m32)
+  push_u32_le tag (f3 & m32)
+  tag
+
+def nacl_box_beforenm pk32:Array[i64] sk32:Array[i64] -> Array[i64]
+  q = x25519_scalarmult sk32 pk32
+  zeros16: Array[i64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  _hsalsa20 q zeros16
+
+def _xsalsa20_subkey_and_stream shared32:Array[i64] nonce24:Array[i64] data:Array[i64] -> Array[i64]
+  n0_16 = slice_bytes nonce24 0 16
+  n16_24 = slice_bytes nonce24 16 24
+  subkey = _hsalsa20 shared32 n0_16
+  mut out: Array[i64] = []
+  total = 32 + data.length
+  mut blk_idx: i64 = 0
+  mut pos: i64 = 0
+  while pos < total
+    ks = _salsa20_block subkey n16_24 blk_idx 0
+    mut i: i64 = 0
+    while i < 64 and pos < total
+      if pos < 32
+        out.push (ks[i] & 255)
+      else
+        out.push ((data[pos - 32] ^ ks[i]) & 255)
+      i += 1
+      pos += 1
+    blk_idx += 1
+  out
+
+def nacl_box pt:Array[i64] nonce24:Array[i64] pk32:Array[i64] sk32:Array[i64] -> Array[i64]
+  shared = nacl_box_beforenm pk32 sk32
+  stream = _xsalsa20_subkey_and_stream shared nonce24 pt
+  poly_key = slice_bytes stream 0 32
+  ct = slice_bytes stream 32 stream.length
+  tag = poly1305_mac ct poly_key
+  mut out: Array[i64] = []
+  append_bytes out tag
+  append_bytes out ct
+  out
+
+def nacl_box_open boxed:Array[i64] nonce24:Array[i64] pk32:Array[i64] sk32:Array[i64] -> Option[Array[i64]]
+  if boxed.length < 16 or nonce24.length != 24 or pk32.length != 32 or sk32.length != 32
+    return None
+  tag = slice_bytes boxed 0 16
+  ct = slice_bytes boxed 16 boxed.length
+  shared = nacl_box_beforenm pk32 sk32
+  stream = _xsalsa20_subkey_and_stream shared nonce24 ct
+  poly_key = slice_bytes stream 0 32
+  pt = slice_bytes stream 32 stream.length
+  expected = poly1305_mac ct poly_key
+  mut diff: i64 = 0
+  mut i: i64 = 0
+  while i < 16
+    diff = diff | (tag[i] ^ expected[i])
+    i += 1
+  if diff != 0
+    return None
+  Some pt
+
+def nacl_increment_nonce nonce24:Array[i64] -> Array[i64]
+  mut out: Array[i64] = []
+  mut i: i64 = 0
+  while i < 24 and i < nonce24.length
+    out.push (nonce24[i] & 255)
+    i += 1
+  if out.length != 24
+    return []
+  mut carry: i64 = 1
+  i = 0
+  while i < 24 and carry > 0
+    s = out[i] + carry
+    out[i] = s & 255
+    carry = s >> 8
+    i += 1
+  out

@@ -1,0 +1,3 @@
+# benOS native dependency manifest for latch
+name = "latch"
+inputs = ["wayland", "dbus", "cairo", "librsvg", "libsodium", "sqlite"]

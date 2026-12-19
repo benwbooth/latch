@@ -1,0 +1,117 @@
+## Pure-BenLang Build & Packager for Latch Browser Extension (replaces build.py)
+## Compiles extension/src/ext_core.ben -> extension/core.wasm via LLVM 21 WASM backend,
+## and packages extension/dist/chromium and extension/dist/firefox.
+import fs
+import process
+import string
+
+def _find_wasm_ld -> String
+  w = process.which "wasm-ld"
+  if not w.is_empty
+    return w
+  r = process.run_sh "ls -d /nix/store/*lld-21*/bin/wasm-ld /nix/store/*lld*/bin/wasm-ld 2>/dev/null | head -n 1"
+  if r.is_ok
+    return r.unwrap.trim
+  ""
+
+def _copy_file src:String dst:String -> bool
+  res = process.run_cmd "cp" ["-f", src, dst]
+  res.is_ok
+
+def _copy_dir src:String dst:String -> bool
+  res = process.run_cmd "cp" ["-r", src, dst]
+  res.is_ok
+
+def _build_wasm ext_dir:String -> bool
+  src = "$ext_dir/src/ext_core.ben"
+  ll = "/tmp/latch_ext_core.ll"
+  obj = "/tmp/latch_ext_core.o"
+  wasm_out = "$ext_dir/core.wasm"
+  wld = _find_wasm_ld
+  if wld.is_empty
+    print "error: wasm-ld not found"
+    return false
+  r1 = process.run_sh "ben lang emit-wasm '$src' '$ll'"
+  if r1.is_err or (not (fs.path_exists ll))
+    print "error: ben lang emit-wasm failed"
+    return false
+  r2 = process.run_sh "clang --target=wasm32-unknown-unknown -O2 -c '$ll' -o '$obj' 2>/dev/null"
+  if r2.is_err or (not (fs.path_exists obj))
+    print "error: clang wasm32 compile failed"
+    return false
+  r3 = process.run_sh "'$wld' --no-entry --export-all --allow-undefined '$obj' -o '$wasm_out'"
+  _ = fs.remove_file ll
+  _ = fs.remove_file obj
+  if r3.is_err or (not (fs.path_exists wasm_out))
+    print "error: wasm-ld link failed"
+    return false
+  print "built: $wasm_out (benlang -> llvm -> wasm32)"
+  true
+
+def _make_firefox_manifest raw:String -> String
+  mut out = raw
+  ## Remove "key": "..." line for Firefox
+  mut lines_out: Array[String] = []
+  for ln in out.lines
+    if ln.trim.starts_with "\"key\":"
+      continue
+    lines_out.push ln
+  out = lines_out.join "\n"
+  out = out.replace "\"webRequestAuthProvider\"" "\"webRequestBlocking\""
+  out = out.replace "\"service_worker\": \"background.js\"" "\"scripts\": [\"wasm_bridge.js\", \"background.js\"]"
+  ## Ensure trailing comma before closing brace is clean and add gecko settings
+  gecko = ",\n  \"browser_specific_settings\": {\n    \"gecko\": {\n      \"id\": \"latch-browser@benwbooth.github.io\",\n      \"strict_min_version\": \"109.0\"\n    }\n  }\n}\n"
+  ## Strip trailing whitespace and final '}'
+  trimmed = out.trim
+  if trimmed.ends_with "}"
+    mut body = trimmed[0:(trimmed.length - 1)].trim
+    if body.ends_with ","
+      body = body[0:(body.length - 1)]
+    out = "${body}${gecko}"
+  out
+
+def _package_browser ext_dir:String browser:String -> bool
+  out = "$ext_dir/dist/$browser"
+  _ = process.run_cmd "rm" ["-rf", out]
+  _ = fs.mkdir_p out
+  files: Array[String] = [
+    "core.wasm",
+    "wasm_bridge.js",
+    "background.js",
+    "content.js",
+    "popup.js",
+    "popup.css",
+    "popup.html",
+    "options.js",
+    "options.css",
+    "options.html"
+  ]
+  for f in files
+    if not (_copy_file "$ext_dir/$f" "$out/$f")
+      print "error: failed to copy $f"
+      return false
+  if not (_copy_dir "$ext_dir/icons" "$out/icons")
+    print "error: failed to copy icons/"
+    return false
+  raw_manifest = (fs.read_text "$ext_dir/manifest.json") ?? ""
+  if raw_manifest.is_empty
+    print "error: missing manifest.json"
+    return false
+  if browser == "firefox"
+    _ = fs.write_text "$out/manifest.json" (_make_firefox_manifest raw_manifest)
+  else
+    _ = fs.write_text "$out/manifest.json" raw_manifest
+  print "packaged: $out"
+  true
+
+def run_build -> i64
+  ext_dir = "/home/ben/src/latch/extension"
+  if not (_build_wasm ext_dir)
+    return 1
+  if not (_package_browser ext_dir "chromium")
+    return 1
+  if not (_package_browser ext_dir "firefox")
+    return 1
+  0
+
+exit run_build

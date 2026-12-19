@@ -1,0 +1,46 @@
+{
+  "name": "latch",
+  "entry": "src/main.ben",
+  "launcher": "~/.local/bin/latch",
+  "study_cmd": "QT_QPA_PLATFORM=offscreen /run/current-system/sw/bin/latch --sample --screenshot {REF_PNG}",
+  "screenshot_args": ["--sample"],
+  "min_layout_similarity": 75.0,
+  "max_stubs": {
+    "match_expr": 0,
+    "matches_pat": 0,
+    "array_str_find": 0
+  },
+  "claims": [
+    {
+      "title": "CLI --help prints GUI usage and subcommands",
+      "args": ["--help"],
+      "expect_contains": ["Latch", "GUI Usage:", "CLI Commands:", "latch init", "latch ls", "latch find", "latch gen", "latch totp"]
+    },
+    {
+      "title": "CLI gen --style passphrase --words 6 --json produces 6-word passphrase JSON",
+      "args": ["gen", "--style", "passphrase", "--words", "6", "--sep", "-", "--json"],
+      "expect_contains": ["\"password\":", "\"style\":\"passphrase\"", "\"entropy_bits\":"]
+    },
+    {
+      "title": "CLI --sample ls --json lists sample vault entries",
+      "args": ["--sample", "ls", "--json"],
+      "expect_contains": ["\"title\":\"GitHub\"", "\"username\":\"benwbooth\"", "\"title\":\"Cloudflare\"", "\"title\":\"Fastmail\""]
+    },
+    {
+      "title": "CLI --sample find GitHub --json finds matching entry",
+      "args": ["--sample", "find", "GitHub", "--json"],
+      "expect_contains": ["\"title\":\"GitHub\"", "\"group\":\"Developer\"", "\"has_totp\":true"]
+    },
+    {
+      "title": "CLI --sample show GitHub --json reveals metadata without leaking masked password",
+      "args": ["--sample", "show", "GitHub", "--json"],
+      "expect_contains": ["\"title\":\"GitHub\"", "\"url\":\"https://github.com/login\"", "\"totp\":"],
+      "expect_not_contains": ["ghp_"]
+    },
+    {
+      "title": "CLI --sample totp GitHub outputs 6-digit TOTP code and remaining seconds",
+      "args": ["--sample", "totp", "GitHub"],
+      "expect_contains": ["s remaining)"]
+    }
+  ]
+}

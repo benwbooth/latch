@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2c7bf6"/>
+      <stop offset="55%" stop-color="#1d5fd1"/>
+      <stop offset="100%" stop-color="#133d8c"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dce9ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#bg)"/>
+  <rect x="9.5" y="9.5" width="109" height="109" rx="26.5" fill="none" stroke="url(#rim)" stroke-width="2.5"/>
+  <!-- Shackle -->
+  <path d="M44 58 V44 C44 33 53 24 64 24 C75 24 84 33 84 44 V58" fill="none" stroke="url(#body)" stroke-width="10" stroke-linecap="round"/>
+  <!-- Lock body -->
+  <rect x="32" y="54" width="64" height="48" rx="14" fill="url(#body)"/>
+  <!-- Keyhole -->
+  <circle cx="64" cy="74" r="7" fill="#184eb3"/>
+  <path d="M60.5 76 L67.5 76 L66 90 L62 90 Z" fill="#184eb3"/>
+</svg>

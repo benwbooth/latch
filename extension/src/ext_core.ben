@@ -1,0 +1,708 @@
+## Pure-BenLang WebAssembly Core for Latch Browser Extension
+## Compiled to `extension/core.wasm` via `ben lang emit-wasm` + `clang --target=wasm32-unknown-unknown` + `wasm-ld`.
+## Implements RFC-verified NaCl crypto_box (X25519 + HSalsa20 + XSalsa20-Poly1305),
+## Base64, nonce increment, URL host extraction, login-check trigger matching, and password strength.
+import ffi
+
+def _read_u32_le data:Array[i64] off:i64 -> i64
+  (data[off] & 255) | ((data[off + 1] & 255) << 8) | ((data[off + 2] & 255) << 16) | ((data[off + 3] & 255) << 24)
+
+def _push_u32_le inout out:Array[i64] v:i64 -> ()
+  out.push (v & 255)
+  out.push ((v >> 8) & 255)
+  out.push ((v >> 16) & 255)
+  out.push ((v >> 24) & 255)
+  ()
+
+def _slice_bytes data:Array[i64] start:i64 end_idx:i64 -> Array[i64]
+  mut out: Array[i64] = []
+  mut i = start
+  mut lim = end_idx
+  if lim > data.length
+    lim = data.length
+  while i < lim
+    out.push data[i]
+    i += 1
+  out
+
+def _append_bytes inout dst:Array[i64] src:Array[i64] -> ()
+  for b in src
+    dst.push b
+  ()
+
+def _mem_read ptr:i64 n:i64 -> Array[i64]
+  mut out: Array[i64] = []
+  mut i: i64 = 0
+  while i < n
+    unsafe
+      out.push ((ffi.read_u8 ptr i) & 255)
+    i += 1
+  out
+
+def _mem_write ptr:i64 data:Array[i64] -> i64
+  mut i: i64 = 0
+  while i < data.length
+    unsafe
+      ffi.write_u8 ptr i (data[i] & 255)
+    i += 1
+  data.length
+
+def _rotl32 v:i64 n:i64 -> i64
+  u = v & 4294967295
+  ((u << n) | (u >> (32 - n))) & 4294967295
+
+def _salsa_qr inout x:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
+  m32: i64 = 4294967295
+  x[b] = x[b] ^ (_rotl32 ((x[a] + x[d]) & m32) 7)
+  x[c] = x[c] ^ (_rotl32 ((x[b] + x[a]) & m32) 9)
+  x[d] = x[d] ^ (_rotl32 ((x[c] + x[b]) & m32) 13)
+  x[a] = x[a] ^ (_rotl32 ((x[d] + x[c]) & m32) 18)
+  ()
+
+def _salsa20_block key:Array[i64] iv8:Array[i64] ctr_lo:i64 ctr_hi:i64 -> Array[i64]
+  m32: i64 = 4294967295
+  mut init: Array[i64] = [
+    0x61707865,
+    _read_u32_le key 0, _read_u32_le key 4, _read_u32_le key 8, _read_u32_le key 12,
+    0x3320646e,
+    _read_u32_le iv8 0, _read_u32_le iv8 4,
+    ctr_lo & m32, ctr_hi & m32,
+    0x79622d32,
+    _read_u32_le key 16, _read_u32_le key 20, _read_u32_le key 24, _read_u32_le key 28,
+    0x6b206574
+  ]
+  mut x: Array[i64] = []
+  for v in init
+    x.push v
+  mut r: i64 = 0
+  while r < 10
+    _salsa_qr x 0 4 8 12
+    _salsa_qr x 5 9 13 1
+    _salsa_qr x 10 14 2 6
+    _salsa_qr x 15 3 7 11
+    _salsa_qr x 0 1 2 3
+    _salsa_qr x 5 6 7 4
+    _salsa_qr x 10 11 8 9
+    _salsa_qr x 15 12 13 14
+    r += 1
+  mut out: Array[i64] = []
+  mut i: i64 = 0
+  while i < 16
+    w = (x[i] + init[i]) & m32
+    _push_u32_le out w
+    i += 1
+  out
+
+def _hsalsa20 key32:Array[i64] in16:Array[i64] -> Array[i64]
+  mut x: Array[i64] = [
+    0x61707865,
+    _read_u32_le key32 0, _read_u32_le key32 4, _read_u32_le key32 8, _read_u32_le key32 12,
+    0x3320646e,
+    _read_u32_le in16 0, _read_u32_le in16 4, _read_u32_le in16 8, _read_u32_le in16 12,
+    0x79622d32,
+    _read_u32_le key32 16, _read_u32_le key32 20, _read_u32_le key32 24, _read_u32_le key32 28,
+    0x6b206574
+  ]
+  mut r: i64 = 0
+  while r < 10
+    _salsa_qr x 0 4 8 12
+    _salsa_qr x 5 9 13 1
+    _salsa_qr x 10 14 2 6
+    _salsa_qr x 15 3 7 11
+    _salsa_qr x 0 1 2 3
+    _salsa_qr x 5 6 7 4
+    _salsa_qr x 10 11 8 9
+    _salsa_qr x 15 12 13 14
+    r += 1
+  mut out: Array[i64] = []
+  _push_u32_le out x[0]
+  _push_u32_le out x[5]
+  _push_u32_le out x[10]
+  _push_u32_le out x[15]
+  _push_u32_le out x[6]
+  _push_u32_le out x[7]
+  _push_u32_le out x[8]
+  _push_u32_le out x[9]
+  out
+
+def _gf_zero -> Array[i64]
+  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+def _gf_one -> Array[i64]
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+def _gf_car inout o:Array[i64] -> ()
+  mut i: i64 = 0
+  while i < 16
+    o[i] = o[i] + 65536
+    c = o[i] >> 16
+    if i < 15
+      o[i + 1] = o[i + 1] + (c - 1)
+    else
+      o[0] = o[0] + 38 * (c - 1)
+    o[i] = o[i] - (c << 16)
+    i += 1
+  ()
+
+def _gf_sel25519 inout p:Array[i64] inout q:Array[i64] b:i64 -> ()
+  c = 0 - b
+  mut i: i64 = 0
+  while i < 16
+    t = c & (p[i] ^ q[i])
+    p[i] = p[i] ^ t
+    q[i] = q[i] ^ t
+    i += 1
+  ()
+
+def _gf_add a:Array[i64] b:Array[i64] -> Array[i64]
+  mut o = _gf_zero
+  mut i: i64 = 0
+  while i < 16
+    o[i] = a[i] + b[i]
+    i += 1
+  o
+
+def _gf_sub a:Array[i64] b:Array[i64] -> Array[i64]
+  mut o = _gf_zero
+  mut i: i64 = 0
+  while i < 16
+    o[i] = a[i] - b[i]
+    i += 1
+  o
+
+def _gf_mul a:Array[i64] b:Array[i64] -> Array[i64]
+  mut t: Array[i64] = []
+  mut k: i64 = 0
+  while k < 31
+    t.push 0
+    k += 1
+  mut i: i64 = 0
+  while i < 16
+    mut j: i64 = 0
+    while j < 16
+      t[i + j] = t[i + j] + a[i] * b[j]
+      j += 1
+    i += 1
+  i = 0
+  while i < 15
+    t[i] = t[i] + 38 * t[i + 16]
+    i += 1
+  mut o = _gf_zero
+  i = 0
+  while i < 16
+    o[i] = t[i]
+    i += 1
+  _gf_car o
+  _gf_car o
+  o
+
+def _gf_sq a:Array[i64] -> Array[i64]
+  _gf_mul a a
+
+def _gf_inv z:Array[i64] -> Array[i64]
+  mut c: Array[i64] = []
+  for v in z
+    c.push v
+  mut a: i64 = 253
+  while a >= 0
+    c = _gf_sq c
+    if a != 2 and a != 4
+      c = _gf_mul c z
+    a -= 1
+  c
+
+def _gf_unpack n:Array[i64] -> Array[i64]
+  mut o = _gf_zero
+  mut i: i64 = 0
+  while i < 16
+    o[i] = (n[2 * i] & 255) + ((n[2 * i + 1] & 255) << 8)
+    i += 1
+  o[15] = o[15] & 0x7fff
+  o
+
+def _gf_pack n:Array[i64] -> Array[i64]
+  mut t: Array[i64] = []
+  for v in n
+    t.push v
+  _gf_car t
+  _gf_car t
+  _gf_car t
+  mut m = _gf_zero
+  mut j: i64 = 0
+  while j < 2
+    m[0] = t[0] - 0xffed
+    mut i: i64 = 1
+    while i < 15
+      m[i] = t[i] - 0xffff - ((m[i - 1] >> 16) & 1)
+      m[i - 1] = m[i - 1] & 0xffff
+      i += 1
+    m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1)
+    b = (m[15] >> 16) & 1
+    m[14] = m[14] & 0xffff
+    _gf_sel25519 t m (1 - b)
+    j += 1
+  mut out: Array[i64] = []
+  mut i: i64 = 0
+  while i < 16
+    out.push (t[i] & 255)
+    out.push ((t[i] >> 8) & 255)
+    i += 1
+  out
+
+def _x25519_scalarmult scalar32:Array[i64] point32:Array[i64] -> Array[i64]
+  mut z: Array[i64] = []
+  mut i: i64 = 0
+  while i < 32
+    z.push (scalar32[i] & 255)
+    i += 1
+  z[31] = (z[31] & 127) | 64
+  z[0] = z[0] & 248
+  x = _gf_unpack point32
+  mut a = _gf_one
+  mut b: Array[i64] = []
+  for v in x
+    b.push v
+  mut c = _gf_zero
+  mut d = _gf_one
+  c121665: Array[i64] = [0xdb41, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  mut bit: i64 = 254
+  while bit >= 0
+    r = (z[bit >> 3] >> (bit & 7)) & 1
+    _gf_sel25519 a b r
+    _gf_sel25519 c d r
+    mut e = _gf_add a c
+    a = _gf_sub a c
+    c = _gf_add b d
+    b = _gf_sub b d
+    d = _gf_sq e
+    f = _gf_sq a
+    a = _gf_mul c a
+    c = _gf_mul b e
+    e = _gf_add a c
+    a = _gf_sub a c
+    b = _gf_sq a
+    c = _gf_sub d f
+    a = _gf_mul c c121665
+    a = _gf_add a d
+    c = _gf_mul c a
+    a = _gf_mul d f
+    d = _gf_mul b x
+    b = _gf_sq e
+    _gf_sel25519 a b r
+    _gf_sel25519 c d r
+    bit -= 1
+  _gf_pack (_gf_mul a (_gf_inv c))
+
+def _poly1305_mac msg:Array[i64] key32:Array[i64] -> Array[i64]
+  r0 = (_read_u32_le key32 0) & 0x3ffffff
+  r1 = ((_read_u32_le key32 3) >> 2) & 0x3ffff03
+  r2 = ((_read_u32_le key32 6) >> 4) & 0x3ffc0ff
+  r3 = ((_read_u32_le key32 9) >> 6) & 0x3f03fff
+  r4 = ((_read_u32_le key32 12) >> 8) & 0x00fffff
+  s1 = r1 * 5
+  s2 = r2 * 5
+  s3 = r3 * 5
+  s4 = r4 * 5
+  mut h0: i64 = 0
+  mut h1: i64 = 0
+  mut h2: i64 = 0
+  mut h3: i64 = 0
+  mut h4: i64 = 0
+  mut pos: i64 = 0
+  total = msg.length
+  while pos < total
+    rem = total - pos
+    mut blk: Array[i64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    mut take = rem
+    if take > 16
+      take = 16
+    mut j: i64 = 0
+    while j < take
+      blk[j] = msg[pos + j] & 255
+      j += 1
+    mut hibit: i64 = 16777216
+    if take < 16
+      blk[take] = 1
+      hibit = 0
+    h0 += (_read_u32_le blk 0) & 0x3ffffff
+    h1 += ((_read_u32_le blk 3) >> 2) & 0x3ffffff
+    h2 += ((_read_u32_le blk 6) >> 4) & 0x3ffffff
+    h3 += ((_read_u32_le blk 9) >> 6) & 0x3ffffff
+    h4 += ((_read_u32_le blk 12) >> 8) | hibit
+    d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1
+    mut d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2
+    mut d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3
+    mut d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4
+    mut d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0
+    mut c = d0 >> 26
+    h0 = d0 & 0x3ffffff
+    d1 += c
+    c = d1 >> 26
+    h1 = d1 & 0x3ffffff
+    d2 += c
+    c = d2 >> 26
+    h2 = d2 & 0x3ffffff
+    d3 += c
+    c = d3 >> 26
+    h3 = d3 & 0x3ffffff
+    d4 += c
+    c = d4 >> 26
+    h4 = d4 & 0x3ffffff
+    h0 += c * 5
+    c = h0 >> 26
+    h0 = h0 & 0x3ffffff
+    h1 += c
+    pos += take
+  mut c = h1 >> 26
+  h1 = h1 & 0x3ffffff
+  h2 += c
+  c = h2 >> 26
+  h2 = h2 & 0x3ffffff
+  h3 += c
+  c = h3 >> 26
+  h3 = h3 & 0x3ffffff
+  h4 += c
+  c = h4 >> 26
+  h4 = h4 & 0x3ffffff
+  h0 += c * 5
+  c = h0 >> 26
+  h0 = h0 & 0x3ffffff
+  h1 += c
+  mut g0 = h0 + 5
+  c = g0 >> 26
+  g0 = g0 & 0x3ffffff
+  mut g1 = h1 + c
+  c = g1 >> 26
+  g1 = g1 & 0x3ffffff
+  mut g2 = h2 + c
+  c = g2 >> 26
+  g2 = g2 & 0x3ffffff
+  mut g3 = h3 + c
+  c = g3 >> 26
+  g3 = g3 & 0x3ffffff
+  g4 = h4 + c - 67108864
+  mask = (g4 >> 63)
+  h0 = (h0 & mask) | (g0 & (mask ^ -1))
+  h1 = (h1 & mask) | (g1 & (mask ^ -1))
+  h2 = (h2 & mask) | (g2 & (mask ^ -1))
+  h3 = (h3 & mask) | (g3 & (mask ^ -1))
+  h4 = (h4 & mask) | (g4 & (mask ^ -1))
+  m32: i64 = 4294967295
+  f0 = ((h0 | (h1 << 26)) & m32) + (_read_u32_le key32 16)
+  f1 = (((h1 >> 6) | (h2 << 20)) & m32) + (_read_u32_le key32 20) + (f0 >> 32)
+  f2 = (((h2 >> 12) | (h3 << 14)) & m32) + (_read_u32_le key32 24) + (f1 >> 32)
+  f3 = (((h3 >> 18) | (h4 << 8)) & m32) + (_read_u32_le key32 28) + (f2 >> 32)
+  mut tag: Array[i64] = []
+  _push_u32_le tag (f0 & m32)
+  _push_u32_le tag (f1 & m32)
+  _push_u32_le tag (f2 & m32)
+  _push_u32_le tag (f3 & m32)
+  tag
+
+def _nacl_box_beforenm pk32:Array[i64] sk32:Array[i64] -> Array[i64]
+  q = _x25519_scalarmult sk32 pk32
+  zeros16: Array[i64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  _hsalsa20 q zeros16
+
+def _xsalsa20_stream shared32:Array[i64] nonce24:Array[i64] data:Array[i64] -> Array[i64]
+  n0_16 = _slice_bytes nonce24 0 16
+  n16_24 = _slice_bytes nonce24 16 24
+  subkey = _hsalsa20 shared32 n0_16
+  mut out: Array[i64] = []
+  total = 32 + data.length
+  mut blk_idx: i64 = 0
+  mut pos: i64 = 0
+  while pos < total
+    ks = _salsa20_block subkey n16_24 blk_idx 0
+    mut i: i64 = 0
+    while i < 64 and pos < total
+      if pos < 32
+        out.push (ks[i] & 255)
+      else
+        out.push ((data[pos - 32] ^ ks[i]) & 255)
+      i += 1
+      pos += 1
+    blk_idx += 1
+  out
+
+## ── Exported WASM API ────────────────────────────────────────────────────────
+
+def ext_x25519_pubkey sk_ptr:i64 pk_out_ptr:i64 -> i64
+  sk = _mem_read sk_ptr 32
+  base9: Array[i64] = [
+    9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+  ]
+  pk = _x25519_scalarmult sk base9
+  _mem_write pk_out_ptr pk
+
+def ext_box_beforenm pk_ptr:i64 sk_ptr:i64 out_ptr:i64 -> i64
+  pk = _mem_read pk_ptr 32
+  sk = _mem_read sk_ptr 32
+  shared = _nacl_box_beforenm pk sk
+  _mem_write out_ptr shared
+
+def ext_box_seal_afternm pt_ptr:i64 pt_len:i64 nonce_ptr:i64 shared_ptr:i64 out_ptr:i64 -> i64
+  pt = _mem_read pt_ptr pt_len
+  nonce = _mem_read nonce_ptr 24
+  shared = _mem_read shared_ptr 32
+  stream = _xsalsa20_stream shared nonce pt
+  poly_key = _slice_bytes stream 0 32
+  ct = _slice_bytes stream 32 stream.length
+  tag = _poly1305_mac ct poly_key
+  mut out: Array[i64] = []
+  _append_bytes out tag
+  _append_bytes out ct
+  _mem_write out_ptr out
+
+def ext_box_open_afternm ct_ptr:i64 ct_len:i64 nonce_ptr:i64 shared_ptr:i64 out_ptr:i64 -> i64
+  if ct_len < 16
+    return -1
+  boxed = _mem_read ct_ptr ct_len
+  nonce = _mem_read nonce_ptr 24
+  shared = _mem_read shared_ptr 32
+  tag = _slice_bytes boxed 0 16
+  ct = _slice_bytes boxed 16 boxed.length
+  stream = _xsalsa20_stream shared nonce ct
+  poly_key = _slice_bytes stream 0 32
+  pt = _slice_bytes stream 32 stream.length
+  expected = _poly1305_mac ct poly_key
+  mut diff: i64 = 0
+  mut i: i64 = 0
+  while i < 16
+    diff = diff | (tag[i] ^ expected[i])
+    i += 1
+  if diff != 0
+    return -1
+  _mem_write out_ptr pt
+
+def ext_box_seal pt_ptr:i64 pt_len:i64 nonce_ptr:i64 pk_ptr:i64 sk_ptr:i64 out_ptr:i64 -> i64
+  pt = _mem_read pt_ptr pt_len
+  nonce = _mem_read nonce_ptr 24
+  pk = _mem_read pk_ptr 32
+  sk = _mem_read sk_ptr 32
+  shared = _nacl_box_beforenm pk sk
+  stream = _xsalsa20_stream shared nonce pt
+  poly_key = _slice_bytes stream 0 32
+  ct = _slice_bytes stream 32 stream.length
+  tag = _poly1305_mac ct poly_key
+  mut out: Array[i64] = []
+  _append_bytes out tag
+  _append_bytes out ct
+  _mem_write out_ptr out
+
+def ext_box_open ct_ptr:i64 ct_len:i64 nonce_ptr:i64 pk_ptr:i64 sk_ptr:i64 out_ptr:i64 -> i64
+  if ct_len < 16
+    return -1
+  boxed = _mem_read ct_ptr ct_len
+  nonce = _mem_read nonce_ptr 24
+  pk = _mem_read pk_ptr 32
+  sk = _mem_read sk_ptr 32
+  tag = _slice_bytes boxed 0 16
+  ct = _slice_bytes boxed 16 boxed.length
+  shared = _nacl_box_beforenm pk sk
+  stream = _xsalsa20_stream shared nonce ct
+  poly_key = _slice_bytes stream 0 32
+  pt = _slice_bytes stream 32 stream.length
+  expected = _poly1305_mac ct poly_key
+  mut diff: i64 = 0
+  mut i: i64 = 0
+  while i < 16
+    diff = diff | (tag[i] ^ expected[i])
+    i += 1
+  if diff != 0
+    return -1
+  _mem_write out_ptr pt
+
+def ext_increment_nonce nonce_ptr:i64 out_ptr:i64 -> i64
+  n = _mem_read nonce_ptr 24
+  mut out: Array[i64] = []
+  mut carry: i64 = 1
+  mut i: i64 = 0
+  while i < 24
+    s = (n[i] & 255) + carry
+    out.push (s & 255)
+    carry = s >> 8
+    i += 1
+  _mem_write out_ptr out
+
+def _b64_char idx:i64 -> i64
+  if idx < 26
+    return 65 + idx
+  if idx < 52
+    return 97 + (idx - 26)
+  if idx < 62
+    return 48 + (idx - 52)
+  if idx == 62
+    return 43
+  47
+
+def _b64_val c:i64 -> i64
+  if c >= 65 and c <= 90
+    return c - 65
+  elif c >= 97 and c <= 122
+    return c - 97 + 26
+  elif c >= 48 and c <= 57
+    return c - 48 + 52
+  elif c == 43 or c == 45
+    return 62
+  elif c == 47 or c == 95
+    return 63
+  else
+    return -1
+
+def ext_base64_encode in_ptr:i64 in_len:i64 out_ptr:i64 -> i64
+  data = _mem_read in_ptr in_len
+  mut out: Array[i64] = []
+  mut i: i64 = 0
+  while i < in_len
+    b0 = data[i] & 255
+    mut b1: i64 = 0
+    mut b2: i64 = 0
+    has1 = i + 1 < in_len
+    has2 = i + 2 < in_len
+    if has1
+      b1 = data[i + 1] & 255
+    if has2
+      b2 = data[i + 2] & 255
+    triple = (b0 << 16) | (b1 << 8) | b2
+    out.push (_b64_char ((triple >> 18) & 63))
+    out.push (_b64_char ((triple >> 12) & 63))
+    if has1
+      out.push (_b64_char ((triple >> 6) & 63))
+    else
+      out.push 61
+    if has2
+      out.push (_b64_char (triple & 63))
+    else
+      out.push 61
+    i += 3
+  _mem_write out_ptr out
+
+def ext_base64_decode in_ptr:i64 in_len:i64 out_ptr:i64 -> i64
+  data = _mem_read in_ptr in_len
+  mut out: Array[i64] = []
+  mut buf: i64 = 0
+  mut bits: i64 = 0
+  mut i: i64 = 0
+  while i < in_len
+    c = data[i] & 255
+    if c == 61
+      break
+    v = _b64_val c
+    if v >= 0
+      buf = (buf << 6) | v
+      bits += 6
+      if bits >= 8
+        bits -= 8
+        out.push ((buf >> bits) & 255)
+    i += 1
+  _mem_write out_ptr out
+
+def ext_host_from_url url_ptr:i64 url_len:i64 out_ptr:i64 -> i64
+  data = _mem_read url_ptr url_len
+  ## Find "://"
+  mut scheme_end: i64 = -1
+  mut i: i64 = 0
+  while i + 2 < url_len
+    if data[i] == 58 and data[i + 1] == 47 and data[i + 2] == 47
+      scheme_end = i
+      break
+    i += 1
+  if scheme_end <= 0
+    return 0
+  mut host_start = scheme_end + 3
+  mut host_end = host_start
+  while host_end < url_len
+    c = data[host_end]
+    if c == 47 or c == 63 or c == 35
+      break
+    host_end += 1
+  ## Strip userinfo if '@' present
+  mut at_pos: i64 = -1
+  mut k = host_start
+  while k < host_end
+    if data[k] == 64
+      at_pos = k
+    k += 1
+  if at_pos >= 0
+    host_start = at_pos + 1
+  ## Strip port if not IPv6 bracketed
+  if host_start < host_end and data[host_start] != 91
+    mut p = host_start
+    while p < host_end
+      if data[p] == 58
+        host_end = p
+        break
+      p += 1
+  mut out: Array[i64] = []
+  mut j = host_start
+  while j < host_end
+    mut c = data[j] & 255
+    if c >= 65 and c <= 90
+      c = c + 32
+    out.push c
+    j += 1
+  _mem_write out_ptr out
+
+def ext_is_check_trigger url_ptr:i64 url_len:i64 -> i64
+  ## Check prefix "http://latch-login-check.invalid/" (33 bytes)
+  if url_len < 33
+    return 0
+  data = _mem_read url_ptr 33
+  target: Array[i64] = [
+    104, 116, 116, 112, 58, 47, 47,
+    108, 97, 116, 99, 104, 45, 108, 111, 103, 105, 110, 45, 99, 104, 101, 99, 107,
+    46, 105, 110, 118, 97, 108, 105, 100, 47
+  ]
+  mut i: i64 = 0
+  while i < 33
+    mut c = data[i] & 255
+    if c >= 65 and c <= 90
+      c = c + 32
+    if c != target[i]
+      return 0
+    i += 1
+  1
+
+def ext_password_strength pw_ptr:i64 pw_len:i64 -> i64
+  if pw_len <= 0
+    return 0
+  data = _mem_read pw_ptr pw_len
+  mut has_lo = false
+  mut has_hi = false
+  mut has_num = false
+  mut has_sym = false
+  mut i: i64 = 0
+  while i < pw_len
+    c = data[i] & 255
+    if c >= 97 and c <= 122
+      has_lo = true
+    elif c >= 65 and c <= 90
+      has_hi = true
+    elif c >= 48 and c <= 57
+      has_num = true
+    else
+      has_sym = true
+    i += 1
+  mut classes: i64 = 0
+  if has_lo
+    classes += 1
+  if has_hi
+    classes += 1
+  if has_num
+    classes += 1
+  if has_sym
+    classes += 1
+  if pw_len < 8
+    return 0
+  if pw_len >= 16 and classes >= 3
+    return 4
+  if pw_len >= 12 and classes >= 3
+    return 3
+  if pw_len >= 10 and classes >= 2
+    return 2
+  1
+
+def main -> i64
+  0

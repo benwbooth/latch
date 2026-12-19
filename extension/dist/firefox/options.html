@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Latch Browser — Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="hdr">
+      <img src="icons/latch-48.png" width="32" height="32" alt="">
+      <div>
+        <h1>Latch Browser</h1>
+        <p class="muted">Autofill, inline icons, 2FA/TOTP, password generator, and site preferences.</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>Autofill &amp; Behavior</h2>
+      <label class="toggle"><input type="checkbox" id="showFieldIcons"><span>Show inline Latch icon inside login fields</span></label>
+      <label class="toggle"><input type="checkbox" id="showTotpIcon"><span>Show inline 2FA / TOTP icon on verification code fields</span></label>
+      <label class="toggle"><input type="checkbox" id="showGeneratorIcon"><span>Show password generator icon on signup &amp; change-password fields</span></label>
+      <label class="toggle"><input type="checkbox" id="offerSaveCredentials"><span>Offer to save or update logins when submitting forms</span></label>
+      <label class="toggle"><input type="checkbox" id="autoFillSingle"><span>Automatically fill when exactly one login matches</span></label>
+      <label class="toggle"><input type="checkbox" id="autoSubmit"><span>Automatically submit form after autofill</span></label>
+      <label class="toggle"><input type="checkbox" id="autoFillHttpAuth"><span>Automatically answer HTTP Basic Auth prompts</span></label>
+    </section>
+
+    <section class="card">
+      <h2>Paired Vaults</h2>
+      <div id="keys-list" class="list"></div>
+    </section>
+
+    <section class="card">
+      <h2>Site Preferences (Ignored / Never Save)</h2>
+      <div id="sites-list" class="list"></div>
+    </section>
+
+    <section class="card">
+      <h2>Custom Login Field Mappings</h2>
+      <div id="fields-list" class="list"></div>
+    </section>
+
+    <section class="card">
+      <h2>Keyboard Shortcuts</h2>
+      <ul class="shortcuts">
+        <li><code>Alt+Shift+U</code> — Fill username &amp; password</li>
+        <li><code>Alt+Shift+P</code> — Fill password only</li>
+        <li><code>Alt+Shift+O</code> — Fill 2FA / TOTP code</li>
+        <li><code>Alt+Shift+G</code> — Open inline password generator</li>
+      </ul>
+      <p class="muted">Customize or bind additional shortcuts (Save Login, Pick Fields, Global Auto-Type, Lock Vault) in your browser’s extension shortcuts settings.</p>
+    </section>
+  </div>
+  <script src="options.js"></script>
+</body>
+</html>

@@ -21,9 +21,23 @@ def bytes_from_str s:String -> Array[i64]
   out
 
 def str_from_bytes data:Array[i64] -> String
+  n = data.length
+  if n == 0
+    return ""
   mut out = ""
-  for b in data
-    out += str_from_byte (b & 255)
+  unsafe
+    buf = ffi.alloc (n + 1)
+    if buf != 0
+      mut i: i64 = 0
+      while i < n
+        mut b = data[i] & 255
+        if b == 0
+          b = 32
+        ffi.write_u8 buf i b
+        i += 1
+      ffi.write_u8 buf n 0
+      out = ffi.read_cstr buf
+      ffi.free buf
   out
 
 def bytes_to_hex data:Array[i64] -> String

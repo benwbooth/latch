@@ -258,6 +258,36 @@ def _entry_to_json e:core_vault.Entry reveal:bool -> String
   ]
   json.obj fields
 
+def _entry_detail_to_json e:core_vault.Entry reveal:bool -> String
+  mut pw_s = "••••••••"
+  if reveal
+    pw_s = e.password
+  mut tag_items: Array[String] = []
+  for t in e.tags
+    tag_items.push (json.quote t)
+  mut fields: Array[String] = [
+    json.kv "uuid" e.uuid,
+    json.kv "title" e.title,
+    json.kv "username" e.username,
+    json.kv "password" pw_s,
+    json.kv "url" e.url,
+    json.kv "notes" e.notes,
+    json.kv "group_name" e.group_name,
+    "\"tags\":${json.arr tag_items}",
+    json.kv_bool "favorite" e.favorite,
+    json.kv_bool "has_totp" (not e.totp_uri.trim.is_empty)
+  ]
+  tc = core_vault.vault_entry_totp e
+  if tc.is_some
+    c = tc.unwrap
+    t_json = json.obj [
+      json.kv "code" c.code,
+      json.kv_int "remaining" c.remaining,
+      json.kv_int "period" c.period
+    ]
+    fields.push "\"totp\":$t_json"
+  json.obj fields
+
 def _run_gen f:CliFlags -> i64
   mut style = f.style.trim.to_lower
   if style.is_empty
@@ -402,6 +432,33 @@ def run_cli cmd:String args:Array[String] -> i64
     print "Installed Latch & KeePassXC-Browser native messaging manifests for $bid."
     return 0
 
+  if cmd == "restart"
+    mut restarted = false
+    sock_path = core_paths.browser_socket_path
+    if not sock_path.is_empty and (fs.path_exists sock_path)
+      cfd = net.unix_connect sock_path 1500
+      if cfd >= 0
+        mut exe = fs.realpath "/proc/self/exe"
+        if exe.is_empty
+          raw_a = cli_args
+          if raw_a.length > 0
+            exe = raw_a[0]
+        msg = json.obj [
+          json.kv "action" "restart-app",
+          json.kv "exec" exe
+        ]
+        w = net.unix_write cfd msg
+        if w > 0
+          reply = net.net_read cfd 4096
+          if reply.contains "\"success\":\"true\"" or reply.contains "\"success\": \"true\""
+            restarted = true
+        net.unix_close cfd
+    if restarted
+      print "Restarting Latch…"
+      return 0
+    print "latch: no running Latch to restart"
+    return 1
+
   if cmd == "lock"
     mut locked = false
     sock_path = core_paths.browser_socket_path
@@ -493,7 +550,7 @@ def run_cli cmd:String args:Array[String] -> i64
       return 1
     e = eo.unwrap
     if f.json_out
-      print (_entry_to_json e f.reveal)
+      print (_entry_detail_to_json e f.reveal)
     else
       print "Title:    ${e.title}"
       print "Group:    ${e.group_name}"

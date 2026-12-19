@@ -235,9 +235,9 @@ def _handle_browser_json inout srv:BrowserServer req:String inout v:core_vault.V
       fields.push (json.kv "requestID" req_id)
     return json.obj fields
 
-  ## Local CLI `latch lock` over same-UID Unix socket (unencrypted when no nonce is present)
+  ## Local CLI `latch lock` / `latch --restart` / single-instance `raise-window` over same-UID Unix socket
   nonce_raw = (core_json.j_str_or (core_json.j_get jv "nonce") "").trim
-  if act == "lock-database" and nonce_raw.is_empty
+  if (act == "lock-database" or act == "restart-app" or act == "raise-window") and nonce_raw.is_empty
     return json.obj [
       json.kv "action" act,
       json.kv "version" "2.7.10",
@@ -318,7 +318,7 @@ def _handle_browser_json inout srv:BrowserServer req:String inout v:core_vault.V
   if not unlocked
     return _error_reply act "1" "Database not opened" req_id
 
-  db_hash = core_crypto.bytes_to_hex (core_crypto.sha256_bytes (core_crypto.bytes_from_str "${v.root_uuid}:${v.name}"))
+  db_hash = core_vault.vault_database_hash v
   if act == "get-databasehash"
     inner = json.obj [
       json.kv "action" act,
@@ -337,6 +337,7 @@ def _handle_browser_json inout srv:BrowserServer req:String inout v:core_vault.V
     if assoc_id.trim.is_empty
       assoc_id = "latch-browser-${v.associations.length + 1}"
     v.associations.push (BrowserAssociation { id: assoc_id, key: id_key.trim, created_at: "${time_unix_secs}" })
+    v.dirty = true
     inner = json.obj [
       json.kv "hash" db_hash,
       json.kv "version" "2.7.10",
@@ -398,6 +399,122 @@ def _handle_browser_json inout srv:BrowserServer req:String inout v:core_vault.V
     inner = json.obj [
       json.kv "count" "${arr.length}",
       "\"entries\":${json.arr arr}",
+      json.kv "nonce" nonce_out_b64,
+      json.kv "success" "true",
+      json.kv "hash" db_hash,
+      json.kv "version" "2.7.10"
+    ]
+    return _encrypt_reply act sess nonce_out inner req_id
+
+  if act == "get-totp"
+    req_uuid = (core_json.j_str_or (core_json.j_get payload "uuid") "").trim
+    if req_uuid.is_empty
+      return _error_reply act "18" "No valid UUID provided" req_id
+    mut found_code = ""
+    for e in v.entries
+      if e.uuid == req_uuid and not e.totp_uri.trim.is_empty
+        t_cfg = core_totp.parse_totp_uri e.totp_uri
+        if t_cfg.is_ok
+          found_code = (core_totp.generate_now t_cfg.unwrap).code
+        break
+    inner = json.obj [
+      json.kv "totp" found_code,
+      json.kv "nonce" nonce_out_b64,
+      json.kv "success" "true",
+      json.kv "version" "2.7.10"
+    ]
+    return _encrypt_reply act sess nonce_out inner req_id
+
+  if act == "get-database-groups"
+    mut g_arr: Array[String] = []
+    for g in v.groups
+      if not g.is_recycle_bin
+        g_arr.push (json.obj [
+          json.kv "name" g.name,
+          json.kv "uuid" g.uuid,
+          "\"children\":[]"
+        ])
+    root_obj = json.obj [
+      json.kv "name" v.name,
+      json.kv "uuid" v.root_uuid,
+      "\"children\":${json.arr g_arr}"
+    ]
+    groups_obj = json.obj [
+      "\"groups\":[$root_obj]"
+    ]
+    inner = json.obj [
+      "\"groups\":$groups_obj",
+      json.kv "defaultGroup" v.name,
+      json.kv "defaultGroupAlwaysAllow" "false",
+      json.kv "nonce" nonce_out_b64,
+      json.kv "success" "true",
+      json.kv "version" "2.7.10"
+    ]
+    return _encrypt_reply act sess nonce_out inner req_id
+
+  if act == "set-login"
+    s_url = (core_json.j_str_or (core_json.j_get payload "url") "").trim
+    s_login = core_json.j_str_or (core_json.j_get payload "login") ""
+    s_pw = core_json.j_str_or (core_json.j_get payload "password") ""
+    s_uuid = (core_json.j_str_or (core_json.j_get payload "uuid") "").trim
+    s_grp_uuid = (core_json.j_str_or (core_json.j_get payload "groupUuid") "").trim
+    mut updated_existing = false
+    if not s_uuid.is_empty
+      mut i: i64 = 0
+      while i < v.entries.length
+        if v.entries[i].uuid == s_uuid
+          v.entries[i].username = s_login
+          v.entries[i].password = s_pw
+          if not s_url.is_empty
+            v.entries[i].url = s_url
+          v.entries[i].modified_secs = time_unix_secs
+          v.dirty = true
+          updated_existing = true
+          break
+        i += 1
+    if not updated_existing
+      mut title = s_url.trim.to_lower
+      if title.starts_with "https://"
+        title = title[8:]
+      elif title.starts_with "http://"
+        title = title[7:]
+      slash = string.index_of title "/"
+      if slash >= 0
+        title = title[0:slash]
+      if title.is_empty
+        title = s_url
+      if title.is_empty
+        title = "Browser Login"
+      mut target_grp = v.root_uuid
+      if not s_grp_uuid.is_empty
+        target_grp = s_grp_uuid
+      grp_nm = core_vault.vault_group_name v target_grp
+      now = time_unix_secs
+      v.entries.push (core_vault.Entry {
+        uuid: core_crypto.new_uuid,
+        group_uuid: target_grp,
+        group_name: grp_nm,
+        title,
+        username: s_login,
+        password: s_pw,
+        url: s_url,
+        notes: "",
+        totp_uri: "",
+        tags: [],
+        favorite: false,
+        autotype_enabled: true,
+        autotype_sequence: "",
+        auto_submit: false,
+        custom_fields: [],
+        created_secs: now,
+        modified_secs: now,
+        expires: false,
+        in_recycle_bin: false,
+        history: []
+      })
+      v.dirty = true
+    inner = json.obj [
+      json.kv "count" "1",
       json.kv "nonce" nonce_out_b64,
       json.kv "success" "true",
       json.kv "hash" db_hash,
@@ -521,8 +638,15 @@ def browser_server_poll inout srv:BrowserServer inout v:core_vault.Vault unlocke
           ffi.write_u8 buf n 0
           ffi.read_cstr buf
         jv = core_json.parse_json req
-        if (core_json.j_str_or (core_json.j_get jv "action") "") == "lock-database"
+        req_act = core_json.j_str_or (core_json.j_get jv "action") ""
+        if req_act == "lock-database"
           sig = "lock"
+        elif req_act == "restart-app"
+          exec_bin = core_json.j_str_or (core_json.j_get jv "exec") ""
+          sig = "restart:$exec_bin"
+        elif req_act == "raise-window"
+          is_at = core_json.j_bool_or (core_json.j_get jv "autotype") false
+          sig = if is_at then "raise:autotype" else "raise"
         resp = _handle_browser_json srv req v unlocked
         if not resp.is_empty
           w = unsafe

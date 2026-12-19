@@ -102,7 +102,7 @@ def _connect_latch -> i64
   candidates.push "/tmp/org.keepassxc.KeePassXC.BrowserServer"
   for p in candidates
     if fs.path_exists p
-      fd = net.unix_connect p 250
+      fd = net.unix_connect p 15000
       if fd >= 0
         return fd
   -1

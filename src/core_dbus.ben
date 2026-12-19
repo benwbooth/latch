@@ -1,7 +1,9 @@
 ## Pure-BenLang Native D-Bus (`libdbus-1.so.3`) FFI Helpers for Latch
 ## Replaces all `busctl`, `secret-tool`, `fprintd-verify`, and `pkcheck` CLI calls
 ## with direct `libdbus-1.so.3` + `dbus.ben` FFI.
+import env
 import ffi
+import fs
 import dbus
 import string
 
@@ -19,6 +21,13 @@ def _dbus_get_bus h:i64 system_bus:bool -> i64
   mut bus_type: i64 = 0
   if system_bus
     bus_type = 1
+    ## Nix/benOS libdbus may embed a package-store socket path; point it at the real system bus.
+    addr = env.get_env_or "DBUS_SYSTEM_BUS_ADDRESS" ""
+    if addr.is_empty
+      if fs.path_exists "/run/dbus/system_bus_socket"
+        env.set_env "DBUS_SYSTEM_BUS_ADDRESS" "unix:path=/run/dbus/system_bus_socket"
+      elif fs.path_exists "/var/run/dbus/system_bus_socket"
+        env.set_env "DBUS_SYSTEM_BUS_ADDRESS" "unix:path=/var/run/dbus/system_bus_socket"
   unsafe
     fn_bus = ffi.dlsym h "dbus_bus_get"
     fn_err_init = ffi.dlsym h "dbus_error_init"
@@ -235,6 +244,44 @@ def dbus_call_sx_str system_bus:bool dest:String path:String iface:String method
         _dbus_unref h msg
   out
 
+## Call a D-Bus method taking `(s, s)` (two strings) and returning `s`.
+def dbus_call_ss_str system_bus:bool dest:String path:String iface:String method:String arg_s1:String arg_s2:String timeout_ms:i64 -> String
+  h = _dbus_open_lib
+  if h == 0
+    return ""
+  conn = _dbus_get_bus h system_bus
+  if conn == 0
+    return ""
+  mut out = ""
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_init_app = ffi.dlsym h "dbus_message_iter_init_append"
+    fn_basic = ffi.dlsym h "dbus_message_iter_append_basic"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    if fn_new != 0 and fn_init_app != 0 and fn_basic != 0 and fn_iter_init != 0
+      msg = ffi.call4 fn_new (ffi.cstr dest) (ffi.cstr path) (ffi.cstr iface) (ffi.cstr method)
+      if msg != 0
+        iter = ffi.alloc 128
+        sbox = ffi.alloc 8
+        _ = ffi.call2 fn_init_app msg iter
+        ffi.write_i64 sbox 0 (ffi.cstr arg_s1)
+        _ = ffi.call3 fn_basic iter 115 sbox
+        ffi.write_i64 sbox 0 (ffi.cstr arg_s2)
+        _ = ffi.call3 fn_basic iter 115 sbox
+        ffi.free sbox
+        ffi.free iter
+        reply = _dbus_send_block h conn msg timeout_ms
+        if reply != 0
+          if _dbus_is_return h reply
+            riter = ffi.alloc 128
+            has_arg = (ffi.call2 fn_iter_init reply riter) & 4294967295
+            if has_arg != 0
+              out = _dbus_read_str_from_iter h riter
+            ffi.free riter
+          _dbus_unref h reply
+        _dbus_unref h msg
+  out
+
 ## Call a D-Bus method taking `(s, b)` (string + bool) and returning `s`.
 def dbus_call_sb_str system_bus:bool dest:String path:String iface:String method:String arg_s:String arg_b:bool timeout_ms:i64 -> String
   h = _dbus_open_lib
@@ -422,7 +469,7 @@ def _secret_close_session h:i64 conn:i64 sess_path:String -> ()
         _dbus_unref h msg
   ()
 
-def _secret_search_items h:i64 conn:i64 vault_path:String include_locked:bool -> Array[String]
+def _secret_search_items_for h:i64 conn:i64 app_id:String kind_val:String vault_path:String include_locked:bool -> Array[String]
   mut paths: Array[String] = []
   unsafe
     fn_new = ffi.dlsym h "dbus_message_new_method_call"
@@ -440,7 +487,9 @@ def _secret_search_items h:i64 conn:i64 vault_path:String include_locked:bool ->
         dict_it = ffi.alloc 128
         _ = ffi.call2 fn_init_app msg iter
         _ = ffi.call4 fn_open iter 97 (ffi.cstr "{ss}") dict_it
-        _append_ss h dict_it "application" "latch"
+        _append_ss h dict_it "application" app_id
+        if not kind_val.is_empty
+          _append_ss h dict_it "kind" kind_val
         if not vault_path.is_empty
           _append_ss h dict_it "vault" vault_path
         _ = ffi.call2 fn_close iter dict_it
@@ -475,6 +524,24 @@ def _secret_search_items h:i64 conn:i64 vault_path:String include_locked:bool ->
           _dbus_unref h reply
         _dbus_unref h msg
   paths
+
+def _secret_search_items h:i64 conn:i64 vault_path:String include_locked:bool -> Array[String]
+  primary = _secret_search_items_for h conn "io.github.benwbooth.latch" "vault-password" vault_path include_locked
+  if not primary.is_empty
+    return primary
+  _secret_search_items_for h conn "latch" "" vault_path include_locked
+
+def secret_service_has_item vault_path:String -> bool
+  if vault_path.is_empty
+    return false
+  h = _dbus_open_lib
+  if h == 0
+    return false
+  conn = _dbus_get_bus h false
+  if conn == 0
+    return false
+  items = _secret_search_items h conn vault_path false
+  not items.is_empty
 
 def secret_service_available -> bool
   dbus.dbus_ping_session "org.freedesktop.secrets" "/org/freedesktop/secrets"
@@ -522,7 +589,8 @@ def secret_service_store label:String vault_path:String pw:String -> bool
         _ = ffi.call3 fn_basic ent 115 sbox
         _ = ffi.call4 fn_open ent 118 (ffi.cstr "a{ss}") vit
         _ = ffi.call4 fn_open vit 97 (ffi.cstr "{ss}") attrs
-        _append_ss h attrs "application" "latch"
+        _append_ss h attrs "application" "io.github.benwbooth.latch"
+        _append_ss h attrs "kind" "vault-password"
         _append_ss h attrs "vault" vault_path
         _ = ffi.call2 fn_close vit attrs
         _ = ffi.call2 fn_close ent vit
@@ -665,7 +733,13 @@ def secret_service_clear -> bool
   conn = _dbus_get_bus h false
   if conn == 0
     return false
-  items = _secret_search_items h conn "" true
+  items1 = _secret_search_items_for h conn "io.github.benwbooth.latch" "vault-password" "" true
+  items2 = _secret_search_items_for h conn "latch" "" "" true
+  mut items: Array[String] = []
+  for it1 in items1
+    items.push it1
+  for it2 in items2
+    items.push it2
   mut cleared = true
   unsafe
     fn_new = ffi.dlsym h "dbus_message_new_method_call"
@@ -764,6 +838,33 @@ def polkit_check_authorization action_id:String timeout_ms:i64 -> bool
   authorized
 
 ## ── Native fprintd (`net.reactivated.Fprint`) over `libdbus-1.so.3` (system bus) ──
+
+## True only when fprintd has a default fingerprint device available.
+def fprintd_available -> bool
+  h = _dbus_open_lib
+  if h == 0
+    return false
+  conn = _dbus_get_bus h true
+  if conn == 0
+    return false
+  mut ok = false
+  unsafe
+    fn_new = ffi.dlsym h "dbus_message_new_method_call"
+    fn_iter_init = ffi.dlsym h "dbus_message_iter_init"
+    if fn_new != 0 and fn_iter_init != 0
+      m_get = ffi.call4 fn_new (ffi.cstr "net.reactivated.Fprint") (ffi.cstr "/net/reactivated/Fprint/Manager") (ffi.cstr "net.reactivated.Fprint.Manager") (ffi.cstr "GetDefaultDevice")
+      if m_get != 0
+        r_get = _dbus_send_block h conn m_get 3000
+        if r_get != 0
+          if _dbus_is_return h r_get
+            riter = ffi.alloc 128
+            if ((ffi.call2 fn_iter_init r_get riter) & 4294967295) != 0
+              dev_path = _dbus_read_str_from_iter h riter
+              ok = not dev_path.is_empty
+            ffi.free riter
+          _dbus_unref h r_get
+        _dbus_unref h m_get
+  ok
 
 def fprintd_verify timeout_ms:i64 -> bool
   h = _dbus_open_lib

@@ -49,6 +49,8 @@ struct AppState
   uv_keyfile_path: String
   uv_show_pass: bool
   uv_remember_keyring: bool
+  uv_quick_ready: bool
+  uv_password_mode: bool
   uv_error: String
 
   ## Inline entry editor draft state
@@ -168,6 +170,10 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
     if not v.entries.is_empty
       sel_uuid = v.entries[0].uuid
 
+  mut quick_ready = false
+  if (not unlocked) and (not uv_path.is_empty) and (settings.quick_unlock or settings.save_password_in_keyring) and core_services.keyring_supported
+    quick_ready = core_services.keyring_has_password uv_path
+
   mut st = AppState {
     should_quit: false,
     unlocked,
@@ -206,6 +212,8 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
     uv_keyfile_path: uv_kf,
     uv_show_pass: false,
     uv_remember_keyring: settings.save_password_in_keyring,
+    uv_quick_ready: quick_ready,
+    uv_password_mode: false,
     uv_error: "",
     draft_uuid: "",
     draft_group_uuid: "",
@@ -290,7 +298,7 @@ def app_state_new sample_mode:bool open_vault_path:String -> AppState
     fp_error: ""
   }
   if unlocked
-    st.focused_field = "search"
+    st.focused_field = ""
   open_sh = env.get_env_or "LATCH_OPEN_SHEET" ""
   if not open_sh.is_empty
     if open_sh == "menu"
@@ -327,16 +335,16 @@ def clear_toast inout st:AppState -> ()
 
 def sidebar_width win_w:i64 -> i64
   mut w = (win_w * 23) / 100
-  if w > 218
-    w = 218
+  if w > 236
+    w = 236
   if w < 176
     w = 176
   w
 
 def entry_list_width win_w:i64 -> i64
   mut w = (win_w * 29) / 100
-  if w > 280
-    w = 280
+  if w > 309
+    w = 309
   if w < 224
     w = 224
   w

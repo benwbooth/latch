@@ -23,11 +23,39 @@ def build_unlock_view st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_
     ],
     ui.Spacer flex=1
   ]
+  compact_unlock = st.uv_quick_ready and (not st.uv_password_mode)
+  mut vault_label = "KeePass-compatible vault with native cloud sync"
+  if compact_unlock and (not st.uv_vault_path.trim.is_empty)
+    vparts = st.uv_vault_path.trim.split "/"
+    if not vparts.is_empty
+      vault_label = vparts[vparts.length - 1]
   hdr_text = ui.Column spacing=3 pad=0 flex=1 children=[
     ui.Label text="Latch" size=21 bold=true height=26 fg=th.fg,
-    ui.Label text="KeePass-compatible vault with native cloud sync" size=12 height=18 fg=th.fg_sec
+    ui.Label text=vault_label size=12 height=18 fg=th.fg_sec
   ]
   children.push (ui.Row spacing=14 pad=0 height=52 children=[badge, hdr_text])
+
+  if compact_unlock
+    if not st.uv_error.is_empty
+      children.push (ui.WrapLabel text=st.uv_error size=12 bold=false fg=th.danger)
+    children.push (ui.Button text="Unlock" width=(card_w - 40) height=38 radius=19 size=14 bold=true primary=true enabled=true action="unlock:quick")
+    children.push (ui.Row spacing=0 pad=0 height=30 children=[
+      ui.Spacer flex=1,
+      ui.Button text="Enter Password" height=28 pad=14 radius=14 size=12 has_bg=false has_fg=true fg=th.fg_sec action="unlock:toggle_pw_mode",
+      ui.Spacer flex=1
+    ])
+    card = ui.Card pad=20 spacing=12 width=card_w radius=16 bg=th.glass_bg border=th.glass_rim children=children
+    centered_card = ui.Row spacing=0 pad=0 children=[ui.Spacer flex=1, card, ui.Spacer flex=1]
+    mut v_pad = (win_h - 210) / 2
+    if v_pad < 24
+      v_pad = 24
+    return ui.Column spacing=0 pad=0 flex=1 has_bg=true bg=th.window_bg children=[
+      ui.Scroll scroll_y=0 pad=0 spacing=0 flex=1 children=[
+        ui.Row spacing=0 pad=0 height=v_pad children=[],
+        centered_card,
+        ui.Row spacing=0 pad=0 height=v_pad children=[]
+      ]
+    ]
 
   ## Recent Vaults pills
   if not st.settings.recent_vaults.is_empty
@@ -75,7 +103,9 @@ def build_unlock_view st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_
 
   if core_services.keyring_supported and (st.settings.save_password_in_keyring or st.settings.quick_unlock)
     mut hint_txt = "Unlock once with your master password or keyfile to enable quick unlock for this session."
-    if st.settings.save_password_in_keyring
+    if st.uv_quick_ready
+      hint_txt = "Password saved in login keychain — click Unlock or press Enter for quick unlock."
+    elif st.settings.save_password_in_keyring
       hint_txt = "Unlock once with your master password to save it in your login keychain for quick unlock."
     children.push (ui.WrapLabel text=hint_txt size=11 fg=th.fg_sec)
 
@@ -114,14 +144,18 @@ def build_unlock_view st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_
     children.push (ui.WrapLabel text=st.uv_error size=12 bold=false fg=th.danger)
 
   ## Primary Unlock pill button (+ Quick Unlock when keychain/quick_unlock enabled)
-  can_unlock = (not st.uv_vault_path.trim.is_empty) and ((not st.uv_password.is_empty) or (not st.uv_keyfile_path.trim.is_empty))
+  can_unlock = (not st.uv_vault_path.trim.is_empty) and ((not st.uv_password.is_empty) or (not st.uv_keyfile_path.trim.is_empty) or st.uv_quick_ready)
   if can_unlock
     children.push (ui.Button text="Unlock" width=(card_w - 40) height=36 radius=18 size=14 bold=true primary=true enabled=true action="unlock:submit")
   else
-    children.push (ui.Button text="Unlock" width=(card_w - 40) height=36 radius=18 size=14 bold=true primary=true enabled=false has_bg=true bg=(ui.color_rgb 22 72 128) has_fg=true fg=(ui.color_rgb 255 255 255) action="unlock:submit")
+    children.push (ui.Button text="Unlock" width=(card_w - 40) height=36 radius=18 size=14 bold=true primary=true enabled=true has_bg=true bg=(ui.color_rgb 22 72 128) has_fg=true fg=(ui.color_rgb 190 215 245) action="unlock:submit")
 
-  if core_services.keyring_supported and (st.settings.quick_unlock or st.settings.save_password_in_keyring) and (not st.uv_vault_path.trim.is_empty)
-    children.push (ui.Button text="Quick Unlock (Keychain)" width=(card_w - 40) height=32 radius=16 size=12 has_bg=true bg=th.field_bg has_fg=true fg=th.accent action="unlock:quick")
+  if st.uv_quick_ready
+    children.push (ui.Row spacing=0 pad=0 height=30 children=[
+      ui.Spacer flex=1,
+      ui.Button text="Use Quick Unlock" height=28 pad=14 radius=14 size=12 has_bg=false has_fg=true fg=th.accent action="unlock:toggle_pw_mode",
+      ui.Spacer flex=1
+    ])
 
   children.push (ui.Divider)
 
@@ -142,16 +176,19 @@ def build_unlock_view st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_
     ui.Spacer flex=1
   ]
 
-  mut top_pad: i64 = 16
-  if win_h > 600
-    top_pad = (win_h - 560) / 2
-    if top_pad < 16
-      top_pad = 16
-    if top_pad > 80
-      top_pad = 80
+  mut est_card_h: i64 = 480
+  if not st.settings.recent_vaults.is_empty
+    est_card_h += 96
+  if not st.uv_error.is_empty
+    est_card_h += 24
+  mut v_pad = (win_h - est_card_h) / 2
+  if v_pad < 20
+    v_pad = 20
 
   ui.Column spacing=0 pad=0 flex=1 has_bg=true bg=th.window_bg children=[
-    ui.Scroll scroll_y=st.scroll_unlock_y pad=top_pad spacing=0 flex=1 children=[
-      centered_card
+    ui.Scroll scroll_y=st.scroll_unlock_y pad=0 spacing=0 flex=1 children=[
+      ui.Row spacing=0 pad=0 height=v_pad children=[],
+      centered_card,
+      ui.Row spacing=0 pad=0 height=v_pad children=[]
     ]
   ]

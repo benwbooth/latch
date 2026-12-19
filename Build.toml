@@ -2,4 +2,20 @@
 name = "latch_ben"
 version = "0.1.0"
 entry = "src/main.ben"
-backend = "cpp"
+backend = "llvm"
+
+[link]
+libs = ["wayland-client", "dbus-1"]
+
+# ── Apps: `ben dev` watches, builds, installs and launches these (see `ben dev help`) ──
+
+[[app]]
+id = "latch"
+name = "Latch"
+comment = "KeePass-compatible password manager with native cloud sync (dev build)"
+bin = "latch"
+entry = "src/main.ben"
+icon = "icons/latch.svg"
+categories = "Utility;Security;"
+mime = "application/x-keepass2;"
+restart_cmd = "\"$installed\" --restart"

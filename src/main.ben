@@ -4,9 +4,13 @@
 ## SettingsSheet, AppMenu, ui.hearth_light, argon2, generate_passphrase, sync_vault,
 ## BrowserServer, perform_autotype, harden_process, email_codes, totp, keyfile, passphrase.
 import ui
+import ui_anim
 import env
 import ffi
+import fs
+import net
 import string
+import core_paths
 import core_global_menu
 import core_security
 import core_vault
@@ -90,8 +94,7 @@ def run_latch -> i64
     elif a == "--lock"
       return cli.run_cli "lock" []
     elif a == "--restart"
-      print "latch: no running Latch to restart"
-      return 1
+      return cli.run_cli "restart" []
     elif a == "--sample"
       sample_mode = true
     elif a == "--autotype"
@@ -111,6 +114,17 @@ def run_latch -> i64
       open_vault = a
     i += 1
 
+  ## Single-instance raise-or-run: if Latch is already running, raise its existing window and exit 0
+  if shot_file.is_empty and (not sample_mode)
+    sock_path = core_paths.browser_socket_path
+    if not sock_path.is_empty and (fs.path_exists sock_path)
+      cfd = net.unix_connect sock_path 250
+      if cfd >= 0
+        at_s = if open_autotype then "true" else "false"
+        _ = net.unix_write cfd "{\"action\":\"raise-window\",\"autotype\":$at_s}"
+        net.unix_close cfd
+        return 0
+
   mut st = ui_state.app_state_new sample_mode open_vault
   if open_autotype
     st.qat_query = autotype_query
@@ -126,46 +140,109 @@ def run_latch -> i64
   if ui.window_open_app "Latch" "io.github.benwbooth.Latch" true
     init_w = ui.window_width
     init_h = ui.window_height
-    if init_w >= 640 and init_h >= 440
+    if init_w >= 320 and init_h >= 240
       win_w = init_w
       win_h = init_h
+    mut last_scale = ui.window_scale
     canvas = ui.canvas_new win_w win_h
+    ui.canvas_resize canvas win_w win_h
 
     mut gm = core_global_menu.global_menu_empty
     mut bsrv = core_browser.browser_server_new
     if shot_file.is_empty
       gm = core_global_menu.global_menu_start (ui_app.build_global_menu_spec st)
-      if st.settings.browser_integration
-        _ = core_browser.browser_server_start bsrv st.settings.keepassxc_compat_socket
+      _ = core_browser.browser_server_start bsrv st.settings.keepassxc_compat_socket
+
+    dbg = not (env.get_env_or "LATCH_DEBUG" "").is_empty
+    mut dirty = true
+    mut last_sec = time_unix_secs
+    mut tree = ui_app.build_window_tree st win_w win_h
 
     while not st.should_quit
+      was_unlocked = st.unlocked
+      had_toast = not st.toast_msg.is_empty
       ui_app.handle_tick st
+      if st.unlocked != was_unlocked or ((not st.toast_msg.is_empty) != had_toast)
+        dirty = true
       if gm.active
         gm_act = core_global_menu.global_menu_poll gm
         if not gm_act.is_empty
           ui_app.dispatch_action st gm_act
-        core_global_menu.global_menu_update gm (ui_app.build_global_menu_spec st)
+          dirty = true
+        if dirty
+          core_global_menu.global_menu_update gm (ui_app.build_global_menu_spec st)
       if bsrv.running
+        was_v_dirty = st.vault.dirty
         bsig = core_browser.browser_server_poll bsrv st.vault st.unlocked
+        if st.unlocked and st.vault.dirty and not was_v_dirty
+          if not st.vault.sample_mode
+            _ = core_vault.vault_save st.vault
+          dirty = true
         if bsig == "lock" and st.unlocked
           ui_app.dispatch_action st "vault:lock"
+          dirty = true
+        elif bsig == "raise" or bsig == "raise:autotype"
+          if bsig == "raise:autotype" and st.unlocked
+            st.active_sheet = "quick_autotype"
+            st.focused_field = "qat_query"
+          dirty = true
+        elif bsig.starts_with "restart:"
+          if st.unlocked and (not st.vault.sample_mode) and st.vault.dirty
+            _ = core_vault.vault_save st.vault
+          core_browser.browser_server_stop bsrv
+          mut target_bin = bsig[8:].trim
+          if target_bin.is_empty
+            target_bin = "/home/ben/.local/bin/latch"
+          unsafe
+            lh = ffi.dlopen "libc.so.6"
+            if lh != 0
+              fn_execv = ffi.dlsym lh "execv"
+              if fn_execv != 0
+                argv_p = ffi.alloc 16
+                ffi.write_i64 argv_p 0 (ffi.cstr target_bin)
+                ffi.write_i64 argv_p 8 0
+                _ = ffi.call2 fn_execv (ffi.cstr target_bin) argv_p
+          st.should_quit = true
 
-      tree = ui_app.build_window_tree st win_w win_h
-      ui.render_tree_hovered canvas tree st.hovered_action
-      _ = ui.window_present canvas
+      if dirty
+        ui.repaint_begin_frame
+        tree = ui_app.build_window_tree st win_w win_h
+        ui.render_tree_hovered canvas tree st.hovered_action
+        _ = ui.window_present canvas
+        dirty = false
 
-      ev = ui.window_wait_event_timeout 1000
+      mut wait_ms: i64 = 1000
+      if bsrv.running
+        wait_ms = 120
+      anim_ms = ui_anim.next_repaint_timeout_ms
+      if anim_ms >= 0 and anim_ms < wait_ms
+        wait_ms = anim_ms
+      ev = ui.window_wait_event_timeout wait_ms
       if ev == -1
         ui_app.dispatch_action st "window:close"
+      elif ev == 0
+        if anim_ms >= 0
+          dirty = true
+        cur_sec = time_unix_secs
+        if st.unlocked and cur_sec != last_sec
+          last_sec = cur_sec
+          sel_opt = ui_state.selected_entry st
+          if sel_opt.is_some and (not sel_opt.unwrap.totp_uri.trim.is_empty)
+            dirty = true
       elif ev == 1
         mx = ui.mouse_x
         my = ui.mouse_y
         act = ui.hit_test tree mx my
+        if dbg
+          print "latch-dbg: click (${mx},${my}) win=(${win_w}x${win_h}) act='${act}'"
         if act.is_empty
-          st.menu_open = false
-          st.ctx_menu_open = false
+          if st.menu_open or st.ctx_menu_open
+            st.menu_open = false
+            st.ctx_menu_open = false
+            dirty = true
         else
           ui_app.dispatch_action st act
+          dirty = true
       elif ev == 6
         mx = ui.mouse_x
         my = ui.mouse_y
@@ -176,17 +253,27 @@ def run_latch -> i64
           st.ctx_y = my
           st.ctx_menu_open = true
           st.menu_open = false
+          dirty = true
       elif ev == 5
-        st.hovered_action = ui.hit_test tree ui.mouse_x ui.mouse_y
+        mut nhov = ui.hit_test tree ui.mouse_x ui.mouse_y
+        if nhov == "menu:noop" or nhov == "ctx:noop" or nhov == "sheet:noop"
+          nhov = ""
+        if nhov != st.hovered_action
+          st.hovered_action = nhov
+          dirty = true
       elif ev == 2
         nw = ui.window_width
         nh = ui.window_height
-        if nw >= 640 and nh >= 440
+        nsc = ui.window_scale
+        if nw >= 320 and nh >= 240 and (nw != win_w or nh != win_h or nsc != last_scale)
           win_w = nw
           win_h = nh
+          last_scale = nsc
           ui.canvas_resize canvas win_w win_h
+          dirty = true
       elif ev == 3
         ui_app.handle_scroll st ui.mouse_x ui.ui_scroll_dy win_w
+        dirty = true
       elif ev == 4
         mut mods: i64 = 0
         unsafe
@@ -194,6 +281,7 @@ def run_latch -> i64
           if wl_p != 0
             mods = ffi.read_i64 wl_p (36 * 8)
         ui_app.handle_key_event st ui.key_code ui.key_char mods
+        dirty = true
     core_browser.browser_server_stop bsrv
   else
     print "latch-ben: ${st.vault.entries.length} vault entries ready"

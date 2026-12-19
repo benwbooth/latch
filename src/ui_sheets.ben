@@ -46,85 +46,109 @@ def _sheet_wrap title:String width:i64 pref_h:i64 win_w:i64 win_h:i64 th:ui_them
   panel = ui.Card pad=18 spacing=10 width=cw height=sh radius=16 bg=th.glass_menu_bg border=th.glass_rim action="sheet:noop" children=ch
   ui.Popup x=px y=py width=cw dismiss_action="sheet:close" children=[panel]
 
-def _menu_item text:String action:String th:ui_theme.LatchTheme shortcut:String="" -> ui.El
-  mut ch: Array[ui.El] = [
-    ui.Label text=text size=12 height=18 flex=1 fg=th.fg
-  ]
+def _fade_color c:ui.Color alpha:i64 -> ui.Color
+  mut a = (c.a * alpha) / 255
+  if a < 0
+    a = 0
+  if a > 255
+    a = 255
+  ui.rgba c.r c.g c.b a
+
+def _menu_item text:String action:String th:ui_theme.LatchTheme shortcut:String="" alpha:i64=255 interactive:bool=true -> ui.El
+  mut lbl = text
   if not shortcut.is_empty
-    ch.push (ui.Label text=shortcut size=10 height=16 align=2 fg=th.fg_tert)
-  ui.Row spacing=8 pad=8 height=26 radius=7 has_bg=true bg=(ui.rgba 0 0 0 0) action=action children=ch
+    lbl = "$text    $shortcut"
+  mut eff_act = action
+  if not interactive
+    eff_act = ""
+  mut mi = ui.MenuItem text=lbl action=eff_act checked=false enabled=interactive size=14 letter_spacing=-9
+  mi.fg = _fade_color th.fg alpha
+  mi.has_fg = true
+  mi
 
-def _menu_sep th:ui_theme.LatchTheme -> ui.El
-  ui.Row spacing=0 pad=0 height=1 has_bg=true bg=th.separator children=[]
+def _menu_sep th:ui_theme.LatchTheme alpha:i64=255 -> ui.El
+  ui.Column spacing=0 pad=4 children=[
+    ui.Row spacing=0 pad=0 height=1 has_bg=true bg=(_fade_color th.separator alpha) children=[]
+  ]
 
-def build_app_menu st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
-  mut menu_x = win_w - 284
+def build_app_menu st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 alpha:i64=255 -> ui.El
+  mut menu_x = win_w - 280
   if menu_x < 12
     menu_x = 12
+  inter = st.menu_open
   mut items: Array[ui.El] = [
-    _menu_item "Settings…" "menu:settings" th "Ctrl+,",
-    _menu_item "Password Generator…" "menu:gen" th "Ctrl+G",
-    _menu_item "Browser Integration…" "menu:browser" th,
-    _menu_item "Global Hotkeys & Auto-Type…" "menu:autotype_cfg" th,
-    _menu_sep th,
-    _menu_item "New Vault…" "menu:new_vault" th,
-    _menu_item "Open from Cloud…" "menu:open_cloud" th
+    _menu_item "Settings…" "menu:settings" th "Ctrl+," alpha inter,
+    _menu_item "Password Generator…" "menu:gen" th "Ctrl+G" alpha inter,
+    _menu_item "Browser Integration…" "menu:browser" th "" alpha inter,
+    _menu_item "Global Hotkeys & Auto-Type…" "menu:autotype_cfg" th "" alpha inter,
+    _menu_sep th alpha,
+    _menu_item "New Vault…" "menu:new_vault" th "" alpha inter,
+    _menu_item "Open from Cloud…" "menu:open_cloud" th "" alpha inter
   ]
   if st.unlocked
     has_sel = (ui_state.selected_entry st).is_some
     has_link = (core_config.settings_get_cloud_link st.settings st.vault.path).is_some
-    items.push (_menu_sep th)
-    items.push (_menu_item "New Entry" "menu:new_entry" th "Ctrl+N")
+    items.push (_menu_sep th alpha)
+    items.push (_menu_item "New Entry" "menu:new_entry" th "Ctrl+N" alpha inter)
     if has_sel
-      items.push (_menu_item "Edit Entry" "menu:edit_entry" th "Ctrl+E")
-      items.push (_menu_item "Copy Username" "menu:copy_user" th "Ctrl+B")
-      items.push (_menu_item "Copy Password" "menu:copy_pass" th "Ctrl+C")
-    items.push (_menu_item "New Group…" "menu:new_group" th)
-    items.push (_menu_item "Cloud Sync Settings…" "menu:cloud" th)
+      items.push (_menu_item "Edit Entry" "menu:edit_entry" th "Ctrl+E" alpha inter)
+      items.push (_menu_item "Copy Username" "menu:copy_user" th "Ctrl+B" alpha inter)
+      items.push (_menu_item "Copy Password" "menu:copy_pass" th "Ctrl+C" alpha inter)
+    items.push (_menu_item "New Group…" "menu:new_group" th "" alpha inter)
+    items.push (_menu_item "Cloud Sync Settings…" "menu:cloud" th "" alpha inter)
     if has_link
-      items.push (_menu_item "Sync Cloud Now" "cloud:sync_now" th "Ctrl+S")
-    items.push (_menu_item "Quick Auto-Type Picker…" "menu:quick_at" th "Ctrl+Shift+A")
-    items.push (_menu_item "Check Logins…" "menu:check_logins" th)
-    items.push (_menu_item "Enable Auto-Type Everywhere…" "menu:autotype_all" th)
-    items.push (_menu_sep th)
-    items.push (_menu_item "Lock Vault" "menu:lock" th "Ctrl+L")
-  items.push (_menu_sep th)
-  items.push (_menu_item "Quit Latch" "app:quit" th "Ctrl+Q")
+      items.push (_menu_item "Sync Cloud Now" "cloud:sync_now" th "Ctrl+S" alpha inter)
+    items.push (_menu_item "Quick Auto-Type Picker…" "menu:quick_at" th "Ctrl+Shift+A" alpha inter)
+    items.push (_menu_item "Check Logins…" "menu:check_logins" th "" alpha inter)
+    items.push (_menu_item "Enable Auto-Type Everywhere…" "menu:autotype_all" th "" alpha inter)
+    items.push (_menu_sep th alpha)
+    items.push (_menu_item "Lock Vault" "menu:lock" th "Ctrl+L" alpha inter)
+  items.push (_menu_sep th alpha)
+  items.push (_menu_item "Quit Latch" "app:quit" th "Ctrl+Q" alpha inter)
   mut max_h = win_h - 60
   if max_h < 200
     max_h = 200
-  mut est_h = items.length * 28 + 16
-  mut panel = ui.Card pad=6 spacing=2 width=268 radius=12 bg=th.glass_menu_bg border=th.glass_rim action="menu:noop" children=items
+  mut est_h = items.length * 28 + 12
+  mut card_act = "menu:noop"
+  mut dismiss_act = "menu:close"
+  if not inter
+    card_act = ""
+    dismiss_act = ""
+  bg_c = _fade_color th.glass_menu_bg alpha
+  rim_c = _fade_color th.glass_rim alpha
+  mut panel = ui.Card pad=5 spacing=1 width=276 radius=14 bg=bg_c border=rim_c action=card_act children=items
   if est_h > max_h
-    panel = ui.Card pad=6 spacing=0 width=268 height=max_h radius=12 bg=th.glass_menu_bg border=th.glass_rim action="menu:noop" children=[
-      ui.Scroll scroll_y=st.scroll_menu_y pad=0 spacing=2 flex=1 children=items
+    panel = ui.Card pad=5 spacing=0 width=276 height=max_h radius=14 bg=bg_c border=rim_c action=card_act children=[
+      ui.Scroll scroll_y=st.scroll_menu_y pad=0 spacing=1 flex=1 children=items
     ]
-  ui.Popup x=menu_x y=50 width=268 dismiss_action="menu:close" children=[panel]
+  slide_y = 52 - ((255 - alpha) * 6) / 255
+  ui.Popup x=menu_x y=slide_y width=276 dismiss_action=dismiss_act children=[panel]
 
-def build_entry_context_menu st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 -> ui.El
+def build_entry_context_menu st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 win_h:i64 alpha:i64=255 -> ui.El
   sel_opt = ui_state.selected_entry st
   if sel_opt.is_none
-    return ui.Popup x=st.ctx_x y=st.ctx_y width=210 dismiss_action="ctx:close" children=[]
+    return ui.Popup x=st.ctx_x y=st.ctx_y width=216 dismiss_action="ctx:close" children=[]
   e = sel_opt.unwrap
+  inter = st.ctx_menu_open
   mut items: Array[ui.El] = [
-    _menu_item "Copy Username" "ctx:copy_user:${e.uuid}" th "Ctrl+B",
-    _menu_item "Copy Password" "ctx:copy_pass:${e.uuid}" th "Ctrl+C"
+    _menu_item "Copy Username" "ctx:copy_user:${e.uuid}" th "Ctrl+B" alpha inter,
+    _menu_item "Copy Password" "ctx:copy_pass:${e.uuid}" th "Ctrl+C" alpha inter
   ]
   if not e.totp_uri.trim.is_empty
-    items.push (_menu_item "Copy 2FA Code" "ctx:copy_totp:${e.uuid}" th "Ctrl+T")
+    items.push (_menu_item "Copy 2FA Code" "ctx:copy_totp:${e.uuid}" th "Ctrl+T" alpha inter)
   if not e.url.trim.is_empty
-    items.push (_menu_item "Copy Website URL" "ctx:copy_url:${e.uuid}" th "Ctrl+U")
-    items.push (_menu_item "Open Website" "ctx:open_url:${e.uuid}" th)
-  items.push (_menu_sep th)
-  items.push (_menu_item "Auto-Type" "ctx:autotype:${e.uuid}" th)
-  items.push (_menu_item "Edit Entry" "ctx:edit:${e.uuid}" th "Ctrl+E")
-  items.push (_menu_sep th)
+    items.push (_menu_item "Copy Website URL" "ctx:copy_url:${e.uuid}" th "Ctrl+U" alpha inter)
+    items.push (_menu_item "Open Website" "ctx:open_url:${e.uuid}" th "" alpha inter)
+  items.push (_menu_sep th alpha)
+  items.push (_menu_item "Auto-Type" "ctx:autotype:${e.uuid}" th "" alpha inter)
+  items.push (_menu_item "Edit Entry" "ctx:edit:${e.uuid}" th "Ctrl+E" alpha inter)
+  items.push (_menu_sep th alpha)
   if e.in_recycle_bin
-    items.push (_menu_item "Restore from Trash" "ctx:restore:${e.uuid}" th)
-    items.push (_menu_item "Delete Permanently…" "ctx:delete:${e.uuid}" th)
+    items.push (_menu_item "Restore from Trash" "ctx:restore:${e.uuid}" th "" alpha inter)
+    items.push (_menu_item "Delete Permanently…" "ctx:delete:${e.uuid}" th "" alpha inter)
   else
-    items.push (_menu_item "Move to Recycle Bin" "ctx:delete:${e.uuid}" th "Del")
-  est_h = items.length * 26 + 16
+    items.push (_menu_item "Move to Recycle Bin" "ctx:delete:${e.uuid}" th "Del" alpha inter)
+  est_h = items.length * 28 + 12
   mut px = st.ctx_x
   mut py = st.ctx_y
   if px + 232 > win_w
@@ -135,8 +159,16 @@ def build_entry_context_menu st:ui_state.AppState th:ui_theme.LatchTheme win_w:i
     py = win_h - est_h - 8
   if py < 54
     py = 54
-  panel = ui.Card pad=6 spacing=2 width=224 radius=12 bg=th.glass_menu_bg border=th.glass_rim action="ctx:noop" children=items
-  ui.Popup x=px y=py width=224 dismiss_action="ctx:close" children=[panel]
+  mut card_act = "ctx:noop"
+  mut dismiss_act = "ctx:close"
+  if not inter
+    card_act = ""
+    dismiss_act = ""
+  bg_c = _fade_color th.glass_menu_bg alpha
+  rim_c = _fade_color th.glass_rim alpha
+  slide_y = py - ((255 - alpha) * 5) / 255
+  panel = ui.Card pad=5 spacing=1 width=228 radius=14 bg=bg_c border=rim_c action=card_act children=items
+  ui.Popup x=px y=slide_y width=228 dismiss_action=dismiss_act children=[panel]
 
 def _tab_pill label:String active:bool action:String th:ui_theme.LatchTheme -> ui.El
   mut bg = th.field_bg
@@ -516,7 +548,7 @@ def _build_quick_autotype st:ui_state.AppState th:ui_theme.LatchTheme win_w:i64 
       bg = th.accent
       fg = th.accent_text
       sub_fg = ui.rgba 255 255 255 200
-    matches.push (ui.Row spacing=8 pad=8 height=44 radius=8 has_bg=sel bg=bg action="qat:type:${e.uuid}" children=[
+    matches.push (ui.Row spacing=8 pad=8 height=44 radius=11 has_bg=sel bg=bg action="qat:type:${e.uuid}" children=[
       ui.Column spacing=2 pad=0 flex=1 children=[
         ui.Label text=e.title size=13 bold=sel height=18 fg=fg,
         ui.Label text=e.username size=11 height=16 fg=sub_fg

@@ -354,12 +354,13 @@ def test_interactive_actions_shortcuts_and_settings -> ()
   ui_app.dispatch_action st "gen:copy"
   chk_true (st.toast_expires_secs > 0) "gen:copy sets expiring toast"
 
-  ## Settings enforcement: lock_on_close + close_to_tray on window:close vs app:quit
+  ## Settings enforcement: lock_on_close on window:close (quits cleanly when no tray icon is active)
   st.settings.lock_on_close = true
   st.settings.close_to_tray = true
   ui_app.dispatch_action st "window:close"
   chk_true (not st.unlocked) "window:close enforces lock_on_close"
-  chk_true (not st.should_quit) "window:close enforces close_to_tray"
+  chk_true st.should_quit "window:close quits cleanly when no tray icon is active"
+  st.should_quit = false
 
   ## Sleep lock enforcement
   st.unlocked = true

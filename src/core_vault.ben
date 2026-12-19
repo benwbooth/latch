@@ -255,6 +255,33 @@ struct XmlParseRes
   id: i64
   pos: i64
 
+def _xml_find_byte s:String start:i64 target:i64 -> i64
+  n = s.length
+  mut i = start
+  while i < n
+    if (str_byte_at s i) == target
+      return i
+    i += 1
+  -1
+
+def _xml_find_2 s:String start:i64 b0:i64 b1:i64 -> i64
+  n = s.length
+  mut i = start
+  while i + 1 < n
+    if (str_byte_at s i) == b0 and (str_byte_at s (i + 1)) == b1
+      return i
+    i += 1
+  -1
+
+def _xml_find_3 s:String start:i64 b0:i64 b1:i64 b2:i64 -> i64
+  n = s.length
+  mut i = start
+  while i + 2 < n
+    if (str_byte_at s i) == b0 and (str_byte_at s (i + 1)) == b1 and (str_byte_at s (i + 2)) == b2
+      return i
+    i += 1
+  -1
+
 def _xml_skip_prolog s:String pos_in:i64 -> i64
   mut pos = pos_in
   n = s.length
@@ -262,16 +289,16 @@ def _xml_skip_prolog s:String pos_in:i64 -> i64
     c = str_byte_at s pos
     if c == 32 or c == 9 or c == 10 or c == 13
       pos += 1
-    elif pos + 1 < n and (str_byte_at s pos) == 60 and (str_byte_at s (pos + 1)) == 63
-      end_q = string.index_of s[pos:] "?>"
+    elif pos + 1 < n and c == 60 and (str_byte_at s (pos + 1)) == 63
+      end_q = _xml_find_2 s (pos + 2) 63 62
       if end_q < 0
         break
-      pos = pos + end_q + 2
-    elif pos + 3 < n and s[pos:(pos + 4)] == "<!--"
-      end_c = string.index_of s[pos:] "-->"
+      pos = end_q + 2
+    elif pos + 3 < n and c == 60 and (str_byte_at s (pos + 1)) == 33 and (str_byte_at s (pos + 2)) == 45 and (str_byte_at s (pos + 3)) == 45
+      end_c = _xml_find_3 s (pos + 4) 45 45 62
       if end_c < 0
         break
-      pos = pos + end_c + 3
+      pos = end_c + 3
     else
       break
   pos
@@ -315,16 +342,16 @@ def _xml_parse_elem inout nodes:Array[XmlNode] s:String pos_in:i64 -> XmlParseRe
   while pos < n
     if (str_byte_at s pos) == 60
       if pos + 1 < n and (str_byte_at s (pos + 1)) == 47
-        gt = string.index_of s[pos:] ">"
+        gt = _xml_find_byte s (pos + 2) 62
         if gt >= 0
-          pos = pos + gt + 1
+          pos = gt + 1
         else
           pos = n
         break
-      elif pos + 3 < n and s[pos:(pos + 4)] == "<!--"
-        ec = string.index_of s[pos:] "-->"
+      elif pos + 3 < n and (str_byte_at s (pos + 1)) == 33 and (str_byte_at s (pos + 2)) == 45 and (str_byte_at s (pos + 3)) == 45
+        ec = _xml_find_3 s (pos + 4) 45 45 62
         if ec >= 0
-          pos = pos + ec + 3
+          pos = ec + 3
         else
           pos = n
         continue
@@ -337,13 +364,13 @@ def _xml_parse_elem inout nodes:Array[XmlNode] s:String pos_in:i64 -> XmlParseRe
         else
           pos = cr.pos
     else
-      lt = string.index_of s[pos:] "<"
+      lt = _xml_find_byte s pos 60
       if lt < 0
         text_acc += s[pos:]
         pos = n
       else
-        text_acc += s[pos:(pos + lt)]
-        pos = pos + lt
+        text_acc += s[pos:lt]
+        pos = lt
   mut nd = nodes[id]
   nd.text = _xml_unescape text_acc
   nd.children = children
@@ -515,6 +542,32 @@ def _parse_entry_xml inout sc:core_crypto.StreamCipher doc:XmlDoc eid:i64 grp_uu
           })
   e
 
+def _add_assoc_dedup inout v:Vault aid:String akey:String acat:String -> ()
+  if aid.is_empty or akey.is_empty
+    return ()
+  for existing in v.associations
+    if existing.id == aid and existing.key == akey
+      return ()
+  v.associations.push (BrowserAssociation { id: aid, key: akey, created_at: acat })
+  ()
+
+def _parse_custom_data_associations inout v:Vault doc:XmlDoc cd_id:i64 -> ()
+  if cd_id < 0
+    return ()
+  for item_id in doc.nodes[cd_id].children
+    if doc.nodes[item_id].tag == "Item"
+      k = _xml_child_text doc item_id "Key"
+      val_s = _xml_child_text doc item_id "Value"
+      if k == "Latch-Browser-Associations" and not val_s.is_empty
+        jv = core_json.parse_json val_s
+        if (core_json.j_kind jv) == "arr"
+          for a in (core_json.j_items jv)
+            aid = core_json.j_str_or (core_json.j_get a "id") ""
+            akey = core_json.j_str_or (core_json.j_get a "key") ""
+            acat = core_json.j_str_or (core_json.j_get a "created_at") ""
+            _add_assoc_dedup v aid akey acat
+  ()
+
 def _walk_group_xml inout v:Vault inout sc:core_crypto.StreamCipher doc:XmlDoc gid:i64 parent_uuid:String in_rb_parent:bool -> ()
   gn = doc.nodes[gid]
   mut g_uuid = core_crypto.new_uuid
@@ -536,6 +589,8 @@ def _walk_group_xml inout v:Vault inout sc:core_crypto.StreamCipher doc:XmlDoc g
     v.root_uuid = g_uuid
     if v.name.is_empty and (not g_name.is_empty) and g_name != "Root"
       v.name = g_name
+    root_cd_id = _xml_child doc gid "CustomData"
+    _parse_custom_data_associations v doc root_cd_id
   else
     v.groups.push (Group {
       uuid: g_uuid,
@@ -576,26 +631,20 @@ def _parse_inner_xml inout v:Vault xml_str:String is_chacha_stream:bool stream_k
     if not rbu.is_empty
       v.recyclebin_uuid = _b64_to_uuid rbu
     cd_id = _xml_child doc meta_id "CustomData"
-    if cd_id >= 0
-      for item_id in doc.nodes[cd_id].children
-        if doc.nodes[item_id].tag == "Item"
-          k = _xml_child_text doc item_id "Key"
-          val_s = _xml_child_text doc item_id "Value"
-          if k == "Latch-Browser-Associations" and not val_s.is_empty
-            jv = core_json.parse_json val_s
-            if (core_json.j_kind jv) == "arr"
-              for a in (core_json.j_items jv)
-                aid = core_json.j_str_or (core_json.j_get a "id") ""
-                akey = core_json.j_str_or (core_json.j_get a "key") ""
-                acat = core_json.j_str_or (core_json.j_get a "created_at") ""
-                if not aid.is_empty
-                  v.associations.push (BrowserAssociation { id: aid, key: akey, created_at: acat })
+    _parse_custom_data_associations v doc cd_id
 
   rt_id = _xml_child doc doc_id "Root"
   if rt_id >= 0
     rg_id = _xml_child doc rt_id "Group"
     if rg_id >= 0
       _walk_group_xml v sc doc rg_id "" false
+    ## Also read KeePassXC-Browser Settings entries ("KPH: <id>" custom fields)
+    for e in v.entries
+      if e.group_name == "KeePassXC-Browser Settings" or e.title == "KeePassXC-Browser Settings"
+        for cf in e.custom_fields
+          if cf.key.starts_with "KPH: "
+            kid = cf.key[5:].trim
+            _add_assoc_dedup v kid cf.value.trim ""
     dos_id = _xml_child doc rt_id "DeletedObjects"
     if dos_id >= 0
       for did in doc.nodes[dos_id].children
@@ -1033,15 +1082,15 @@ def _serialize_vault_xml inout sc:core_crypto.StreamCipher v:Vault -> String
   out += "<RecycleBinEnabled>${rbe}</RecycleBinEnabled>\n"
   if not v.recyclebin_uuid.is_empty
     out += "<RecycleBinUUID>${_uuid_to_b64 v.recyclebin_uuid}</RecycleBinUUID>\n"
+  out += "</Meta>\n<Root>\n<Group>\n"
+  out += "<UUID>${_uuid_to_b64 v.root_uuid}</UUID>\n"
+  out += "<Name>${_xml_escape v.name}</Name>\n"
   if not v.associations.is_empty
     mut arr_items: Array[String] = []
     for a in v.associations
       arr_items.push "{\"id\":${core_json.q_str a.id},\"key\":${core_json.q_str a.key},\"created_at\":${core_json.q_str a.created_at}}"
     assoc_json = "[${arr_items.join ","}]"
     out += "<CustomData><Item><Key>Latch-Browser-Associations</Key><Value>${_xml_escape assoc_json}</Value></Item></CustomData>\n"
-  out += "</Meta>\n<Root>\n<Group>\n"
-  out += "<UUID>${_uuid_to_b64 v.root_uuid}</UUID>\n"
-  out += "<Name>${_xml_escape v.name}</Name>\n"
   out += _serialize_group_xml sc v v.root_uuid
   out += "</Group>\n"
   if not v.deleted_objects.is_empty

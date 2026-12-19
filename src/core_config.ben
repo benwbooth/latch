@@ -252,10 +252,14 @@ def hearth_appearance -> HearthAppearance
     avail = true
   if not raw.is_empty
     jv = core_json.parse_json raw
-    m = core_json.j_str_or (core_json.j_get jv "mode") ""
+    app_obj = core_json.j_get jv "appearance"
+    mut src = jv
+    if (core_json.j_kind app_obj) == "obj"
+      src = app_obj
+    m = core_json.j_str_or (core_json.j_get src "mode") ""
     if not m.is_empty
       mode = m
-    ac = core_json.j_str_or (core_json.j_get jv "accent") ""
+    ac = core_json.j_str_or (core_json.j_get src "accent") ""
     if ac.starts_with "#" and ac.length == 7
       ar = _hex_byte_val ac[1:3]
       ag = _hex_byte_val ac[3:5]

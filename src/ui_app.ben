@@ -97,7 +97,7 @@ def build_global_menu_spec st:ui_state.AppState -> String
   lines.join "\n"
 
 def _toolbar_icon_btn icon:String tip_txt:String action:String th:ui_theme.LatchTheme -> ui.El
-  ui.Button text="@icon:$icon" width=30 height=30 pad=6 radius=8 has_bg=true bg=(ui.rgba 0 0 0 0) has_fg=true fg=th.fg action=action
+  ui.Button text="@icon:$icon" width=32 height=32 pad=8 radius=7 has_bg=true bg=(ui.rgba 0 0 0 0) has_fg=true fg=th.fg action=action
 
 def build_window_tree st:ui_state.AppState win_w:i64 win_h:i64 -> ui.UiTree
   th = ui_theme.build_theme st.settings
@@ -109,10 +109,10 @@ def build_window_tree st:ui_state.AppState win_w:i64 win_h:i64 -> ui.UiTree
   mut left_ch: Array[ui.El] = []
   if st.unlocked
     left_ch.push (_toolbar_icon_btn "sidebar-show-symbolic|view-left-pane" "Sidebar" "sidebar:toggle" th)
-  left_ch.push (ui.Label text=title_txt size=15 bold=true height=22 fg=th.fg)
+  left_ch.push (ui.Label text=title_txt size=16 font_weight=700 height=24 fg=th.fg)
   if st.unlocked and st.vault.sample_mode
-    left_ch.push (ui.Row spacing=0 pad=6 height=18 radius=9 has_bg=true bg=(ui.rgba th.accent.r th.accent.g th.accent.b 48) children=[
-      ui.Label text="SAMPLE" size=9 bold=true width=44 height=14 align=1 fg=th.accent
+    left_ch.push (ui.Row spacing=0 pad=6 height=18 radius=9 has_bg=true bg=(ui.rgba th.accent.r th.accent.g th.accent.b 52) children=[
+      ui.Label text="SAMPLE" size=10 font_weight=700 width=48 height=14 align=1 fg=th.accent
     ])
   left_ch.push (ui.Spacer flex=1)
 
@@ -120,12 +120,13 @@ def build_window_tree st:ui_state.AppState win_w:i64 win_h:i64 -> ui.UiTree
   mut right_ch: Array[ui.El] = []
   if st.unlocked
     right_ch.push (_toolbar_icon_btn "view-refresh-symbolic|view-refresh" "Generator" "sheet:generator" th)
-    right_ch.push (_toolbar_icon_btn "cloud-download-symbolic|folder-cloud-symbolic|folder-sync-symbolic" "Cloud Sync" "sheet:cloud_sync" th)
-  right_ch.push (_toolbar_icon_btn "globe-symbolic|globe" "Browser" "sheet:browser" th)
+    right_ch.push (_toolbar_icon_btn "folder-cloud-symbolic|folder-cloud|folder-sync-symbolic" "Cloud Sync" "sheet:cloud_sync" th)
+  right_ch.push (_toolbar_icon_btn "globe-symbolic|globe|internet-web-browser-symbolic" "Browser" "sheet:browser" th)
   right_ch.push (_toolbar_icon_btn "input-keyboard-symbolic|input-keyboard" "Auto-Type" "sheet:autotype" th)
   if st.unlocked
     right_ch.push (_toolbar_icon_btn "system-lock-screen-symbolic|object-locked-symbolic" "Lock" "vault:lock" th)
-  right_ch.push (_toolbar_icon_btn "application-menu-symbolic|open-menu-symbolic" "Menu" "menu:toggle" th)
+  right_ch.push (_toolbar_icon_btn "open-menu-symbolic|application-menu-symbolic" "Menu" "menu:toggle" th)
+  right_ch.push (ui.Row spacing=0 pad=0 width=4 height=1 children=[])
   right_ch.push (ui.ChromeButtons)
 
   mut tb_ch: Array[ui.El] = []
@@ -135,21 +136,22 @@ def build_window_tree st:ui_state.AppState win_w:i64 win_h:i64 -> ui.UiTree
     tb_ch.push rc
 
   toolbar = ui.Column spacing=0 pad=0 children=[
-    ui.Row spacing=6 pad=10 height=50 has_bg=true bg=th.toolbar_bg action="window:drag" children=tb_ch,
+    ui.Row spacing=6 pad=12 height=58 has_bg=true bg=th.toolbar_bg action="window:drag" children=tb_ch,
     ui.Divider
   ]
 
   mut body = ui.Row spacing=0 pad=0 flex=1 children=[]
   if not st.unlocked
-    body = ui_unlock.build_unlock_view st th win_w (win_h - 51)
+    body = ui_unlock.build_unlock_view st th win_w (win_h - 59)
   else
+    body_h = win_h - 59
     mut panes: Array[ui.El] = []
     if st.sidebar_shown
-      panes.push (ui_workspace.build_sidebar st th win_w)
-      panes.push (ui.Column spacing=0 pad=0 width=1 has_bg=true bg=th.separator children=[])
-    panes.push (ui_workspace.build_entry_list st th win_w)
-    panes.push (ui.Column spacing=0 pad=0 width=1 has_bg=true bg=th.separator children=[])
-    panes.push (ui_workspace.build_entry_detail st th win_w)
+      panes.push (ui_workspace.build_sidebar st th win_w body_h)
+      panes.push (ui.Column spacing=0 pad=0 width=1 height=body_h has_bg=true bg=th.separator children=[])
+    panes.push (ui_workspace.build_entry_list st th win_w body_h)
+    panes.push (ui.Column spacing=0 pad=0 width=1 height=body_h has_bg=true bg=th.separator children=[])
+    panes.push (ui_workspace.build_entry_detail st th win_w body_h)
     body = ui.Row spacing=0 pad=0 flex=1 children=panes
 
   mut root_ch: Array[ui.El] = [toolbar, body]
@@ -158,10 +160,12 @@ def build_window_tree st:ui_state.AppState win_w:i64 win_h:i64 -> ui.UiTree
       ui.Row spacing=0 pad=0 width=win_w height=win_h has_bg=true bg=(ui.rgba 0 0 0 150) action="sheet:close" children=[]
     ])
     root_ch.push (ui_sheets.build_active_sheet st th win_w win_h)
-  if st.menu_open
-    root_ch.push (ui_sheets.build_app_menu st th win_w win_h)
-  if st.ctx_menu_open
-    root_ch.push (ui_sheets.build_entry_context_menu st th win_w win_h)
+  menu_alpha = ui.animate_alpha "latch_app_menu" st.menu_open 255 0 135
+  if st.menu_open or menu_alpha > 2
+    root_ch.push (ui_sheets.build_app_menu st th win_w win_h menu_alpha)
+  ctx_alpha = ui.animate_alpha "latch_ctx_menu" st.ctx_menu_open 255 0 120
+  if st.ctx_menu_open or ctx_alpha > 2
+    root_ch.push (ui_sheets.build_entry_context_menu st th win_w win_h ctx_alpha)
   if not st.toast_msg.is_empty
     root_ch.push (ui_sheets.build_toast st th win_w win_h)
 
@@ -258,13 +262,57 @@ def _copy_entry_field inout st:ui_state.AppState uuid:String kind:String -> ()
       return ()
   ()
 
+def _refresh_quick_ready inout st:ui_state.AppState -> ()
+  vp = st.uv_vault_path.trim
+  if (not vp.is_empty) and (st.settings.quick_unlock or st.settings.save_password_in_keyring) and core_services.keyring_supported
+    st.uv_quick_ready = core_services.keyring_has_password vp
+  else
+    st.uv_quick_ready = false
+  ()
+
+def _do_quick_unlock inout st:ui_state.AppState method:String="polkit" -> ()
+  vp = st.uv_vault_path.trim
+  if vp.is_empty
+    st.uv_error = "Choose a .kdbx vault file first."
+    return ()
+  if not (core_services.keyring_has_password vp)
+    st.uv_quick_ready = false
+    st.uv_error = "No saved password in keychain for this vault. Enter master password once."
+    st.focused_field = "uv_pw"
+    return ()
+  if st.settings.quick_unlock
+    if not core_services.system_auth_supported
+      st.uv_error = "System authentication is unavailable. Enter your master password."
+      st.focused_field = "uv_pw"
+      return ()
+    if not (core_services.quick_unlock_authenticate method)
+      if method == "fingerprint"
+        st.uv_error = "Fingerprint authentication was cancelled, failed, or unavailable. Enter your master password or try again."
+      else
+        st.uv_error = "Quick unlock authentication was cancelled or unavailable."
+      return ()
+  kpw = core_services.keyring_get_password vp
+  if kpw.is_empty
+    st.uv_quick_ready = false
+    st.uv_error = "No saved password in keychain for this vault. Enter master password once."
+    st.focused_field = "uv_pw"
+    return ()
+  st.uv_password = kpw
+  _do_unlock st
+  st.uv_password = ""
+  ()
+
 def _do_unlock inout st:ui_state.AppState -> ()
   vp = st.uv_vault_path.trim
   if vp.is_empty
     st.uv_error = "Choose a .kdbx vault file first."
     return ()
   if st.uv_password.is_empty and st.uv_keyfile_path.trim.is_empty
+    if (st.settings.quick_unlock or st.settings.save_password_in_keyring) and core_services.keyring_supported and (st.uv_quick_ready or (core_services.keyring_has_password vp))
+      _do_quick_unlock st
+      return ()
     st.uv_error = "Enter your master password or pick a keyfile."
+    st.focused_field = "uv_pw"
     return ()
   res = core_vault.vault_open vp st.uv_password st.uv_keyfile_path.trim
   if not res.is_ok
@@ -275,9 +323,11 @@ def _do_unlock inout st:ui_state.AppState -> ()
     return ()
   st.vault = res.unwrap
   st.unlocked = true
+  st.active_sheet = ""
   st.uv_error = ""
   if st.uv_remember_keyring and (not st.uv_password.is_empty)
-    _ = core_services.keyring_store_password vp st.uv_password
+    if core_services.keyring_store_password vp st.uv_password
+      st.uv_quick_ready = true
   st.uv_password = ""
   core_config.settings_record_recent st.settings vp st.uv_keyfile_path.trim st.vault.name
   core_config.settings_save st.settings
@@ -329,6 +379,7 @@ def _lock_vault inout st:ui_state.AppState reason:String="" -> ()
   st.vault = core_vault.vault_sample
   st.uv_password = ""
   st.focused_field = "uv_pw"
+  _refresh_quick_ready st
   if reason == "inactivity"
     ui_state.set_toast st "Vault auto-locked after inactivity."
   elif reason == "sleep"
@@ -341,6 +392,8 @@ def _lock_vault inout st:ui_state.AppState reason:String="" -> ()
 
 def handle_tick inout st:ui_state.AppState -> ()
   now = time_unix_secs
+  if now == st.prev_tick_secs
+    return ()
   if (not st.toast_msg.is_empty) and st.toast_expires_secs > 0 and now >= st.toast_expires_secs
     ui_state.clear_toast st
   if st.unlocked and (not st.vault.sample_mode)
@@ -399,17 +452,14 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
     return ()
   st.last_activity_secs = time_unix_secs
   if act == "app:quit"
-    if st.unlocked and st.settings.lock_on_close
-      _lock_vault st
+    st.unlocked = false
+    st.uv_password = ""
     st.should_quit = true
     return ()
   if act == "window:close"
-    if st.unlocked and st.settings.lock_on_close
-      _lock_vault st
-    if st.settings.close_to_tray and (env.get_env_or "BENUI_SCREENSHOT" "").is_empty
-      ui.window_minimize
-    else
-      st.should_quit = true
+    st.unlocked = false
+    st.uv_password = ""
+    st.should_quit = true
     return ()
   if act == "window:minimize"
     ui.window_minimize
@@ -559,19 +609,13 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
     _do_unlock st
     return ()
   if act == "unlock:quick"
-    vp = st.uv_vault_path.trim
-    if vp.is_empty
-      st.uv_error = "Choose a .kdbx vault file first."
-      return ()
-    if not (core_services.quick_unlock_authenticate "auto")
-      st.uv_error = "Quick unlock authentication was cancelled or unavailable."
-      return ()
-    kpw = core_services.keyring_get_password vp
-    if kpw.is_empty
-      st.uv_error = "No saved password in keychain for this vault. Enter master password once."
-      return ()
-    st.uv_password = kpw
-    _do_unlock st
+    _do_quick_unlock st
+    return ()
+  if act == "unlock:toggle_pw_mode"
+    st.uv_password_mode = not st.uv_password_mode
+    st.uv_error = ""
+    if st.uv_password_mode
+      st.focused_field = "uv_pw"
     return ()
   if act.starts_with "unlock:recent:"
     p = act[14:]
@@ -580,7 +624,10 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
       if r.path == p
         st.uv_keyfile_path = r.keyfile
         break
+    st.uv_error = ""
+    st.uv_password_mode = false
     st.focused_field = "uv_pw"
+    _refresh_quick_ready st
     return ()
   if act == "unlock:browse_vault"
     st.fp_target = "uv_vault"
@@ -638,8 +685,10 @@ def dispatch_action inout st:ui_state.AppState act:String -> ()
       full = "/$nm"
     if st.fp_target == "uv_vault"
       st.uv_vault_path = full
+      st.uv_error = ""
       st.focused_field = "uv_pw"
       st.active_sheet = ""
+      _refresh_quick_ready st
     elif st.fp_target == "uv_kf"
       st.uv_keyfile_path = full
       st.active_sheet = ""

@@ -83,10 +83,27 @@ def list_remotes -> Array[RcloneRemote]
           })
   out
 
+def _extract_hearth_token raw:String -> String
+  t = raw.trim
+  if t.is_empty
+    return ""
+  if t.starts_with "{"
+    jv = core_json.parse_json t
+    tok = core_json.j_str_or (core_json.j_get jv "token") ""
+    if not tok.is_empty
+      return tok
+    return core_json.j_str_or (core_json.j_get jv "access_token") ""
+  t
+
 def _hearth_google_token account_id:String force_refresh:bool -> String
   if account_id.is_empty
     return ""
-  core_dbus.dbus_call_sb_str false "io.github.benwbooth.Accounts1" "/io/github/benwbooth/Accounts1" "io.github.benwbooth.Accounts1" "AccessToken" account_id force_refresh 3000
+  raw1 = core_dbus.dbus_call_ss_str false "io.github.benwbooth.Accounts" "/io/github/benwbooth/Accounts" "io.github.benwbooth.Accounts1" "AccessToken" account_id "sync" 10000
+  tok1 = _extract_hearth_token raw1
+  if not tok1.is_empty
+    return tok1
+  raw2 = core_dbus.dbus_call_ss_str false "io.github.benwbooth.Accounts" "/io/github/benwbooth/Accounts" "io.github.benwbooth.Accounts1" "AccessToken" account_id "drive" 10000
+  _extract_hearth_token raw2
 
 def _url_encode s:String -> String
   mut out = ""
@@ -251,10 +268,33 @@ def gdrive_build_multipart_body file_name:String parent_id:String file_bytes:Arr
   body
 
 def _bytes_to_bin_str bytes:Array[i64] -> String
-  mut out = ""
-  for b in bytes
-    out += str_from_byte (b & 255)
-  out
+  n = bytes.length
+  if n == 0
+    return ""
+  mut chunks: Array[String] = []
+  mut i: i64 = 0
+  while i < n
+    mut end = i + 64
+    if end > n
+      end = n
+    mut c = ""
+    mut j = i
+    while j < end
+      c += str_from_byte (bytes[j] & 255)
+      j += 1
+    chunks.push c
+    i = end
+  while chunks.length > 1
+    mut next: Array[String] = []
+    mut k: i64 = 0
+    while k < chunks.length
+      if k + 1 < chunks.length
+        next.push (chunks[k] + chunks[k + 1])
+      else
+        next.push chunks[k]
+      k += 2
+    chunks = next
+  chunks[0]
 
 def _gdrive_upload account_id:String local_src:String remote_path:String -> bool
   tok = _hearth_google_token account_id false
@@ -341,6 +381,7 @@ def sync_vault inout v:core_vault.Vault link:core_config.CloudSyncLink -> SyncRe
     dl_ok = dl.is_ok and (fs.path_exists tmp_remote)
   mut msg = "Uploaded vault to ${link.remote_path}."
   if dl_ok and (fs.path_exists tmp_remote)
+    dl_bytes = (core_security.read_file_bytes tmp_remote) ?? []
     ro = core_vault.vault_open tmp_remote v.password v.keyfile_path
     _ = fs.remove_file tmp_remote
     if ro.is_ok
@@ -350,8 +391,10 @@ def sync_vault inout v:core_vault.Vault link:core_config.CloudSyncLink -> SyncRe
         msg = "Merged (+${ms.added_entries} added, ${ms.updated_entries} updated, ${ms.deleted_entries} deleted)."
       else
         msg = "Synced with ${link.display_name} (up to date)."
+    elif dl_bytes.length < 16
+      msg = "Replaced incomplete remote vault with local vault."
     else
-      msg = "Remote vault key mismatch; kept local vault."
+      fail "Remote vault could not be opened (${ro.error.msg}); kept local vault."
 
   sv = core_vault.vault_save v
   if not sv.is_ok

@@ -45,52 +45,56 @@ def build_theme settings:core_config.AppSettings -> LatchTheme
   base.accent = accent
 
   if is_dark
+    base.bg = ui.color_rgb 30 30 32
+    base.fg = ui.color_rgb 245 245 247
     return LatchTheme {
       dark: true,
       ui_theme: base,
       window_bg: ui.color_rgb 30 30 32,
       content_bg: ui.color_rgb 30 30 32,
-      sidebar_bg: ui.rgba 44 45 49 248,
-      toolbar_bg: ui.color_rgb 34 34 37,
-      glass_bg: ui.rgba 46 47 52 242,
-      glass_menu_bg: ui.rgba 30 32 38 246,
-      glass_rim: ui.rgba 255 255 255 44,
-      card_bg: ui.color_rgb 42 43 47,
-      field_bg: ui.color_rgb 48 50 55,
+      sidebar_bg: ui.rgba 51 52 56 247,
+      toolbar_bg: ui.color_rgb 30 30 32,
+      glass_bg: ui.rgba 61 62 66 235,
+      glass_menu_bg: ui.rgba 38 40 44 189,
+      glass_rim: ui.rgba 255 255 255 38,
+      card_bg: ui.color_rgb 44 45 48,
+      field_bg: ui.color_rgb 48 48 51,
       fg: ui.color_rgb 245 245 247,
-      fg_sec: ui.color_rgb 156 160 168,
-      fg_tert: ui.color_rgb 106 110 118,
+      fg_sec: ui.rgba 255 255 255 140,
+      fg_tert: ui.rgba 255 255 255 82,
       accent,
       accent_text: ui.color_rgb 255 255 255,
-      separator: ui.color_rgb 58 60 65,
+      separator: ui.rgba 255 255 255 26,
       hover: ui.rgba 255 255 255 18,
       good: ui.color_rgb 48 209 88,
       warn: ui.color_rgb 255 159 10,
       danger: ui.color_rgb 255 69 58
     }
 
+  base.bg = ui.color_rgb 255 255 255
+  base.fg = ui.color_rgb 29 29 31
   LatchTheme {
     dark: false,
     ui_theme: base,
     window_bg: ui.color_rgb 255 255 255,
     content_bg: ui.color_rgb 255 255 255,
-    sidebar_bg: ui.rgba 242 243 246 250,
-    toolbar_bg: ui.color_rgb 250 250 252,
-    glass_bg: ui.rgba 250 250 253 244,
-    glass_menu_bg: ui.rgba 246 247 250 248,
-    glass_rim: ui.rgba 255 255 255 210,
-    card_bg: ui.color_rgb 246 247 249,
-    field_bg: ui.color_rgb 236 238 242,
+    sidebar_bg: ui.rgba 244 244 246 250,
+    toolbar_bg: ui.color_rgb 255 255 255,
+    glass_bg: ui.rgba 251 251 252 240,
+    glass_menu_bg: ui.rgba 249 249 250 189,
+    glass_rim: ui.rgba 255 255 255 217,
+    card_bg: ui.color_rgb 245 246 248,
+    field_bg: ui.color_rgb 242 242 245,
     fg: ui.color_rgb 29 29 31,
-    fg_sec: ui.color_rgb 110 114 122,
-    fg_tert: ui.color_rgb 152 156 164,
+    fg_sec: ui.rgba 0 0 0 128,
+    fg_tert: ui.rgba 0 0 0 71,
     accent,
     accent_text: ui.color_rgb 255 255 255,
-    separator: ui.color_rgb 218 221 227,
-    hover: ui.rgba 0 0 0 12,
-    good: ui.color_rgb 40 190 78,
-    warn: ui.color_rgb 245 140 0,
-    danger: ui.color_rgb 235 55 48
+    separator: ui.rgba 0 0 0 23,
+    hover: ui.rgba 0 0 0 13,
+    good: ui.color_rgb 48 209 88,
+    warn: ui.color_rgb 255 159 10,
+    danger: ui.color_rgb 255 69 58
   }
 
 def mask_dots s:String -> String

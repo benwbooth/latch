@@ -25,42 +25,49 @@ def _has_cmd name:String -> bool
   not (process.which name).is_empty
 
 def system_auth_supported -> bool
-  cached = env.get_env_or "_LATCH_SYSAUTH_SUPPORTED_CACHE" ""
-  if cached == "1"
+  if env.get_env_or "_LATCH_SYSAUTH_SUPPORTED_CACHE" "" == "1"
     return true
-  if cached == "0"
-    return false
   ok = (core_dbus.dbus_ping true "org.freedesktop.PolicyKit1" "/org/freedesktop/PolicyKit1/Authority") or (core_dbus.dbus_ping true "net.reactivated.Fprint" "/net/reactivated/Fprint/Manager")
   if ok
     env.set_env "_LATCH_SYSAUTH_SUPPORTED_CACHE" "1"
-  else
-    env.set_env "_LATCH_SYSAUTH_SUPPORTED_CACHE" "0"
   ok
 
 def keyring_supported -> bool
   if not (env.get_env_or "LATCH_NO_KEYRING" "").is_empty
     return false
-  cached = env.get_env_or "_LATCH_KEYRING_SUPPORTED_CACHE" ""
-  if cached == "1"
+  if env.get_env_or "_LATCH_KEYRING_SUPPORTED_CACHE" "" == "1"
     return true
-  if cached == "0"
-    return false
   ok = core_dbus.secret_service_available
   if ok
     env.set_env "_LATCH_KEYRING_SUPPORTED_CACHE" "1"
-  else
-    env.set_env "_LATCH_KEYRING_SUPPORTED_CACHE" "0"
   ok
+
+def _canonical_vault_key vault_path:String -> String
+  vp = vault_path.trim
+  if vp.is_empty
+    return ""
+  rp = fs.realpath vp
+  if not rp.is_empty
+    return rp
+  vp
+
+def keyring_has_password vault_path:String -> bool
+  if not keyring_supported or vault_path.trim.is_empty
+    return false
+  key = _canonical_vault_key vault_path
+  core_dbus.secret_service_has_item key
 
 def keyring_store_password vault_path:String pw:String -> bool
   if not keyring_supported or pw.is_empty
     return false
-  core_dbus.secret_service_store "Latch: ${vault_path}" vault_path pw
+  key = _canonical_vault_key vault_path
+  core_dbus.secret_service_store "Latch: ${key}" key pw
 
 def keyring_get_password vault_path:String -> String
   if not keyring_supported or vault_path.trim.is_empty
     return ""
-  core_dbus.secret_service_lookup vault_path
+  key = _canonical_vault_key vault_path
+  core_dbus.secret_service_lookup key
 
 def keyring_clear_passwords -> ()
   if keyring_supported
@@ -70,14 +77,10 @@ def keyring_clear_passwords -> ()
 def quick_unlock_authenticate method:String -> bool
   if method == "fingerprint"
     return core_dbus.fprintd_verify 30000
-  if method == "polkit"
-    return core_dbus.polkit_check_authorization "io.github.benwbooth.latch.unlock" 120000
-  if core_dbus.polkit_check_authorization "io.github.benwbooth.latch.unlock" 120000
-    return true
-  core_dbus.fprintd_verify 30000
+  core_dbus.polkit_check_authorization "io.github.benwbooth.latch.unlock" 60000
 
 def is_screen_locked -> bool
-  core_dbus.dbus_call_noargs_bool false "org.freedesktop.ScreenSaver" "/ScreenSaver" "org.freedesktop.ScreenSaver" "GetActive" 1500
+  core_dbus.dbus_call_noargs_bool false "org.freedesktop.ScreenSaver" "/ScreenSaver" "org.freedesktop.ScreenSaver" "GetActive" 150
 
 ## ── Native Wayland Data-Control Wire Protocol + In-Process Clipboard (Zero wl-copy / xclip) ──
 

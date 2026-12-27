@@ -8,6 +8,7 @@ import ui_anim
 import env
 import ffi
 import fs
+import json
 import net
 import string
 import core_paths
@@ -30,6 +31,67 @@ import ui_workspace
 import ui_sheets
 import ui_app
 import cli
+
+def _latch_session_key st:ui_state.AppState -> String
+  "${st.sidebar_shown}|${st.filter_kind}|${st.filter_group_uuid}|${st.search_query}|${st.selected_uuid}|${st.uv_vault_path}"
+
+def _latch_save_session st:ui_state.AppState -> ()
+  j = json.from_entries [
+    ("sidebar_shown", json.from_bool st.sidebar_shown),
+    ("filter_kind", json.from_str st.filter_kind),
+    ("filter_group_uuid", json.from_str st.filter_group_uuid),
+    ("search_query", json.from_str st.search_query),
+    ("selected_uuid", json.from_str st.selected_uuid),
+    ("uv_vault_path", json.from_str st.uv_vault_path),
+    ("uv_keyfile_path", json.from_str st.uv_keyfile_path),
+    ("scroll_sidebar_y", json.from_i64 st.scroll_sidebar_y),
+    ("scroll_list_y", json.from_i64 st.scroll_list_y),
+    ("scroll_detail_y", json.from_i64 st.scroll_detail_y)
+  ]
+  _ = ui.session_save "latch" (json.stringify j)
+
+def _latch_restore_session inout st:ui_state.AppState allow_vault_path:bool -> ()
+  raw = ui.session_load "latch"
+  if raw.is_empty
+    return ()
+  j = json.parse raw
+  if not j.is_object
+    return ()
+  if j.has "sidebar_shown"
+    st.sidebar_shown = j.t "sidebar_shown"
+  if j.has "filter_kind"
+    fk = j.s "filter_kind"
+    if not fk.is_empty
+      st.filter_kind = fk
+  if j.has "filter_group_uuid"
+    st.filter_group_uuid = j.s "filter_group_uuid"
+  if j.has "search_query"
+    st.search_query = j.s "search_query"
+  if j.has "selected_uuid"
+    su = j.s "selected_uuid"
+    if not su.is_empty
+      st.selected_uuid = su
+  if allow_vault_path
+    if j.has "uv_vault_path"
+      vp = j.s "uv_vault_path"
+      if not vp.is_empty and (fs.path_exists vp)
+        st.uv_vault_path = vp
+    if j.has "uv_keyfile_path"
+      kp = j.s "uv_keyfile_path"
+      if kp.is_empty or (fs.path_exists kp)
+        st.uv_keyfile_path = kp
+  if j.has "scroll_sidebar_y"
+    sy = j.i "scroll_sidebar_y"
+    if sy >= 0
+      st.scroll_sidebar_y = sy
+  if j.has "scroll_list_y"
+    sy = j.i "scroll_list_y"
+    if sy >= 0
+      st.scroll_list_y = sy
+  if j.has "scroll_detail_y"
+    sy = j.i "scroll_detail_y"
+    if sy >= 0
+      st.scroll_detail_y = sy
 
 def run_latch -> i64
   core_dbus.ensure_system_bus_env
@@ -128,6 +190,7 @@ def run_latch -> i64
         return 0
 
   mut st = ui_state.app_state_new sample_mode open_vault
+  _latch_restore_session st open_vault.is_empty
   if open_autotype
     st.qat_query = autotype_query
     if not autotype_mode.is_empty
@@ -158,10 +221,15 @@ def run_latch -> i64
     dbg = not (env.get_env_or "LATCH_DEBUG" "").is_empty
     mut dirty = true
     mut last_sec = time_unix_secs
+    mut last_sess = _latch_session_key st
     mut tree = ui.ui_tree_new_pooled ui.hearth_dark
     ui_app.build_window_tree_into tree st win_w win_h
 
     while not st.should_quit
+      cur_sess = _latch_session_key st
+      if cur_sess != last_sess
+        last_sess = cur_sess
+        _latch_save_session st
       was_unlocked = st.unlocked
       had_toast = not st.toast_msg.is_empty
       ui_app.handle_tick st
@@ -190,6 +258,7 @@ def run_latch -> i64
             st.focused_field = "qat_query"
           dirty = true
         elif bsig.starts_with "restart:"
+          _latch_save_session st
           if st.unlocked and (not st.vault.sample_mode) and st.vault.dirty
             _ = core_vault.vault_save st.vault
           core_browser.browser_server_stop bsrv
@@ -285,6 +354,7 @@ def run_latch -> i64
             mods = ffi.read_i64 wl_p (36 * 8)
         ui_app.handle_key_event st ui.key_code ui.key_char mods
         dirty = true
+    _latch_save_session st
     core_browser.browser_server_stop bsrv
   else
     print "latch-ben: ${st.vault.entries.length} vault entries ready"

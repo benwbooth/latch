@@ -1,112 +1,37 @@
-## Latch — Pure-BenLang KeePass KDBX4 Password Manager & BenUI Desktop App
-## Modules wired: UnlockView, CreateVaultSheet, EntryDetail, HistorySheet, NewGroupSheet,
-## GeneratorSheet, CloudSyncSheet, BrowserSheet, QuickAutoTypeWindow, LoginCheckSheet,
-## SettingsSheet, AppMenu, ui.hearth_light, argon2, generate_passphrase, sync_vault,
-## BrowserServer, perform_autotype, harden_process, email_codes, totp, keyfile, passphrase.
-import ui
-import ui_anim
+## Latch — Pure-BenLang KeePass KDBX4 Password Manager & Retained BenUI Desktop App
+import bridge
+import cli
+import core_dbus
+import core_paths
+import core_proxy
+import core_security
 import env
-import ffi
 import fs
 import json
 import net
-import string
-import core_paths
-import core_global_menu
-import core_security
-import core_vault
-import core_totp
-import core_generator
-import core_config
-import core_cloud_sync
-import core_browser
-import core_proxy
-import core_autotype
-import core_dbus
-import core_services
-import ui_theme
-import ui_state
-import ui_unlock
-import ui_workspace
-import ui_sheets
-import ui_app
-import cli
-
-def _latch_session_key st:ui_state.AppState -> String
-  "${st.sidebar_shown}|${st.filter_kind}|${st.filter_group_uuid}|${st.search_query}|${st.selected_uuid}|${st.uv_vault_path}"
-
-def _latch_save_session st:ui_state.AppState -> ()
-  j = json.from_entries [
-    ("sidebar_shown", json.from_bool st.sidebar_shown),
-    ("filter_kind", json.from_str st.filter_kind),
-    ("filter_group_uuid", json.from_str st.filter_group_uuid),
-    ("search_query", json.from_str st.search_query),
-    ("selected_uuid", json.from_str st.selected_uuid),
-    ("uv_vault_path", json.from_str st.uv_vault_path),
-    ("uv_keyfile_path", json.from_str st.uv_keyfile_path),
-    ("scroll_sidebar_y", json.from_i64 st.scroll_sidebar_y),
-    ("scroll_list_y", json.from_i64 st.scroll_list_y),
-    ("scroll_detail_y", json.from_i64 st.scroll_detail_y)
-  ]
-  _ = ui.session_save "latch" (json.stringify j)
-
-def _latch_restore_session inout st:ui_state.AppState allow_vault_path:bool -> ()
-  raw = ui.session_load "latch"
-  if raw.is_empty
-    return ()
-  j = json.parse raw
-  if not j.is_object
-    return ()
-  if j.has "sidebar_shown"
-    st.sidebar_shown = j.t "sidebar_shown"
-  if j.has "filter_kind"
-    fk = j.s "filter_kind"
-    if not fk.is_empty
-      st.filter_kind = fk
-  if j.has "filter_group_uuid"
-    st.filter_group_uuid = j.s "filter_group_uuid"
-  if j.has "search_query"
-    st.search_query = j.s "search_query"
-  if j.has "selected_uuid"
-    su = j.s "selected_uuid"
-    if not su.is_empty
-      st.selected_uuid = su
-  if allow_vault_path
-    if j.has "uv_vault_path"
-      vp = j.s "uv_vault_path"
-      if not vp.is_empty and (fs.path_exists vp)
-        st.uv_vault_path = vp
-    if j.has "uv_keyfile_path"
-      kp = j.s "uv_keyfile_path"
-      if kp.is_empty or (fs.path_exists kp)
-        st.uv_keyfile_path = kp
-  if j.has "scroll_sidebar_y"
-    sy = j.i "scroll_sidebar_y"
-    if sy >= 0
-      st.scroll_sidebar_y = sy
-  if j.has "scroll_list_y"
-    sy = j.i "scroll_list_y"
-    if sy >= 0
-      st.scroll_list_y = sy
-  if j.has "scroll_detail_y"
-    sy = j.i "scroll_detail_y"
-    if sy >= 0
-      st.scroll_detail_y = sy
+import path
+import process
+import qml.qml_registry
+import ui_controls_basic
+import ui_core
+import ui_js
+import ui_scene
 
 def run_latch -> i64
-  core_dbus.ensure_system_bus_env
-  raw_args = cli_args
+  core_dbus.ensure_system_bus_env ()
+  raw_args = env.args
   if raw_args.length > 0
     argv0 = raw_args[0]
     if argv0.ends_with "latch-proxy"
-      return core_proxy.run_proxy
+      return core_proxy.run_proxy ()
   mut ai_check: i64 = 1
   while ai_check < raw_args.length
     ac = raw_args[ai_check]
     if ac == "--proxy" or (ac.starts_with "chrome-extension://") or (ac.starts_with "moz-extension://")
-      return core_proxy.run_proxy
+      return core_proxy.run_proxy ()
     ai_check += 1
-  core_security.harden_process
+  core_security.harden_process ()
+
   mut args: Array[String] = []
   mut ai: i64 = 1
   while ai < raw_args.length
@@ -118,7 +43,7 @@ def run_latch -> i64
   while pi < args.length
     pa = args[pi]
     if pa == "--sample"
-      env.set_env "LATCH_SAMPLE" "1"
+      env.set_var "LATCH_SAMPLE" "1"
     elif (pa == "-v" or pa == "--vault" or pa == "-k" or pa == "--keyfile") and pi + 1 < args.length
       pre_flags.push pa
       pi += 1
@@ -138,49 +63,49 @@ def run_latch -> i64
       break
     pi += 1
 
-  mut sample_mode = (env.get_env_or "LATCH_SAMPLE" "") == "1"
-  mut autotype_mode = ""
-  mut autotype_query = ""
+  mut sample_mode = ((env.get "LATCH_SAMPLE") ?? "") == "1"
   mut open_autotype = false
-  mut open_vault = env.get_env_or "LATCH_OPEN_VAULT" ""
+  mut open_vault = (env.get "LATCH_OPEN_VAULT") ?? ""
   mut shot_file = ""
   mut i: i64 = 0
   while i < args.length
     a = args[i]
     if a == "--help" or a == "-h"
-      print cli.cli_usage
+      print cli.cli_usage ()
       return 0
     elif a == "--version" or a == "-V"
       print "latch 0.1.0"
       return 0
     elif a == "--background"
-      env.set_env "LATCH_BACKGROUND" "1"
+      env.set_var "LATCH_BACKGROUND" "1"
     elif a == "--lock"
       return cli.run_cli "lock" []
     elif a == "--restart"
       return cli.run_cli "restart" []
     elif a == "--sample"
       sample_mode = true
+      env.set_var "LATCH_SAMPLE" "1"
     elif a == "--autotype"
       open_autotype = true
       if i + 1 < args.length and (not args[i + 1].starts_with "-")
         i += 1
-        autotype_query = args[i]
     elif a == "--type" and i + 1 < args.length
       i += 1
-      autotype_mode = args[i]
       open_autotype = true
     elif a == "--screenshot" and i + 1 < args.length
       i += 1
-      shot_file = args[i]
-      env.set_env "BENUI_SCREENSHOT" shot_file
+      p = args[i]
+      abs_p = if p.starts_with "/" then p else ((Path (env.current_dir ?? ".")).join p).str
+      shot_file = abs_p
+      env.set_var "LATCH_SCREENSHOT" abs_p
     elif not (a.starts_with "-")
-      open_vault = a
+      open_vault = if a.starts_with "/" then a else ((Path (env.current_dir ?? ".")).join a).str
+      env.set_var "LATCH_OPEN_VAULT" open_vault
     i += 1
 
-  ## Single-instance raise-or-run: if Latch is already running, raise its existing window and exit 0
-  if shot_file.is_empty and (not sample_mode)
-    sock_path = core_paths.browser_socket_path
+  has_probe = not ((env.get "UIPROBE_SCRIPT") ?? "").is_empty
+  if shot_file.is_empty and (not sample_mode) and (not has_probe)
+    sock_path = core_paths.browser_socket_path ()
     if not sock_path.is_empty and (fs.path_exists sock_path)
       cfd = net.unix_connect sock_path 250
       if cfd >= 0
@@ -189,175 +114,34 @@ def run_latch -> i64
         net.unix_close cfd
         return 0
 
-  mut st = ui_state.app_state_new sample_mode open_vault
-  _latch_restore_session st open_vault.is_empty
-  if open_autotype
-    st.qat_query = autotype_query
-    if not autotype_mode.is_empty
-      st.qat_mode = autotype_mode
-    if st.unlocked
-      st.active_sheet = "quick_autotype"
-      st.focused_field = "qat_query"
+  if ((env.get "LATCH_HEARTH") ?? "").is_empty
+    hp = core_paths.hearth_settings_path ()
+    if let Ok(t) = fs.read_text hp
+      if let Ok(v) = json.try_parse t
+        app = v.get "appearance"
+        if app.is_object
+          env.set_var "LATCH_HEARTH" (json.stringify app)
 
-  mut win_w: i64 = 1120
-  mut win_h: i64 = 740
+  ui_controls_basic.init ()
+  bridge.register_latch ()
+  qml.qml_registry.register_all ()
 
-  if ui.window_open_app "Latch" "io.github.benwbooth.Latch" true
-    init_w = ui.window_width
-    init_h = ui.window_height
-    if init_w >= 320 and init_h >= 240
-      win_w = init_w
-      win_h = init_h
-    mut last_scale = ui.window_scale
-    canvas = ui.canvas_new win_w win_h
-    ui.canvas_resize canvas win_w win_h
+  win = ui_core.create "Main" (ui_core.root_ctx ()) -1
+  pump_timer = ui_core.create "Timer" (ui_core.root_ctx ()) win
+  ui_core.write_raw pump_timer "interval" (ui_js.num 100.0)
+  ui_core.write_raw pump_timer "repeat" (ui_js.bool true)
+  ui_core.write_raw pump_timer "running" (ui_js.bool true)
+  _ = ui_core.connect pump_timer "triggered" (fn (_a:Array[ui_js.Val]) -> ui_js.Val
+    bridge.pump ()
+    ui_js.Val.Undef
+  ) false
+  bridge.pump ()
 
-    mut gm = core_global_menu.global_menu_empty
-    mut bsrv = core_browser.browser_server_new
-    if shot_file.is_empty
-      gm = core_global_menu.global_menu_start (ui_app.build_global_menu_spec st)
-      _ = core_browser.browser_server_start bsrv st.settings.keepassxc_compat_socket
+  code = ui_scene.run win
+  bridge.shutdown ()
+  code as i64
 
-    dbg = not (env.get_env_or "LATCH_DEBUG" "").is_empty
-    mut dirty = true
-    mut last_sec = time_unix_secs
-    mut last_sess = _latch_session_key st
-    mut tree = ui.ui_tree_new_pooled ui.hearth_dark
-    ui_app.build_window_tree_into tree st win_w win_h
-
-    while not st.should_quit
-      cur_sess = _latch_session_key st
-      if cur_sess != last_sess
-        last_sess = cur_sess
-        _latch_save_session st
-      was_unlocked = st.unlocked
-      had_toast = not st.toast_msg.is_empty
-      ui_app.handle_tick st
-      if st.unlocked != was_unlocked or ((not st.toast_msg.is_empty) != had_toast)
-        dirty = true
-      if gm.active
-        gm_act = core_global_menu.global_menu_poll gm
-        if not gm_act.is_empty
-          ui_app.dispatch_action st gm_act
-          dirty = true
-        if dirty
-          core_global_menu.global_menu_update gm (ui_app.build_global_menu_spec st)
-      if bsrv.running
-        was_v_dirty = st.vault.dirty
-        bsig = core_browser.browser_server_poll bsrv st.vault st.unlocked
-        if st.unlocked and st.vault.dirty and not was_v_dirty
-          if not st.vault.sample_mode
-            _ = core_vault.vault_save st.vault
-          dirty = true
-        if bsig == "lock" and st.unlocked
-          ui_app.dispatch_action st "vault:lock"
-          dirty = true
-        elif bsig == "raise" or bsig == "raise:autotype"
-          if bsig == "raise:autotype" and st.unlocked
-            st.active_sheet = "quick_autotype"
-            st.focused_field = "qat_query"
-          dirty = true
-        elif bsig.starts_with "restart:"
-          _latch_save_session st
-          if st.unlocked and (not st.vault.sample_mode) and st.vault.dirty
-            _ = core_vault.vault_save st.vault
-          core_browser.browser_server_stop bsrv
-          mut target_bin = bsig[8:].trim
-          if target_bin.is_empty
-            target_bin = "/home/ben/.local/bin/latch"
-          unsafe
-            lh = ffi.dlopen "libc.so.6"
-            if lh != 0
-              fn_execv = ffi.dlsym lh "execv"
-              if fn_execv != 0
-                argv_p = ffi.alloc 16
-                ffi.write_i64 argv_p 0 (ffi.cstr target_bin)
-                ffi.write_i64 argv_p 8 0
-                _ = ffi.call2 fn_execv (ffi.cstr target_bin) argv_p
-          st.should_quit = true
-
-      if dirty
-        ui.repaint_begin_frame
-        ui_app.build_window_tree_into tree st win_w win_h
-        ui.render_tree_hovered canvas tree st.hovered_action
-        _ = ui.window_present canvas
-        dirty = false
-
-      mut wait_ms: i64 = 1000
-      if bsrv.running
-        wait_ms = 120
-      anim_ms = ui_anim.next_repaint_timeout_ms
-      if anim_ms >= 0 and anim_ms < wait_ms
-        wait_ms = anim_ms
-      ev = ui.window_wait_event_timeout wait_ms
-      if ev == -1
-        ui_app.dispatch_action st "window:close"
-      elif ev == 0
-        if anim_ms >= 0
-          dirty = true
-        cur_sec = time_unix_secs
-        if st.unlocked and cur_sec != last_sec
-          last_sec = cur_sec
-          sel_opt = ui_state.selected_entry st
-          if sel_opt.is_some and (not sel_opt.unwrap.totp_uri.trim.is_empty)
-            dirty = true
-      elif ev == 1
-        mx = ui.mouse_x
-        my = ui.mouse_y
-        act = ui.hit_test tree mx my
-        if dbg
-          print "latch-dbg: click (${mx},${my}) win=(${win_w}x${win_h}) act='${act}'"
-        if act.is_empty
-          if st.menu_open or st.ctx_menu_open
-            st.menu_open = false
-            st.ctx_menu_open = false
-            dirty = true
-        else
-          ui_app.dispatch_action st act
-          dirty = true
-      elif ev == 6
-        mx = ui.mouse_x
-        my = ui.mouse_y
-        act = ui.hit_test tree mx my
-        if act.starts_with "sel:"
-          st.selected_uuid = act[4:]
-          st.ctx_x = mx
-          st.ctx_y = my
-          st.ctx_menu_open = true
-          st.menu_open = false
-          dirty = true
-      elif ev == 5
-        mut nhov = ui.hit_test tree ui.mouse_x ui.mouse_y
-        if nhov == "menu:noop" or nhov == "ctx:noop" or nhov == "sheet:noop"
-          nhov = ""
-        if nhov != st.hovered_action
-          st.hovered_action = nhov
-          dirty = true
-      elif ev == 2
-        nw = ui.window_width
-        nh = ui.window_height
-        nsc = ui.window_scale
-        if nw >= 320 and nh >= 240 and (nw != win_w or nh != win_h or nsc != last_scale)
-          win_w = nw
-          win_h = nh
-          last_scale = nsc
-          ui.canvas_resize canvas win_w win_h
-          dirty = true
-      elif ev == 3
-        ui_app.handle_scroll st ui.mouse_x ui.ui_scroll_dy win_w
-        dirty = true
-      elif ev == 4
-        mut mods: i64 = 0
-        unsafe
-          wl_p = ffi.global_get 0
-          if wl_p != 0
-            mods = ffi.read_i64 wl_p (36 * 8)
-        ui_app.handle_key_event st ui.key_code ui.key_char mods
-        dirty = true
-    _latch_save_session st
-    core_browser.browser_server_stop bsrv
-  else
-    print "latch-ben: ${st.vault.entries.length} vault entries ready"
-  0
-
-exit run_latch
+def main -> ()
+  rc = run_latch ()
+  if rc != 0
+    process.exit rc

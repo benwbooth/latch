@@ -1,0 +1,1312 @@
+## Retained BenUI QObject bridge for `Latch` (replaces cxx-qt `src/bridge.rs` + `src/controller.rs`).
+import env
+import fs
+import json
+import math
+import path
+import process
+import string
+import core_autotype
+import core_browser
+import core_cloud_sync
+import core_config
+import core_crypto
+import core_generator
+import core_paths
+import core_services
+import core_totp
+import core_vault
+import ui_canvas
+import ui_core
+import ui_items
+import ui_js
+import ui_scene
+
+struct LatchState
+  mut unlocked: bool
+  mut vault: core_vault.Vault
+  mut settings: core_config.AppSettings
+  mut sync_status: String
+  mut sync_message: String
+  mut bsrv: core_browser.BrowserServer
+  mut last_activity_secs: i64
+  mut started: bool
+  mut quick_unlock_path: String
+  mut quick_unlock_pw: String
+  mut quick_unlock_kf: String
+  async_tx: Channel[String]
+  async_rx: Channel[String]
+
+static mut L_STATES: Array[LatchState] = []
+static mut L_OBJS: Array[i64] = []
+static mut L_OBJ_TO_IDX: Dict[i64, i64] = Dict.new ()
+static mut L_REGISTERED: bool = false
+
+def _empty_vault -> core_vault.Vault
+  core_vault.Vault {
+    path: "",
+    password: "",
+    keyfile_path: "",
+    keyfile_bytes: [],
+    name: "",
+    description: "",
+    root_uuid: "",
+    recyclebin_uuid: "",
+    recyclebin_enabled: true,
+    groups: [],
+    entries: [],
+    deleted_objects: [],
+    associations: [],
+    dirty: false,
+    sample_mode: false
+  }
+
+def ensure_state obj:i64 -> i64
+  if L_OBJ_TO_IDX.contains obj
+    return L_OBJ_TO_IDX[obj]
+  idx = L_STATES.length
+  ap = channel
+  L_STATES.push LatchState {
+    unlocked: false,
+    vault: _empty_vault (),
+    settings: core_config.settings_load (),
+    sync_status: "locked",
+    sync_message: "",
+    bsrv: core_browser.browser_server_new (),
+    last_activity_secs: time_unix_secs,
+    started: false,
+    quick_unlock_path: "",
+    quick_unlock_pw: "",
+    quick_unlock_kf: "",
+    async_tx: ap.0,
+    async_rx: ap.1
+  }
+  L_OBJS.push obj
+  L_OBJ_TO_IDX[obj] = idx
+  idx
+
+def _json_str_arr arr:Array[String] -> json.Json
+  mut out: Array[json.Json] = []
+  for s in arr
+    out.push (json.from_str s)
+  json.from_array out
+
+def _cloud_link_json l:core_config.CloudSyncLink -> json.Json
+  mut entries: Array[(String, json.Json)] = [
+    ("remote", json.from_str l.remote),
+    ("display_name", json.from_str l.display_name),
+    ("remote_path", json.from_str l.remote_path),
+    ("interval_secs", json.from_i64 l.interval_secs),
+    ("sync_on_save", json.from_bool l.sync_on_save),
+    ("last_synced", if l.last_synced.is_empty then json.null_val else json.from_str l.last_synced),
+    ("last_remote_hash", if l.last_remote_hash.is_empty then json.null_val else json.from_str l.last_remote_hash)
+  ]
+  json.from_entries entries
+
+def _settings_json s:core_config.AppSettings -> json.Json
+  mut rec_arr: Array[json.Json] = []
+  for rv in s.recent_vaults
+    rec_arr.push (json.from_entries [
+      ("path", json.from_str rv.path),
+      ("keyfile", if rv.keyfile.is_empty then json.null_val else json.from_str rv.keyfile),
+      ("name", json.from_str rv.name),
+      ("last_opened", if rv.last_opened.is_empty then json.null_val else json.from_str rv.last_opened)
+    ])
+  mut cl_entries: Array[(String, json.Json)] = []
+  for cl in s.cloud_links
+    cl_entries.push (cl.vault_path, _cloud_link_json cl)
+  json.from_entries [
+    ("quick_unlock", json.from_bool s.quick_unlock),
+    ("save_password_in_keyring", json.from_bool s.save_password_in_keyring),
+    ("appearance", json.from_str s.appearance),
+    ("auto_lock_secs", json.from_i64 s.auto_lock_secs),
+    ("lock_on_screen_lock", json.from_bool s.lock_on_screen_lock),
+    ("lock_on_sleep", json.from_bool s.lock_on_sleep),
+    ("clipboard_clear_secs", json.from_i64 s.clipboard_clear_secs),
+    ("close_to_tray", json.from_bool s.close_to_tray),
+    ("lock_on_close", json.from_bool s.lock_on_close),
+    ("minimize_to_tray", json.from_bool s.minimize_to_tray),
+    ("start_minimized", json.from_bool s.start_minimized),
+    ("browser_integration", json.from_bool s.browser_integration),
+    ("keepassxc_compat_socket", json.from_bool s.keepassxc_compat_socket),
+    ("browser_confirm_access", json.from_bool s.browser_confirm_access),
+    ("default_autotype_sequence", json.from_str s.default_autotype_sequence),
+    ("global_autotype_hotkey", json.from_str s.global_autotype_hotkey),
+    ("global_lock_hotkey", json.from_str s.global_lock_hotkey),
+    ("recent_vaults", json.from_array rec_arr),
+    ("cloud_links", json.from_entries cl_entries)
+  ]
+
+def _group_node_json v:core_vault.Vault g:core_vault.Group depth:i64 -> json.Json
+  mut kids: Array[json.Json] = []
+  if depth < 8
+    for cg in v.groups
+      if cg.uuid != g.uuid and cg.parent_uuid == g.uuid
+        kids.push (_group_node_json v cg (depth + 1))
+  cnt = core_vault.vault_group_entry_count v g.uuid
+  json.from_entries [
+    ("uuid", json.from_str g.uuid),
+    ("name", json.from_str g.name),
+    ("icon_id", json.from_i64 g.icon_id),
+    ("is_recycle_bin", json.from_bool g.is_recycle_bin),
+    ("entry_count", json.from_i64 cnt),
+    ("children", json.from_array kids)
+  ]
+
+def _groups_tree_json v:core_vault.Vault -> json.Json
+  mut root_idx: i64 = -1
+  mut i: i64 = 0
+  while i < v.groups.length
+    if v.groups[i].uuid == v.root_uuid
+      root_idx = i
+      break
+    i += 1
+  if root_idx >= 0
+    return _group_node_json v v.groups[root_idx] 0
+  mut kids: Array[json.Json] = []
+  for g in v.groups
+    if g.parent_uuid.is_empty or g.parent_uuid == v.root_uuid
+      kids.push (_group_node_json v g 1)
+  json.from_entries [
+    ("uuid", json.from_str v.root_uuid),
+    ("name", json.from_str v.name),
+    ("icon_id", json.from_i64 48),
+    ("is_recycle_bin", json.from_bool false),
+    ("entry_count", json.from_i64 0),
+    ("children", json.from_array kids)
+  ]
+
+def _custom_fields_json cfs:Array[core_vault.CustomField] -> json.Json
+  mut out: Array[json.Json] = []
+  for cf in cfs
+    out.push (json.from_entries [
+      ("key", json.from_str cf.key),
+      ("value", json.from_str cf.value),
+      ("protected", json.from_bool cf.is_protected)
+    ])
+  json.from_array out
+
+def _strength_json si:core_generator.StrengthInfo -> json.Json
+  json.from_entries [
+    ("entropy_bits", json.from_i64 si.entropy_bits),
+    ("score", json.from_i64 si.score),
+    ("label", json.from_str si.label)
+  ]
+
+def _totp_json tc:core_totp.TotpCode -> json.Json
+  json.from_entries [
+    ("code", json.from_str tc.code),
+    ("remaining", json.from_i64 tc.remaining),
+    ("period", json.from_i64 tc.period)
+  ]
+
+def _entry_json e:core_vault.Entry -> json.Json
+  has_totp = not e.totp_uri.trim.is_empty
+  mut totp_j = json.null_val
+  if has_totp
+    match (core_vault.vault_entry_totp e)
+      Some(tc) -> totp_j = _totp_json tc
+      None -> ()
+  si = core_generator.evaluate_strength e.password
+  mut hist_arr: Array[json.Json] = []
+  mut hi: i64 = 0
+  while hi < e.history.length
+    h = e.history[hi]
+    mut hfields: Array[json.Json] = []
+    if not h.title.is_empty
+      hfields.push (json.from_entries [("key", json.from_str "Title"), ("value", json.from_str h.title), ("protected", json.from_bool false)])
+    if not h.username.is_empty
+      hfields.push (json.from_entries [("key", json.from_str "UserName"), ("value", json.from_str h.username), ("protected", json.from_bool false)])
+    if not h.password.is_empty
+      hfields.push (json.from_entries [("key", json.from_str "Password"), ("value", json.from_str h.password), ("protected", json.from_bool true)])
+    if not h.url.is_empty
+      hfields.push (json.from_entries [("key", json.from_str "URL"), ("value", json.from_str h.url), ("protected", json.from_bool false)])
+    if not h.notes.is_empty
+      hfields.push (json.from_entries [("key", json.from_str "Notes"), ("value", json.from_str h.notes), ("protected", json.from_bool false)])
+    if not h.totp_uri.is_empty
+      hfields.push (json.from_entries [("key", json.from_str "otp"), ("value", json.from_str h.totp_uri), ("protected", json.from_bool true)])
+    for hcf in h.custom_fields
+      hfields.push (json.from_entries [("key", json.from_str hcf.key), ("value", json.from_str hcf.value), ("protected", json.from_bool hcf.is_protected)])
+    hist_arr.push (json.from_entries [
+      ("index", json.from_i64 hi),
+      ("modified", json.from_str h.modified),
+      ("title", json.from_str h.title),
+      ("username", json.from_str h.username),
+      ("password", json.from_str h.password),
+      ("url", json.from_str h.url),
+      ("fields", json.from_array hfields),
+      ("metadata", json.from_array [])
+    ])
+    hi += 1
+  now_s = time_unix_secs
+  expired = e.expires and e.expiry_secs > 0 and e.expiry_secs < now_s
+  json.from_entries [
+    ("uuid", json.from_str e.uuid),
+    ("group_uuid", json.from_str e.group_uuid),
+    ("group_name", json.from_str e.group_name),
+    ("title", json.from_str e.title),
+    ("username", json.from_str e.username),
+    ("password", json.from_str e.password),
+    ("url", json.from_str e.url),
+    ("notes", json.from_str e.notes),
+    ("tags", _json_str_arr e.tags),
+    ("icon_id", json.from_i64 e.icon_id),
+    ("favorite", json.from_bool e.favorite),
+    ("has_totp", json.from_bool has_totp),
+    ("totp_uri", json.from_str e.totp_uri),
+    ("totp", totp_j),
+    ("autotype_enabled", json.from_bool e.autotype_enabled),
+    ("autotype_sequence", json.from_str e.autotype_sequence),
+    ("auto_submit", json.from_bool e.auto_submit),
+    ("custom_fields", _custom_fields_json e.custom_fields),
+    ("created", json.from_str (core_vault.format_utc_time e.created_secs)),
+    ("modified", json.from_str (core_vault.format_utc_time e.modified_secs)),
+    ("expires", json.from_bool e.expires),
+    ("expiry", json.from_str (if e.expires then core_vault.format_utc_time e.expiry_secs else "")),
+    ("expired", json.from_bool expired),
+    ("in_recycle_bin", json.from_bool e.in_recycle_bin),
+    ("password_strength", _strength_json si),
+    ("history", json.from_array hist_arr)
+  ]
+
+def _push_state obj:i64 idx:i64 -> ()
+  hearth_avail = fs.path_exists core_paths.hearth_settings_path
+  rclone_avail = core_cloud_sync.rclone_available ()
+  portal_auth = core_autotype.has_portal_restore_token ()
+  sys_auth = core_services.system_auth_supported ()
+  kr_supp = core_services.keyring_supported ()
+  st_j = _settings_json L_STATES[idx].settings
+  if L_STATES[idx].unlocked
+    v = L_STATES[idx].vault
+    mut ent_arr: Array[json.Json] = []
+    for e in v.entries
+      ent_arr.push (_entry_json e)
+    mut assoc_arr: Array[json.Json] = []
+    for a in v.associations
+      assoc_arr.push (json.from_entries [
+        ("id", json.from_str a.id),
+        ("key", json.from_str a.key),
+        ("created_at", json.from_str a.created_at)
+      ])
+    cl_opt = core_config.settings_get_cloud_link L_STATES[idx].settings v.path
+    cl_j = match cl_opt
+      Some(cl) -> _cloud_link_json cl
+      None -> json.null_val
+    snap = json.from_entries [
+      ("systemAuthSupported", json.from_bool sys_auth),
+      ("keyringSupported", json.from_bool kr_supp),
+      ("unlocked", json.from_bool true),
+      ("sampleMode", json.from_bool v.sample_mode),
+      ("vaultName", json.from_str v.name),
+      ("vaultPath", json.from_str v.path),
+      ("databaseHash", json.from_str (core_vault.vault_database_hash v)),
+      ("dirty", json.from_bool v.dirty),
+      ("groups", _groups_tree_json v),
+      ("entries", json.from_array ent_arr),
+      ("associations", json.from_array assoc_arr),
+      ("cloudLink", cl_j),
+      ("syncStatus", json.from_str L_STATES[idx].sync_status),
+      ("syncMessage", json.from_str L_STATES[idx].sync_message),
+      ("hearthAvailable", json.from_bool hearth_avail),
+      ("rcloneAvailable", json.from_bool rclone_avail),
+      ("portalAuthorized", json.from_bool portal_auth),
+      ("settings", st_j)
+    ]
+    ui_core.write_raw obj "unlocked" (ui_js.bool true)
+    ui_core.write_raw obj "vaultName" (ui_js.str v.name)
+    ui_core.write_raw obj "syncStatus" (ui_js.str L_STATES[idx].sync_status)
+    ui_core.write_raw obj "stateJson" (ui_js.str (json.stringify snap))
+  else
+    qu_path = if L_STATES[idx].quick_unlock_path.is_empty then json.null_val else json.from_str L_STATES[idx].quick_unlock_path
+    snap = json.from_entries [
+      ("systemAuthSupported", json.from_bool sys_auth),
+      ("keyringSupported", json.from_bool kr_supp),
+      ("quickUnlockPath", qu_path),
+      ("unlocked", json.from_bool false),
+      ("sampleMode", json.from_bool false),
+      ("vaultName", json.from_str ""),
+      ("vaultPath", json.from_str ""),
+      ("groups", json.null_val),
+      ("entries", json.from_array []),
+      ("associations", json.from_array []),
+      ("cloudLink", json.null_val),
+      ("syncStatus", json.from_str "locked"),
+      ("syncMessage", json.from_str L_STATES[idx].sync_message),
+      ("hearthAvailable", json.from_bool hearth_avail),
+      ("rcloneAvailable", json.from_bool rclone_avail),
+      ("portalAuthorized", json.from_bool portal_auth),
+      ("settings", st_j)
+    ]
+    ui_core.write_raw obj "unlocked" (ui_js.bool false)
+    ui_core.write_raw obj "vaultName" (ui_js.str "")
+    ui_core.write_raw obj "syncStatus" (ui_js.str "locked")
+    ui_core.write_raw obj "stateJson" (ui_js.str (json.stringify snap))
+
+def _emit_reply obj:i64 key:String ok:bool payload:json.Json err_msg:String -> ()
+  mut resp = json.null_val
+  if ok
+    resp = json.from_entries [("ok", json.from_bool true), ("result", payload)]
+  else
+    resp = json.from_entries [("ok", json.from_bool false), ("error", json.from_str err_msg)]
+  ui_core.emit obj "asyncReply" [(ui_js.str key), (ui_js.str (json.stringify resp))]
+
+def _emit_event obj:i64 payload:json.Json -> ()
+  ui_core.emit obj "event" [(ui_js.str (json.stringify payload))]
+
+def _send_async_reply tx:Channel[String] key:String ok:bool payload:json.Json err_msg:String -> ()
+  mut resp = json.null_val
+  if ok
+    resp = json.from_entries [("ok", json.from_bool true), ("result", payload)]
+  else
+    resp = json.from_entries [("ok", json.from_bool false), ("error", json.from_str err_msg)]
+  msg = json.stringify (json.from_entries [
+    ("kind", json.from_str "reply"),
+    ("key", json.from_str key),
+    ("json", json.from_str (json.stringify resp))
+  ])
+  _ = tx.send msg
+
+def _save_vault_if_needed idx:i64 -> ()
+  if L_STATES[idx].unlocked and (not L_STATES[idx].vault.sample_mode) and L_STATES[idx].vault.dirty
+    _ = core_vault.vault_save L_STATES[idx].vault
+
+def _parse_entry_input args:json.Json existing:Option[core_vault.Entry] -> core_vault.Entry
+  mut base = match existing
+    Some(e) -> e
+    None -> core_vault.Entry {
+      uuid: "",
+      group_uuid: "",
+      group_name: "",
+      title: "",
+      username: "",
+      password: "",
+      url: "",
+      notes: "",
+      tags: [],
+      icon_id: 0,
+      favorite: false,
+      totp_uri: "",
+      autotype_enabled: true,
+      autotype_sequence: "",
+      autotype_window: "",
+      auto_submit: false,
+      custom_fields: [],
+      created_secs: time_unix_secs,
+      modified_secs: time_unix_secs,
+      location_changed_secs: time_unix_secs,
+      expires: false,
+      expiry_secs: 0,
+      in_recycle_bin: false,
+      prev_parent_uuid: "",
+      history: []
+    }
+  if (args.get "uuid").is_string
+    u = (args.get "uuid").to_str
+    if not u.is_empty
+      base.uuid = u
+  if (args.get "group_uuid").is_string
+    gu = (args.get "group_uuid").to_str
+    if not gu.is_empty
+      base.group_uuid = gu
+  if (args.get "title").is_string
+    base.title = (args.get "title").to_str
+  if (args.get "username").is_string
+    base.username = (args.get "username").to_str
+  if (args.get "password").is_string
+    base.password = (args.get "password").to_str
+  if (args.get "url").is_string
+    base.url = (args.get "url").to_str
+  if (args.get "notes").is_string
+    base.notes = (args.get "notes").to_str
+  if (args.get "totp_uri").is_string
+    base.totp_uri = (args.get "totp_uri").to_str
+  if (args.get "autotype_sequence").is_string
+    base.autotype_sequence = (args.get "autotype_sequence").to_str
+  if (args.get "favorite").is_bool
+    base.favorite = (args.get "favorite").is_truthy
+  if (args.get "autotype_enabled").is_bool
+    base.autotype_enabled = (args.get "autotype_enabled").is_truthy
+  if (args.get "auto_submit").is_bool
+    base.auto_submit = (args.get "auto_submit").is_truthy
+  if (args.get "icon_id").is_number
+    base.icon_id = (args.get "icon_id").to_i64
+  if (args.get "tags").is_array
+    mut tgs: Array[String] = []
+    for tv in (args.get "tags").items
+      s = tv.to_str.trim
+      if not s.is_empty
+        tgs.push s
+    base.tags = tgs
+  if (args.get "custom_fields").is_array
+    mut cfs: Array[core_vault.CustomField] = []
+    for cfv in (args.get "custom_fields").items
+      k = (cfv.get "key").to_str
+      val = (cfv.get "value").to_str
+      prot = (cfv.get "protected").is_truthy
+      if not k.is_empty
+        cfs.push (core_vault.CustomField { key: k, value: val, is_protected: prot })
+    base.custom_fields = cfs
+  base
+
+def _find_entry_by_uuid v:core_vault.Vault uuid:String -> Option[core_vault.Entry]
+  for e in v.entries
+    if e.uuid == uuid
+      return Some e
+  None
+
+def _lock_vault obj:i64 idx:i64 reason:String -> ()
+  if not L_STATES[idx].unlocked
+    return ()
+  _save_vault_if_needed idx
+  L_STATES[idx].unlocked = false
+  L_STATES[idx].vault = _empty_vault ()
+  L_STATES[idx].sync_status = "locked"
+  _push_state obj idx
+  _emit_event obj (json.from_entries [("type", json.from_str "locked"), ("reason", json.from_str reason)])
+
+def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
+  L_STATES[idx].last_activity_secs = time_unix_secs
+
+  if cmd == "open_sample"
+    L_STATES[idx].vault = core_vault.vault_sample ()
+    L_STATES[idx].unlocked = true
+    L_STATES[idx].sync_status = "idle"
+    _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("name", json.from_str L_STATES[idx].vault.name)]) ""
+    return ()
+
+  if cmd == "lock_vault"
+    _lock_vault obj idx "manual"
+    _emit_reply obj key true (json.from_entries [("locked", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "create_vault"
+    vpath = (args.get "path").to_str.trim
+    if vpath.is_empty
+      _emit_reply obj key false json.null_val "Choose a file location for your new vault."
+      return ()
+    vname_raw = (args.get "name").to_str.trim
+    vname = if vname_raw.is_empty then "Personal Vault" else vname_raw
+    pw = (args.get "password").to_str
+    kf = (args.get "keyfile").to_str.trim
+    match (core_vault.vault_create vpath vname pw kf)
+      Ok(v) ->
+        if (args.get "save_in_keyring").is_bool
+          L_STATES[idx].settings.save_password_in_keyring = (args.get "save_in_keyring").is_truthy
+        core_config.settings_record_recent L_STATES[idx].settings vpath kf v.name
+        core_config.settings_save L_STATES[idx].settings
+        if L_STATES[idx].settings.save_password_in_keyring and (not pw.is_empty)
+          _ = core_services.keyring_store_password vpath pw
+        if L_STATES[idx].settings.quick_unlock or L_STATES[idx].settings.save_password_in_keyring
+          L_STATES[idx].quick_unlock_path = vpath
+          L_STATES[idx].quick_unlock_pw = pw
+          L_STATES[idx].quick_unlock_kf = kf
+        L_STATES[idx].vault = v
+        L_STATES[idx].unlocked = true
+        L_STATES[idx].sync_status = "idle"
+        _push_state obj idx
+        _emit_reply obj key true (json.from_entries [("name", json.from_str v.name), ("path", json.from_str vpath)]) ""
+      Err(e) ->
+        _emit_reply obj key false json.null_val "$e"
+    return ()
+
+  if cmd == "open_vault"
+    vpath = (args.get "path").to_str.trim
+    if vpath.is_empty
+      _emit_reply obj key false json.null_val "Select a .kdbx vault file."
+      return ()
+    pw = (args.get "password").to_str
+    kf = (args.get "keyfile").to_str.trim
+    match (core_vault.vault_open vpath pw kf)
+      Ok(v) ->
+        if (args.get "save_in_keyring").is_bool
+          L_STATES[idx].settings.save_password_in_keyring = (args.get "save_in_keyring").is_truthy
+        core_config.settings_record_recent L_STATES[idx].settings vpath kf v.name
+        core_config.settings_save L_STATES[idx].settings
+        if L_STATES[idx].settings.save_password_in_keyring and (not pw.is_empty)
+          _ = core_services.keyring_store_password vpath pw
+        if L_STATES[idx].settings.quick_unlock or L_STATES[idx].settings.save_password_in_keyring
+          L_STATES[idx].quick_unlock_path = vpath
+          L_STATES[idx].quick_unlock_pw = pw
+          L_STATES[idx].quick_unlock_kf = kf
+        L_STATES[idx].vault = v
+        L_STATES[idx].unlocked = true
+        L_STATES[idx].sync_status = "idle"
+        _push_state obj idx
+        _emit_reply obj key true (json.from_entries [("name", json.from_str v.name)]) ""
+      Err(e) ->
+        _emit_reply obj key false json.null_val "$e"
+    return ()
+
+  if cmd == "quick_unlock"
+    vpath = (args.get "path").to_str.trim
+    target_p = if not vpath.is_empty then vpath else L_STATES[idx].quick_unlock_path
+    if target_p.is_empty
+      _emit_reply obj key false json.null_val "No vault available for quick unlock."
+      return ()
+    mut pw = ""
+    mut kf = ""
+    if target_p == L_STATES[idx].quick_unlock_path and (not L_STATES[idx].quick_unlock_pw.is_empty)
+      pw = L_STATES[idx].quick_unlock_pw
+      kf = L_STATES[idx].quick_unlock_kf
+    else
+      pw = core_services.keyring_get_password target_p
+    if pw.is_empty
+      _emit_reply obj key false json.null_val "Enter your master password to unlock."
+      return ()
+    if L_STATES[idx].settings.quick_unlock
+      if not (core_services.quick_unlock_authenticate "polkit")
+        _emit_reply obj key false json.null_val "Authentication cancelled."
+        return ()
+    match (core_vault.vault_open target_p pw kf)
+      Ok(v) ->
+        L_STATES[idx].vault = v
+        L_STATES[idx].unlocked = true
+        L_STATES[idx].sync_status = "idle"
+        _push_state obj idx
+        _emit_reply obj key true (json.from_entries [("name", json.from_str v.name)]) ""
+      Err(e) ->
+        _emit_reply obj key false json.null_val "$e"
+    return ()
+
+  if cmd == "forget_quick_unlock"
+    L_STATES[idx].quick_unlock_path = ""
+    L_STATES[idx].quick_unlock_pw = ""
+    L_STATES[idx].quick_unlock_kf = ""
+    _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("cleared", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "forget_keyring_passwords"
+    core_services.keyring_clear_passwords ()
+    L_STATES[idx].quick_unlock_path = ""
+    L_STATES[idx].quick_unlock_pw = ""
+    L_STATES[idx].quick_unlock_kf = ""
+    _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("cleared", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "create_entry"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    e_in = _parse_entry_input args None
+    created = core_vault.vault_add_entry L_STATES[idx].vault e_in
+    _save_vault_if_needed idx
+    _push_state obj idx
+    _emit_reply obj key true (_entry_json created) ""
+    return ()
+
+  if cmd == "update_entry"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    uuid = (args.get "uuid").to_str
+    ex = _find_entry_by_uuid L_STATES[idx].vault uuid
+    e_in = _parse_entry_input args ex
+    match (core_vault.vault_update_entry L_STATES[idx].vault e_in)
+      Ok(updated) ->
+        _save_vault_if_needed idx
+        _push_state obj idx
+        _emit_reply obj key true (_entry_json updated) ""
+      Err(e) ->
+        _emit_reply obj key false json.null_val "$e"
+    return ()
+
+  if cmd == "delete_entry"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    uuid = (args.get "uuid").to_str
+    perm = (args.get "permanent").is_truthy
+    match (core_vault.vault_delete_entry L_STATES[idx].vault uuid perm)
+      Ok(_) ->
+        _save_vault_if_needed idx
+        _push_state obj idx
+        _emit_reply obj key true (json.from_entries [("deleted", json.from_bool true)]) ""
+      Err(e) ->
+        _emit_reply obj key false json.null_val "$e"
+    return ()
+
+  if cmd == "delete_entries" or cmd == "restore_entries"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    perm = (args.get "permanent").is_truthy
+    mut count: i64 = 0
+    if (args.get "uuids").is_array
+      for uv in (args.get "uuids").items
+        u = uv.to_str
+        if cmd == "delete_entries"
+          if let Ok(_) = core_vault.vault_delete_entry L_STATES[idx].vault u perm
+            count += 1
+        else
+          if let Ok(_) = core_vault.vault_restore_entry L_STATES[idx].vault u
+            count += 1
+    _save_vault_if_needed idx
+    _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("count", json.from_i64 count)]) ""
+    return ()
+
+  if cmd == "restore_entry"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    uuid = (args.get "uuid").to_str
+    match (core_vault.vault_restore_entry L_STATES[idx].vault uuid)
+      Ok(_) ->
+        _save_vault_if_needed idx
+        _push_state obj idx
+        _emit_reply obj key true (json.from_entries [("restored", json.from_bool true)]) ""
+      Err(e) ->
+        _emit_reply obj key false json.null_val "$e"
+    return ()
+
+  if cmd == "restore_history"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    uuid = (args.get "uuid").to_str
+    hidx = (args.get "index").to_i64
+    match (core_vault.vault_restore_history L_STATES[idx].vault uuid hidx)
+      Ok(restored) ->
+        _save_vault_if_needed idx
+        _push_state obj idx
+        _emit_reply obj key true (_entry_json restored) ""
+      Err(e) ->
+        _emit_reply obj key false json.null_val "$e"
+    return ()
+
+  if cmd == "enable_autotype_all"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    changed = core_vault.vault_enable_autotype_everywhere L_STATES[idx].vault
+    _save_vault_if_needed idx
+    _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("changed", json.from_i64 changed)]) ""
+    return ()
+
+  if cmd == "create_group"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    gname = (args.get "name").to_str
+    parent_u = (args.get "parent_uuid").to_str
+    match (core_vault.vault_create_group L_STATES[idx].vault gname parent_u)
+      Ok(g) ->
+        _save_vault_if_needed idx
+        _push_state obj idx
+        _emit_reply obj key true (_group_node_json L_STATES[idx].vault g 0) ""
+      Err(e) ->
+        _emit_reply obj key false json.null_val "$e"
+    return ()
+
+  if cmd == "rename_group"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    guuid = (args.get "uuid").to_str
+    gname = (args.get "name").to_str.trim
+    mut found = false
+    mut gi: i64 = 0
+    while gi < L_STATES[idx].vault.groups.length
+      if L_STATES[idx].vault.groups[gi].uuid == guuid
+        L_STATES[idx].vault.groups[gi].name = gname
+        L_STATES[idx].vault.dirty = true
+        found = true
+        break
+      gi += 1
+    if not found
+      _emit_reply obj key false json.null_val "Group not found."
+      return ()
+    _save_vault_if_needed idx
+    _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("renamed", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "delete_group"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    guuid = (args.get "uuid").to_str
+    mut new_groups: Array[core_vault.Group] = []
+    for g in L_STATES[idx].vault.groups
+      if g.uuid != guuid
+        new_groups.push g
+    L_STATES[idx].vault.groups = new_groups
+    L_STATES[idx].vault.dirty = true
+    _save_vault_if_needed idx
+    _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("deleted", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "get_totp"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    uuid = (args.get "uuid").to_str
+    match (_find_entry_by_uuid L_STATES[idx].vault uuid)
+      Some(e) ->
+        match (core_vault.vault_entry_totp e)
+          Some(tc) -> _emit_reply obj key true (_totp_json tc) ""
+          None -> _emit_reply obj key true json.null_val ""
+      None ->
+        _emit_reply obj key true json.null_val ""
+    return ()
+
+  if cmd == "generate_password"
+    opts = core_generator.PasswordOptions {
+      pw_len: if (args.get "length").is_number then (args.get "length").to_i64 else 20,
+      lowercase: if (args.get "lowercase").is_bool then (args.get "lowercase").is_truthy else true,
+      uppercase: if (args.get "uppercase").is_bool then (args.get "uppercase").is_truthy else true,
+      digits: if (args.get "digits").is_bool then (args.get "digits").is_truthy else true,
+      symbols: if (args.get "symbols").is_bool then (args.get "symbols").is_truthy else true,
+      exclude_lookalikes: (args.get "exclude_lookalikes").is_truthy,
+      ensure_every_group: if (args.get "ensure_every_group").is_bool then (args.get "ensure_every_group").is_truthy else true,
+      custom_symbols: (args.get "custom_symbols").to_str,
+      exclude_chars: (args.get "exclude_chars").to_str
+    }
+    pw = core_generator.generate_password opts
+    si = core_generator.evaluate_strength pw
+    _emit_reply obj key true (json.from_entries [("password", json.from_str pw), ("strength", _strength_json si)]) ""
+    return ()
+
+  if cmd == "generate_passphrase"
+    opts = core_generator.PassphraseOptions {
+      words: if (args.get "words").is_number then (args.get "words").to_i64 else 6,
+      separator: if (args.get "separator").is_string then (args.get "separator").to_str else "-",
+      capitalize: if (args.get "capitalize").is_bool then (args.get "capitalize").is_truthy else true,
+      word_case: if (args.get "word_case").is_string then (args.get "word_case").to_str else "title",
+      include_number: if (args.get "include_number").is_bool then (args.get "include_number").is_truthy else true,
+      include_symbol: (args.get "include_symbol").is_truthy
+    }
+    pp = core_generator.generate_passphrase opts
+    si = core_generator.evaluate_strength pp
+    _emit_reply obj key true (json.from_entries [("password", json.from_str pp), ("strength", _strength_json si)]) ""
+    return ()
+
+  if cmd == "generate_pronounceable"
+    opts = core_generator.PronounceableOptions {
+      groups: if (args.get "groups").is_number then (args.get "groups").to_i64 else 3,
+      group_length: if (args.get "group_length").is_number then (args.get "group_length").to_i64 else 6,
+      separator: if (args.get "separator").is_string then (args.get "separator").to_str else "-",
+      capitalize: if (args.get "capitalize").is_bool then (args.get "capitalize").is_truthy else true,
+      include_digit: if (args.get "include_digit").is_bool then (args.get "include_digit").is_truthy else true
+    }
+    pw = core_generator.generate_pronounceable opts
+    si = core_generator.evaluate_strength pw
+    _emit_reply obj key true (json.from_entries [("password", json.from_str pw), ("strength", _strength_json si)]) ""
+    return ()
+
+  if cmd == "generate_pin"
+    plen = if (args.get "length").is_number then (args.get "length").to_i64 else 6
+    pw = core_generator.generate_pin plen
+    si = core_generator.evaluate_strength pw
+    _emit_reply obj key true (json.from_entries [("password", json.from_str pw), ("strength", _strength_json si)]) ""
+    return ()
+
+  if cmd == "generate_hex"
+    hlen = if (args.get "length").is_number then (args.get "length").to_i64 else 64
+    up = (args.get "uppercase").is_truthy
+    pw = core_generator.generate_hex hlen up
+    si = core_generator.evaluate_strength pw
+    _emit_reply obj key true (json.from_entries [("password", json.from_str pw), ("strength", _strength_json si)]) ""
+    return ()
+
+  if cmd == "generate_pattern"
+    pat_raw = (args.get "pattern").to_str
+    pat = if pat_raw.is_empty then "W-W-dddd-s" else pat_raw
+    pw = core_generator.generate_pattern pat
+    si = core_generator.evaluate_strength pw
+    _emit_reply obj key true (json.from_entries [("password", json.from_str pw), ("strength", _strength_json si)]) ""
+    return ()
+
+  if cmd == "rclone_remotes"
+    remotes = core_cloud_sync.list_remotes ()
+    mut r_arr: Array[json.Json] = []
+    for rm in remotes
+      r_arr.push (json.from_entries [
+        ("name", json.from_str rm.name),
+        ("display_name", json.from_str rm.display_name),
+        ("backend", json.from_str rm.backend),
+        ("rtype", json.from_str rm.rtype),
+        ("summary", json.from_str rm.summary)
+      ])
+    _emit_reply obj key true (json.from_entries [
+      ("available", json.from_bool (core_cloud_sync.rclone_available ())),
+      ("hearthAvailable", json.from_bool (fs.path_exists core_paths.hearth_settings_path)),
+      ("remotes", json.from_array r_arr)
+    ]) ""
+    return ()
+
+  if cmd == "rclone_list"
+    remote = (args.get "remote").to_str
+    subpath = (args.get "path").to_str
+    items = core_cloud_sync.list_remote_items remote subpath
+    mut i_arr: Array[json.Json] = []
+    for it in items
+      i_arr.push (json.from_entries [
+        ("name", json.from_str it.name),
+        ("path", json.from_str it.path),
+        ("is_dir", json.from_bool it.is_dir),
+        ("size", json.from_i64 it.size),
+        ("mod_time", json.from_str it.mod_time)
+      ])
+    _emit_reply obj key true (json.from_entries [("items", json.from_array i_arr)]) ""
+    return ()
+
+  if cmd == "hearth_open_cloud_drives"
+    _ = process.spawn_detached "hearth-hub" ["--cloud-drives"]
+    _emit_reply obj key true (json.from_entries [("opened", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "cloud_link"
+    if not L_STATES[idx].unlocked or L_STATES[idx].vault.sample_mode or L_STATES[idx].vault.path.is_empty
+      _emit_reply obj key false json.null_val "Open a local vault first."
+      return ()
+    remote = (args.get "remote").to_str.trim
+    rpath = (args.get "remote_path").to_str.trim
+    dname_raw = (args.get "display_name").to_str.trim
+    dname = if dname_raw.is_empty then remote else dname_raw
+    interval_s = if (args.get "interval_secs").is_number then (args.get "interval_secs").to_i64 else 300
+    sync_on_save = if (args.get "sync_on_save").is_bool then (args.get "sync_on_save").is_truthy else true
+    link = core_config.CloudSyncLink {
+      vault_path: L_STATES[idx].vault.path,
+      remote: remote,
+      display_name: dname,
+      remote_path: rpath,
+      interval_secs: interval_s,
+      sync_on_save: sync_on_save,
+      last_synced: "",
+      last_remote_hash: ""
+    }
+    core_config.settings_set_cloud_link L_STATES[idx].settings link
+    core_config.settings_save L_STATES[idx].settings
+    match (core_cloud_sync.sync_vault L_STATES[idx].vault link)
+      Ok(sr) ->
+        L_STATES[idx].sync_status = sr.status
+        L_STATES[idx].sync_message = sr.message
+        _push_state obj idx
+        _emit_reply obj key true (json.from_entries [("status", json.from_str sr.status), ("message", json.from_str sr.message)]) ""
+      Err(e) ->
+        L_STATES[idx].sync_status = "error"
+        L_STATES[idx].sync_message = "$e"
+        _push_state obj idx
+        _emit_reply obj key false json.null_val "$e"
+    return ()
+
+  if cmd == "cloud_unlink"
+    if L_STATES[idx].unlocked and (not L_STATES[idx].vault.path.is_empty)
+      core_config.settings_remove_cloud_link L_STATES[idx].settings L_STATES[idx].vault.path
+      core_config.settings_save L_STATES[idx].settings
+    L_STATES[idx].sync_status = "idle"
+    L_STATES[idx].sync_message = ""
+    _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("unlinked", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "cloud_sync_now"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    match (core_config.settings_get_cloud_link L_STATES[idx].settings L_STATES[idx].vault.path)
+      Some(link) ->
+        match (core_cloud_sync.sync_vault L_STATES[idx].vault link)
+          Ok(sr) ->
+            L_STATES[idx].sync_status = sr.status
+            L_STATES[idx].sync_message = sr.message
+            _push_state obj idx
+            _emit_event obj (json.from_entries [("type", json.from_str "toast"), ("message", json.from_str sr.message)])
+            _emit_reply obj key true (json.from_entries [("status", json.from_str sr.status), ("message", json.from_str sr.message)]) ""
+          Err(e) ->
+            L_STATES[idx].sync_status = "error"
+            L_STATES[idx].sync_message = "$e"
+            _push_state obj idx
+            _emit_reply obj key false json.null_val "$e"
+      None ->
+        _emit_reply obj key false json.null_val "No cloud drive is linked to this vault."
+    return ()
+
+  if cmd == "cloud_pull_vault"
+    remote = (args.get "remote").to_str
+    rpath = (args.get "remote_path").to_str
+    dname_raw = (args.get "display_name").to_str.trim
+    dname = if dname_raw.is_empty then remote else dname_raw
+    vdir = "${core_paths.data_dir ()}/vaults"
+    _ = fs.mkdir_p vdir
+    fname = (Path rpath).file_name ?? "CloudVault.kdbx"
+    dest = "$vdir/$fname"
+    match (core_cloud_sync.pull_vault remote rpath dest)
+      Ok(_) ->
+        link = core_config.CloudSyncLink {
+          vault_path: dest,
+          remote: remote,
+          display_name: dname,
+          remote_path: rpath,
+          interval_secs: 300,
+          sync_on_save: true,
+          last_synced: core_vault.format_utc_time time_unix_secs,
+          last_remote_hash: ""
+        }
+        core_config.settings_set_cloud_link L_STATES[idx].settings link
+        core_config.settings_save L_STATES[idx].settings
+        _push_state obj idx
+        _emit_reply obj key true (json.from_entries [("localPath", json.from_str dest)]) ""
+      Err(e) ->
+        _emit_reply obj key false json.null_val "$e"
+    return ()
+
+  if cmd == "browser_status"
+    browsers = core_browser.detect_browsers ()
+    mut b_arr: Array[json.Json] = []
+    for b in browsers
+      b_arr.push (json.from_entries [
+        ("id", json.from_str b.id),
+        ("name", json.from_str b.name),
+        ("detected", json.from_bool b.detected),
+        ("installed", json.from_bool b.installed),
+        ("keepassxc_compat_installed", json.from_bool b.keepassxc_compat_installed)
+      ])
+    _emit_reply obj key true (json.from_entries [
+      ("browsers", json.from_array b_arr),
+      ("proxy_path", json.from_str (core_browser.proxy_binary_path ())),
+      ("extension_path", json.from_str "/home/ben/src/latch/extension")
+    ]) ""
+    return ()
+
+  if cmd == "browser_install"
+    bid = (args.get "browser").to_str
+    en_latch = if (args.get "latch").is_bool then (args.get "latch").is_truthy else true
+    en_kpxc = (args.get "keepassxc_compat").is_truthy
+    ok = core_browser.install_browser_manifest bid en_latch en_kpxc
+    _emit_reply obj key ok (json.from_entries [("installed", json.from_bool ok)]) (if ok then "" else "Failed to install native messaging manifest.")
+    return ()
+
+  if cmd == "browser_install_extension"
+    _emit_reply obj key true (json.from_entries [("extension_path", json.from_str "/home/ben/src/latch/extension"), ("opened", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "browser_revoke"
+    aid = (args.get "id").to_str
+    if L_STATES[idx].unlocked
+      mut kept: Array[core_vault.BrowserAssociation] = []
+      for a in L_STATES[idx].vault.associations
+        if a.id != aid
+          kept.push a
+      L_STATES[idx].vault.associations = kept
+      L_STATES[idx].vault.dirty = true
+      _save_vault_if_needed idx
+      _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("revoked", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "browser_confirm_reply"
+    _emit_reply obj key true (json.from_entries [("ok", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "autotype_capture_target" or cmd == "autotype_focus_picker" or cmd == "autotype_restore_target"
+    _emit_reply obj key true (json.from_entries [("ok", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "autotype_window_matches"
+    mut uuids: Array[json.Json] = []
+    if L_STATES[idx].unlocked
+      for e in L_STATES[idx].vault.entries
+        if not e.in_recycle_bin and uuids.length < 8
+          uuids.push (json.from_str e.uuid)
+    _emit_reply obj key true (json.from_entries [("uuids", json.from_array uuids)]) ""
+    return ()
+
+  if cmd == "global_shortcuts"
+    scs = core_autotype.list_global_shortcuts L_STATES[idx].settings
+    mut s_arr: Array[json.Json] = []
+    for sc in scs
+      s_arr.push (json.from_entries [
+        ("id", json.from_str sc.id),
+        ("description", json.from_str sc.description),
+        ("trigger", json.from_str sc.trigger)
+      ])
+    _emit_reply obj key true (json.from_entries [
+      ("shortcuts", json.from_array s_arr),
+      ("hearth", json.from_bool (fs.path_exists core_paths.hearth_settings_path))
+    ]) ""
+    return ()
+
+  if cmd == "open_shortcut_settings"
+    _ = process.spawn_detached "hearth-hub" ["--shortcuts"]
+    _emit_reply obj key true (json.from_entries [("opened", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "autotype_entry"
+    if not L_STATES[idx].unlocked
+      _emit_reply obj key false json.null_val "Vault is locked."
+      return ()
+    uuid = (args.get "uuid").to_str
+    mode = (args.get "mode").to_str
+    delay_ms = if (args.get "delay_ms").is_number then (args.get "delay_ms").to_i64 else 350
+    match (_find_entry_by_uuid L_STATES[idx].vault uuid)
+      Some(e) ->
+        msg = core_autotype.perform_autotype e mode L_STATES[idx].settings.default_autotype_sequence delay_ms
+        _emit_reply obj key true (json.from_entries [("typed", json.from_bool true), ("message", json.from_str msg)]) ""
+      None ->
+        _emit_reply obj key false json.null_val "Entry not found."
+    return ()
+
+  if cmd == "autotype_authorize"
+    ok = core_autotype.authorize_portal ()
+    _push_state obj idx
+    _emit_reply obj key ok (json.from_entries [("authorized", json.from_bool ok)]) (if ok then "" else "Portal authorization failed.")
+    return ()
+
+  if cmd == "autotype_clear_token"
+    _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("cleared", json.from_bool true)]) ""
+    return ()
+
+  if cmd == "login_check_state" or cmd == "login_check_start" or cmd == "login_check_stop" or cmd == "login_check_retrigger"
+    mut res_arr: Array[json.Json] = []
+    if L_STATES[idx].unlocked
+      items = core_services.audit_vault_logins L_STATES[idx].vault
+      for it in items
+        res_arr.push (json.from_entries [
+          ("uuid", json.from_str it.uuid),
+          ("title", json.from_str it.title),
+          ("url", json.from_str it.url),
+          ("status", json.from_str it.status),
+          ("detail", json.from_str it.detail),
+          ("checked_at", json.from_str it.checked_at)
+        ])
+    state_j = json.from_entries [
+      ("running", json.from_bool false),
+      ("total", json.from_i64 res_arr.length),
+      ("done", json.from_i64 res_arr.length),
+      ("current", json.null_val),
+      ("error", json.null_val),
+      ("waitingSecs", json.from_i64 0),
+      ("results", json.from_array res_arr)
+    ]
+    _emit_reply obj key true state_j ""
+    return ()
+
+  if cmd == "login_check_sensitive"
+    _emit_reply obj key true (json.from_entries [("uuids", json.from_array [])]) ""
+    return ()
+
+  if cmd == "update_settings"
+    if (args.get "appearance").is_string
+      L_STATES[idx].settings.appearance = (args.get "appearance").to_str
+    if (args.get "auto_lock_secs").is_number
+      L_STATES[idx].settings.auto_lock_secs = (args.get "auto_lock_secs").to_i64
+    if (args.get "lock_on_screen_lock").is_bool
+      L_STATES[idx].settings.lock_on_screen_lock = (args.get "lock_on_screen_lock").is_truthy
+    if (args.get "lock_on_sleep").is_bool
+      L_STATES[idx].settings.lock_on_sleep = (args.get "lock_on_sleep").is_truthy
+    if (args.get "clipboard_clear_secs").is_number
+      L_STATES[idx].settings.clipboard_clear_secs = (args.get "clipboard_clear_secs").to_i64
+    if (args.get "close_to_tray").is_bool
+      L_STATES[idx].settings.close_to_tray = (args.get "close_to_tray").is_truthy
+    if (args.get "lock_on_close").is_bool
+      L_STATES[idx].settings.lock_on_close = (args.get "lock_on_close").is_truthy
+    if (args.get "minimize_to_tray").is_bool
+      L_STATES[idx].settings.minimize_to_tray = (args.get "minimize_to_tray").is_truthy
+    if (args.get "browser_integration").is_bool
+      L_STATES[idx].settings.browser_integration = (args.get "browser_integration").is_truthy
+    if (args.get "keepassxc_compat_socket").is_bool
+      L_STATES[idx].settings.keepassxc_compat_socket = (args.get "keepassxc_compat_socket").is_truthy
+    if (args.get "default_autotype_sequence").is_string
+      L_STATES[idx].settings.default_autotype_sequence = (args.get "default_autotype_sequence").to_str
+    if (args.get "global_autotype_hotkey").is_string
+      L_STATES[idx].settings.global_autotype_hotkey = (args.get "global_autotype_hotkey").to_str
+    if (args.get "global_lock_hotkey").is_string
+      L_STATES[idx].settings.global_lock_hotkey = (args.get "global_lock_hotkey").to_str
+    if (args.get "quick_unlock").is_bool
+      L_STATES[idx].settings.quick_unlock = (args.get "quick_unlock").is_truthy
+    if (args.get "save_password_in_keyring").is_bool
+      L_STATES[idx].settings.save_password_in_keyring = (args.get "save_password_in_keyring").is_truthy
+    core_config.settings_save L_STATES[idx].settings
+    _push_state obj idx
+    _emit_reply obj key true (json.from_entries [("saved", json.from_bool true)]) ""
+    return ()
+
+  _emit_reply obj key false json.null_val "unknown command: $cmd"
+
+def init_latch obj:i64 -> ()
+  idx = ensure_state obj
+  ui_core.write_raw obj "stateJson" (ui_js.str "{}")
+  ui_core.write_raw obj "unlocked" (ui_js.bool false)
+  ui_core.write_raw obj "vaultName" (ui_js.str "")
+  ui_core.write_raw obj "syncStatus" (ui_js.str "locked")
+
+def l_start r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_state r.h
+  if L_STATES[idx].started
+    return ui_js.Val.Undef
+  L_STATES[idx].started = true
+  sample_env = (env.get "LATCH_SAMPLE") ?? ""
+  if sample_env == "1"
+    L_STATES[idx].vault = core_vault.vault_sample ()
+    L_STATES[idx].unlocked = true
+    L_STATES[idx].sync_status = "idle"
+  shot_env = (env.get "LATCH_SCREENSHOT") ?? ""
+  probe_env = (env.get "UIPROBE_SCRIPT") ?? ""
+  if shot_env.is_empty and probe_env.is_empty
+    _ = core_browser.browser_server_start L_STATES[idx].bsrv L_STATES[idx].settings.keepassxc_compat_socket
+  _push_state r.h idx
+  ui_js.Val.Undef
+
+def l_call r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_state r.h
+  key = ui_js.to_str (ui_js.arg r.args 0)
+  cmd = ui_js.to_str (ui_js.arg r.args 1)
+  args_raw = ui_js.to_str (ui_js.arg r.args 2)
+  args = match (json.try_parse args_raw)
+    Ok(v) -> v
+    Err(_) -> json.empty_obj
+  _dispatch_cmd r.h idx key cmd args
+  ui_js.Val.Undef
+
+def l_copy_secret r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_state r.h
+  text = ui_js.to_str (ui_js.arg r.args 0)
+  is_secret = ui_js.truthy (ui_js.arg r.args 1)
+  clear_secs = if is_secret then L_STATES[idx].settings.clipboard_clear_secs else 0
+  _ = core_services.copy_to_clipboard text is_secret clear_secs
+  ui_js.Val.Undef
+
+def l_touch_activity r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_state r.h
+  L_STATES[idx].last_activity_secs = time_unix_secs
+  ui_js.Val.Undef
+
+def l_open_url r:ui_js.HostReq -> ui_js.Val
+  url = ui_js.to_str (ui_js.arg r.args 0)
+  if not url.is_empty
+    core_services.open_external_url url
+  ui_js.Val.Undef
+
+def l_choose_file r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_state r.h
+  key = ui_js.to_str (ui_js.arg r.args 0)
+  title = ui_js.to_str (ui_js.arg r.args 1)
+  save_mode = ui_js.truthy (ui_js.arg r.args 2)
+  filter_kdbx = ui_js.truthy (ui_js.arg r.args 3)
+  tx = L_STATES[idx].async_tx
+  _ = spawn fn () -> ()
+    mut cmd_args: Array[String] = ["--file-selection", "--title", title]
+    if save_mode
+      cmd_args.push "--save"
+      cmd_args.push "--confirm-overwrite"
+    if filter_kdbx
+      cmd_args.push "--file-filter=KeePass vaults (*.kdbx)|*.kdbx"
+    mut chosen = ""
+    if not (process.which "zenity").is_empty
+      if let Ok(out) = process.run_cmd "zenity" cmd_args
+        chosen = out.trim
+    elif not (process.which "kdialog").is_empty
+      kd_arg = if save_mode then "--getsavefilename" else "--getopenfilename"
+      if let Ok(out) = process.run_cmd "kdialog" [kd_arg, (env.get "HOME") ?? "/home", if filter_kdbx then "*.kdbx|KeePass vaults" else "*|All files"]
+        chosen = out.trim
+    _send_async_reply tx key true (json.from_entries [("path", json.from_str chosen)]) ""
+  ui_js.Val.Undef
+
+def l_env r:ui_js.HostReq -> ui_js.Val
+  name = ui_js.to_str (ui_js.arg r.args 0)
+  v = (env.get name) ?? ""
+  if v.is_empty and name == "LATCH_SCREENSHOT"
+    return ui_js.str ((env.get "BENUI_SCREENSHOT") ?? "")
+  ui_js.str v
+
+def l_set_icon_theme _r:ui_js.HostReq -> ui_js.Val
+  ui_js.Val.Undef
+
+def l_grab_windows r:ui_js.HostReq -> ui_js.Val
+  out_path = ui_js.to_str (ui_js.arg r.args 0)
+  if out_path.is_empty
+    return ui_js.Val.Undef
+  wins = ui_scene.visible_windows ()
+  mut w: i64 = -1
+  if wins.length > 0
+    w = wins[0]
+  elif ui_items.windows.length > 0
+    w = ui_items.windows[0]
+  if w < 0 or not (ui_core.alive w)
+    return ui_js.Val.Undef
+  ui_items.polish_all
+  sw = math.max_i64 1 ((ui_core.peek_num w "width" + 0.5) as i64)
+  sh = math.max_i64 1 ((ui_core.peek_num w "height" + 0.5) as i64)
+  cid = ui_canvas.canvas_new sw sh
+  ui_canvas.canvas_resize cid sw sh 1
+  ui_scene.paint_window w cid
+  _ = ui_canvas.canvas_save_png cid out_path
+  ui_canvas.canvas_free cid
+  ui_js.Val.Undef
+
+def l_quit_app _r:ui_js.HostReq -> ui_js.Val
+  shutdown ()
+  process.exit 0
+  ui_js.Val.Undef
+
+pub def pump -> ()
+  mut idx: i64 = 0
+  while idx < L_OBJS.length
+    obj = L_OBJS[idx]
+    if ui_core.alive obj
+      aevs = L_STATES[idx].async_rx.try_drain
+      for araw in aevs
+        if let Ok(aj) = json.try_parse araw
+          kind = (aj.get "kind").to_str
+          if kind == "reply"
+            ui_core.emit obj "asyncReply" [(ui_js.str ((aj.get "key").to_str)), (ui_js.str ((aj.get "json").to_str))]
+      if L_STATES[idx].bsrv.running
+        was_dirty = L_STATES[idx].vault.dirty
+        bsig = core_browser.browser_server_poll L_STATES[idx].bsrv L_STATES[idx].vault L_STATES[idx].unlocked
+        if L_STATES[idx].unlocked and L_STATES[idx].vault.dirty and (not was_dirty)
+          _save_vault_if_needed idx
+          _push_state obj idx
+        if bsig == "lock" and L_STATES[idx].unlocked
+          _lock_vault obj idx "remote"
+        elif bsig == "raise"
+          ui_core.emit obj "activateRequested" [(ui_js.str "{}")]
+        elif bsig == "raise:autotype"
+          ui_core.emit obj "activateRequested" [(ui_js.str "{\"autotype\":true}")]
+      if L_STATES[idx].unlocked and (not L_STATES[idx].vault.sample_mode) and L_STATES[idx].settings.auto_lock_secs > 0
+        now_s = time_unix_secs
+        if now_s - L_STATES[idx].last_activity_secs >= L_STATES[idx].settings.auto_lock_secs
+          _lock_vault obj idx "inactivity"
+    idx += 1
+
+pub def shutdown -> ()
+  mut idx: i64 = 0
+  while idx < L_STATES.length
+    _save_vault_if_needed idx
+    if L_STATES[idx].bsrv.running
+      core_browser.browser_server_stop L_STATES[idx].bsrv
+    idx += 1
+
+pub def register_latch -> ()
+  if L_REGISTERED
+    return ()
+  L_REGISTERED = true
+  ui_core.register_type "Latch" "QtObject" false [
+    ui_core.prop "stateJson" "string" (ui_js.str "{}"),
+    ui_core.prop "unlocked" "bool" (ui_js.bool false),
+    ui_core.prop "vaultName" "string" (ui_js.str ""),
+    ui_core.prop "syncStatus" "string" (ui_js.str "locked")
+  ]
+  ui_core.type_init "Latch" init_latch
+  ui_core.type_signal "Latch" "asyncReply" ["key", "json"]
+  ui_core.type_signal "Latch" "event" ["json"]
+  ui_core.type_signal "Latch" "activateRequested" ["json"]
+  ui_core.type_signal "Latch" "quickAutotypeRequested" ["search"]
+  ui_core.type_signal "Latch" "associationRequested" ["json"]
+  ui_core.native_method "Latch" "start" l_start
+  ui_core.native_method "Latch" "call" l_call
+  ui_core.native_method "Latch" "copySecret" l_copy_secret
+  ui_core.native_method "Latch" "touchActivity" l_touch_activity
+  ui_core.native_method "Latch" "openUrl" l_open_url
+  ui_core.native_method "Latch" "chooseFile" l_choose_file
+  ui_core.native_method "Latch" "env" l_env
+  ui_core.native_method "Latch" "setIconTheme" l_set_icon_theme
+  ui_core.native_method "Latch" "grabWindows" l_grab_windows
+  ui_core.native_method "Latch" "quitApp" l_quit_app

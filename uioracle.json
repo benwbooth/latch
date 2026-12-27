@@ -1,0 +1,50 @@
+{
+  "name": "latch",
+  "qt": {
+    "cmd": ["/run/current-system/sw/bin/latch", "--sample"],
+    "env": {"QT_QUICK_BACKEND": "software"}
+  },
+  "ben": {
+    "cmd": ["~/.local/bin/latch", "--sample"],
+    "env": {}
+  },
+  "env": {
+    "XDG_CONFIG_HOME": "{fresh}/cfg",
+    "XDG_DATA_HOME": "{fresh}/data",
+    "XDG_CACHE_HOME": "{fresh}/cache",
+    "XDG_STATE_HOME": "{fresh}/state",
+    "XDG_RUNTIME_DIR": "{fresh}/run"
+  },
+  "fresh": {"mkdir": ["cfg", "data", "cache", "state", "run"]},
+  "start_ms": 1200,
+  "settle_ms": 450,
+  "timeout_s": 90,
+  "seeds": [
+    [],
+    ["click 104 148"],
+    ["click 104 176"],
+    ["click 104 260"],
+    ["click 104 345"],
+    ["click 340 218"],
+    ["click 340 280"],
+    ["click 715 148"],
+    ["click 630 695"],
+    ["click 104 705"]
+  ],
+  "skip_labels": [
+    "Quit Latch",
+    "Auto-Type",
+    "Perform Auto-Type",
+    "Open Website",
+    "Copy Username",
+    "Copy Password",
+    "Copy Website URL",
+    "Copy 2FA Code",
+    "Check Logins…",
+    "Check Logins...",
+    "Delete Permanently…",
+    "Delete Permanently..."
+  ],
+  "max_pixel_pct": 10.0,
+  "out": ".uioracle"
+}

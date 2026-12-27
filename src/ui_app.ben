@@ -99,7 +99,7 @@ def build_global_menu_spec st:ui_state.AppState -> String
 def _toolbar_icon_btn icon:String tip_txt:String action:String th:ui_theme.LatchTheme -> ui.El
   ui.Button text="@icon:$icon" width=32 height=32 pad=8 radius=7 has_bg=true bg=(ui.rgba 0 0 0 0) has_fg=true fg=th.fg action=action
 
-def build_window_tree st:ui_state.AppState win_w:i64 win_h:i64 -> ui.UiTree
+def build_window_tree_into inout t:ui.UiTree st:ui_state.AppState win_w:i64 win_h:i64 -> ()
   th = ui_theme.build_theme st.settings
 
   ## Toolbar left controls
@@ -170,7 +170,12 @@ def build_window_tree st:ui_state.AppState win_w:i64 win_h:i64 -> ui.UiTree
     root_ch.push (ui_sheets.build_toast st th win_w win_h)
 
   root = ui.Column spacing=0 pad=0 has_bg=true bg=th.window_bg children=root_ch
-  ui.build_themed root th.ui_theme win_w win_h
+  ui.build_into t root th.ui_theme win_w win_h
+
+def build_window_tree st:ui_state.AppState win_w:i64 win_h:i64 -> ui.UiTree
+  mut t = ui.ui_tree_new ui.hearth_dark
+  build_window_tree_into t st win_w win_h
+  t
 
 def _select_first_filtered inout st:ui_state.AppState -> ()
   shown = ui_state.filtered_entries st
@@ -282,6 +287,7 @@ def _do_quick_unlock inout st:ui_state.AppState method:String="polkit" -> ()
     return ()
   if st.settings.quick_unlock
     if not core_services.system_auth_supported
+      st.uv_password_mode = true
       st.uv_error = "System authentication is unavailable. Enter your master password."
       st.focused_field = "uv_pw"
       return ()

@@ -490,7 +490,9 @@ def test_native_ffi_zero_cli_wrappers -> ()
   ## 4. Native libdbus-1.so.3 FFI probes do not crash and return deterministic booleans
   _ = core_dbus.dbus_session_available
   _ = core_services.tray_supported
-  _ = core_services.system_auth_supported
+  sa = core_services.system_auth_supported
+  if fs.path_exists "/run/dbus/system_bus_socket"
+    chk_true sa "system_auth_supported must be true after session bus init when system bus socket exists"
   _ = core_services.is_screen_locked
   chk_eq (core_services.email_codes_recent "nonexistent.invalid" 0) "" "email_codes_recent handles absent service cleanly"
   print "PASS: native_ffi_zero_cli_wrappers (libdbus-1, clipboard, evdev/uinput, fs.realpath)"

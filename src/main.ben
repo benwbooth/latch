@@ -21,6 +21,7 @@ import core_cloud_sync
 import core_browser
 import core_proxy
 import core_autotype
+import core_dbus
 import core_services
 import ui_theme
 import ui_state
@@ -31,6 +32,7 @@ import ui_app
 import cli
 
 def run_latch -> i64
+  core_dbus.ensure_system_bus_env
   raw_args = cli_args
   if raw_args.length > 0
     argv0 = raw_args[0]
@@ -156,7 +158,8 @@ def run_latch -> i64
     dbg = not (env.get_env_or "LATCH_DEBUG" "").is_empty
     mut dirty = true
     mut last_sec = time_unix_secs
-    mut tree = ui_app.build_window_tree st win_w win_h
+    mut tree = ui.ui_tree_new_pooled ui.hearth_dark
+    ui_app.build_window_tree_into tree st win_w win_h
 
     while not st.should_quit
       was_unlocked = st.unlocked
@@ -206,7 +209,7 @@ def run_latch -> i64
 
       if dirty
         ui.repaint_begin_frame
-        tree = ui_app.build_window_tree st win_w win_h
+        ui_app.build_window_tree_into tree st win_w win_h
         ui.render_tree_hovered canvas tree st.hovered_action
         _ = ui.window_present canvas
         dirty = false

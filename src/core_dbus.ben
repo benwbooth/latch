@@ -14,20 +14,26 @@ def _dbus_open_lib -> i64
       return h1
     ffi.dlopen "libdbus-1.so"
 
+def ensure_system_bus_env -> ()
+  ## Nix/benOS libdbus embeds a package-store socket path and caches ALL bus addresses
+  ## on the very first dbus_bus_get() call (even DBUS_BUS_SESSION). Always set
+  ## DBUS_SYSTEM_BUS_ADDRESS before any libdbus bus connection is opened.
+  addr = env.get_env_or "DBUS_SYSTEM_BUS_ADDRESS" ""
+  if addr.is_empty
+    if fs.path_exists "/run/dbus/system_bus_socket"
+      env.set_env "DBUS_SYSTEM_BUS_ADDRESS" "unix:path=/run/dbus/system_bus_socket"
+    elif fs.path_exists "/var/run/dbus/system_bus_socket"
+      env.set_env "DBUS_SYSTEM_BUS_ADDRESS" "unix:path=/var/run/dbus/system_bus_socket"
+  ()
+
 def _dbus_get_bus h:i64 system_bus:bool -> i64
   if h == 0
     return 0
+  ensure_system_bus_env
   mut conn: i64 = 0
   mut bus_type: i64 = 0
   if system_bus
     bus_type = 1
-    ## Nix/benOS libdbus may embed a package-store socket path; point it at the real system bus.
-    addr = env.get_env_or "DBUS_SYSTEM_BUS_ADDRESS" ""
-    if addr.is_empty
-      if fs.path_exists "/run/dbus/system_bus_socket"
-        env.set_env "DBUS_SYSTEM_BUS_ADDRESS" "unix:path=/run/dbus/system_bus_socket"
-      elif fs.path_exists "/var/run/dbus/system_bus_socket"
-        env.set_env "DBUS_SYSTEM_BUS_ADDRESS" "unix:path=/var/run/dbus/system_bus_socket"
   unsafe
     fn_bus = ffi.dlsym h "dbus_bus_get"
     fn_err_init = ffi.dlsym h "dbus_error_init"
@@ -40,6 +46,37 @@ def _dbus_get_bus h:i64 system_bus:bool -> i64
       conn = ffi.call2 fn_bus bus_type err
       if fn_err_free != 0
         _ = ffi.call1 fn_err_free err
+      ## Fallback: if another caller already initialized libdbus before DBUS_SYSTEM_BUS_ADDRESS
+      ## was set, dbus_bus_get(DBUS_BUS_SYSTEM) uses the stale compiled-in store socket.
+      ## Open the real system bus socket directly and register on the bus.
+      if conn == 0 and system_bus
+        saddr = env.get_env_or "DBUS_SYSTEM_BUS_ADDRESS" ""
+        fn_open = ffi.dlsym h "dbus_connection_open"
+        fn_reg = ffi.dlsym h "dbus_bus_register"
+        fn_uniq = ffi.dlsym h "dbus_bus_get_unique_name"
+        if (not saddr.is_empty) and fn_open != 0 and fn_reg != 0
+          ffi.memset err 0 64
+          if fn_err_init != 0
+            _ = ffi.call1 fn_err_init err
+          c2 = ffi.call2 fn_open (ffi.cstr saddr) err
+          if fn_err_free != 0
+            _ = ffi.call1 fn_err_free err
+          if c2 != 0
+            mut need_reg = true
+            if fn_uniq != 0
+              if (ffi.call1 fn_uniq c2) != 0
+                need_reg = false
+            if need_reg
+              ffi.memset err 0 64
+              if fn_err_init != 0
+                _ = ffi.call1 fn_err_init err
+              ok_reg = (ffi.call2 fn_reg c2 err) & 4294967295
+              if fn_err_free != 0
+                _ = ffi.call1 fn_err_free err
+              if ok_reg != 0
+                conn = c2
+            else
+              conn = c2
       ffi.free err
   conn
 
@@ -120,10 +157,12 @@ def _dbus_read_bool_from_iter h:i64 iter:i64 -> bool
   out
 
 def dbus_session_available -> bool
+  ensure_system_bus_env
   info = dbus.dbus_probe
   info.session_connected
 
 def dbus_ping system_bus:bool bus_name:String obj_path:String -> bool
+  ensure_system_bus_env
   if not system_bus
     return dbus.dbus_ping_session bus_name obj_path
   if bus_name.is_empty or obj_path.is_empty

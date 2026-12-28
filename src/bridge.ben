@@ -16,6 +16,7 @@ import core_paths
 import core_services
 import core_totp
 import core_vault
+import ui
 import ui_canvas
 import ui_core
 import ui_items
@@ -1238,7 +1239,7 @@ def l_grab_windows r:ui_js.HostReq -> ui_js.Val
   cid = ui_canvas.canvas_new sw sh
   ui_canvas.canvas_resize cid sw sh 1
   ui_scene.paint_window w cid
-  _ = ui_canvas.canvas_save_png cid out_path
+  _ = ui.ui_canvas_save_png cid out_path
   ui_canvas.canvas_free cid
   ui_js.Val.Undef
 

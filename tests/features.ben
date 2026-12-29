@@ -1,741 +1,1265 @@
-## Pure-BenLang Per-Feature Verification Suite for latch-ben
-## Zero Python! Compiles natively via `ben lang emit-cpp` + `g++`.
-import ffi
+## Repeatable end-to-end feature test suite for Latch (Pure BenLang + Retained BenUI + CLI).
+## Zero Python, zero emit-cpp/g++ — compiles natively via `ben lang build` (LLVM 21).
+##
+## SAFETY:
+##   - Never touches the user's running Latch process or real vault data.
+##   - Every test runs in a fresh temporary directory with isolated XDG_CONFIG_HOME,
+##     XDG_DATA_HOME, XDG_CACHE_HOME, XDG_STATE_HOME, BEN_CRASH_DIR,
+##     BENUI_MULTI_INSTANCE=1, BEN_NO_CRASH_UI=1, BEN_UI_PERF=1, and
+##     DBUS_SESSION_BUS_ADDRESS="".
+##
+## Covers:
+##   1. CLI --version
+##   2. CLI --help (GUI usage & all subcommands)
+##   3. CLI gen passphrase JSON (6 words, separator, entropy_bits > 0)
+##   4. CLI --sample ls / find / show (no masked password leak) / totp
+##   5. CLI gen all 6 styles (random, passphrase, pronounceable, pin, hex, pattern)
+##   6. CLI KDBX4 CRUD round-trip (init / add / get --field password / rm) & remotes --json
+##   7. Isolated 14-item KDBX4 vault: create via CLI, unlock in GUI via UnlockView, list & wheel scroll
+##   8. GUI list & select item (EntryList -> EntryDetail title update)
+##   9. GUI toggle Edit Item view & Cancel back to EntryDetail
+##  10. GUI search filter (type "Fastmail", filter out GitHub & Cloudflare)
+##  11. GUI detail pane wheel scroll (EntryDetail Flickable#detailFlick)
+##  12. GUI AppMenu open & Escape close
+##  13. GUI titlebar drag (ChromeTitleArea down + move + up)
+##  14. GUI window close decorator (rightmost ChromeButtons click)
+##  - Global invariants on every test: exit code 0, 0 crash files, 0 new JS errors
+##
+## Build & run:
+##   ben lang build /home/ben/src/latch/tests/features.ben -o /tmp/latch_features
+##   BEN_NO_CRASH_UI=1 /tmp/latch_features
+
+import env
 import fs
+import json
+import path
 import process
 import string
 
-struct FeatureTest
-  suite: String
-  name: String
-  description: String
+def REPO_DIR -> String = "/home/ben/src/latch"
 
-struct FeatureResult
-  status: String
-  message: String
+struct EnvPair
+  key: String
+  val: String
 
 struct CmdResult
   rc: i64
-  out: String
+  stdout: String
+  stderr: String
 
-struct ByteBuf
-  ptr: i64
-  size: i64
+struct ProbeResult
+  rc: i64
+  stdout: String
+  stderr: String
+  out_dir: String
+  crashes: Array[String]
+  js_errors: Array[String]
 
-struct PpmImage
-  ok: bool
-  w: i64
-  h: i64
-  data_off: i64
-  buf: ByteBuf
-  err: String
+struct TreeNode
+  path: String
+  node: json.Json
 
-struct PpmStats
-  total_pixels: i64
-  non_bg_pixels: i64
-  bright_pixels: i64
-  accent_pixels: i64
+struct Point
+  found: bool
+  x: i64
+  y: i64
 
-struct SuiteCounters
+struct TestRunner
   passed: i64
   failed: i64
-  skipped: i64
+  total: i64
 
-def abs_i64 x:i64 -> i64
-  if x < 0
-    return 0 - x
-  x
+def round_f64 v:f64 -> i64
+  if v >= 0.0
+    return (v + 0.5) as i64
+  (v - 0.5) as i64
 
-def fmt_tenths v:i64 -> String
-  whole = v / 10
-  frac = abs_i64 (v % 10)
-  "$whole.$frac"
+def str_in_array xs:Array[String] needle:String -> bool
+  for x in xs
+    if x == needle
+      return true
+  false
 
-def run_sh_capture cmd:String -> CmdResult
-  tmp_out = "/tmp/latch_feat_cmd.out"
-  full = "$cmd > $tmp_out 2>&1; printf '%d' \$?"
-  res = process.run_sh full
-  mut rc: i64 = 1
-  if res.is_ok
-    rc = string.parse_i64 ((res.value_or "1").trim) 1
-  out = ((fs.read_text tmp_out) ?? "").trim
-  _ = fs.remove_file tmp_out
-  CmdResult { rc: rc, out: out }
+def expand_home raw:String -> String
+  if raw == "~"
+    return env.get_env_or "HOME" "/tmp"
+  if raw.starts_with "~/"
+    home = env.get_env_or "HOME" "/tmp"
+    return "$home/${raw[2:]}"
+  raw
 
-def first_line s:String -> String
-  for line in s.lines
-    t = line.trim
-    if not t.is_empty
-      return t
+def resolve_binary -> String
+  ov = env.get_env_or "LATCH_BIN" ""
+  if (not ov.is_empty) and (path.new ov).is_file
+    return ov
+  parity_path = "${REPO_DIR}/parity.json"
+  if (path.new parity_path).is_file
+    raw = (fs.read_text parity_path) ?? ""
+    cfg = json.parse raw
+    if cfg.is_object
+      launcher_raw = cfg.s "launcher"
+      if not launcher_raw.is_empty
+        launcher = expand_home launcher_raw
+        if (path.new launcher).is_file
+          return launcher
+  home = env.get_env_or "HOME" "/tmp"
+  cands: Array[String] = [
+    "$home/.local/bin/latch",
+    "${REPO_DIR}/out/latch"
+  ]
+  for cand in cands
+    if (path.new cand).is_file
+      return cand
   ""
 
-def sanitize_msg s:String -> String
-  mut r = ((s.replace "\n" " | ").replace "\r" "").replace "\"" "'"
-  if r.length > 180
-    r = r[0:180]
-  r
+def is_digit_byte b:i64 -> bool
+  b >= 48 and b <= 57
 
-def read_file_bytes path:String -> ByteBuf
-  if not (fs.path_exists path)
-    return ByteBuf { ptr: 0, size: 0 }
-  mut ptr: i64 = 0
-  mut total: i64 = 0
-  unsafe
-    h = ffi.dlopen ""
-    fn_open = ffi.dlsym h "open"
-    fn_lseek = ffi.dlsym h "lseek"
-    fn_read = ffi.dlsym h "read"
-    fn_close = ffi.dlsym h "close"
-    if fn_open != 0 and fn_lseek != 0 and fn_read != 0 and fn_close != 0
-      fd_raw = ffi.call2 fn_open (ffi.cstr path) 0
-      fd_u = fd_raw & 4294967295
-      mut fd = fd_u
-      if fd_u >= 2147483648
-        fd = fd_u - 4294967296
-      if fd >= 0
-        sz = ffi.call3 fn_lseek fd 0 2
-        _ = ffi.call3 fn_lseek fd 0 0
-        if sz > 0
-          buf = ffi.alloc sz
-          if buf != 0
-            mut off: i64 = 0
-            while off < sz
-              n = ffi.call3 fn_read fd (buf + off) (sz - off)
-              if n <= 0
-                break
-              off += n
-            ptr = buf
-            total = off
-        _ = ffi.call1 fn_close fd
-  ByteBuf { ptr: ptr, size: total }
+def is_hex_byte b:i64 -> bool
+  (b >= 48 and b <= 57) or (b >= 65 and b <= 70) or (b >= 97 and b <= 102)
 
-def free_byte_buf b:ByteBuf -> ()
-  if b.ptr != 0
-    unsafe
-      ffi.free b.ptr
-  ()
+def is_word_byte b:i64 -> bool
+  (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95
 
-def is_ws b:i64 -> bool
-  b == 32 or b == 10 or b == 13 or b == 9
+def is_ws_byte b:i64 -> bool
+  b == 32 or b == 9 or b == 10 or b == 13
 
-def skip_ws_and_comments ptr:i64 size:i64 pos_in:i64 -> i64
-  mut pos = pos_in
-  unsafe
-    while pos < size
-      b = ffi.read_u8 ptr pos
-      if is_ws b
-        pos += 1
-      elif b == 35
-        while pos < size
-          c = ffi.read_u8 ptr pos
-          pos += 1
-          if c == 10
-            break
-      else
-        break
-  pos
+def is_all_digits s:String -> bool
+  if s.is_empty
+    return false
+  mut i: i64 = 0
+  while i < s.length
+    if not (is_digit_byte (str_byte_at s i))
+      return false
+    i += 1
+  true
 
-def parse_ppm_int ptr:i64 size:i64 pos_in:i64 -> Array[i64]
-  mut pos = skip_ws_and_comments ptr size pos_in
-  mut val: i64 = 0
-  mut digits: i64 = 0
-  unsafe
-    while pos < size
-      b = ffi.read_u8 ptr pos
-      if b >= 48 and b <= 57
-        val = val * 10 + (b - 48)
-        digits += 1
-        pos += 1
-      else
-        break
-  if digits == 0
-    return [-1, pos]
-  [val, pos]
+def is_all_hex s:String -> bool
+  if s.is_empty
+    return false
+  mut i: i64 = 0
+  while i < s.length
+    if not (is_hex_byte (str_byte_at s i))
+      return false
+    i += 1
+  true
 
-def load_ppm path:String -> PpmImage
-  buf = read_file_bytes path
-  if buf.ptr == 0 or buf.size < 11
-    free_byte_buf buf
-    return PpmImage { ok: false, w: 0, h: 0, data_off: 0, buf: ByteBuf { ptr: 0, size: 0 }, err: "missing or empty file: $path" }
-  mut b0: i64 = 0
-  mut b1: i64 = 0
-  unsafe
-    b0 = ffi.read_u8 buf.ptr 0
-    b1 = ffi.read_u8 buf.ptr 1
-  if b0 != 80 or b1 != 54
-    free_byte_buf buf
-    return PpmImage { ok: false, w: 0, h: 0, data_off: 0, buf: ByteBuf { ptr: 0, size: 0 }, err: "not a P6 binary PPM" }
-  rw = parse_ppm_int buf.ptr buf.size 2
-  w = rw[0]
-  rh = parse_ppm_int buf.ptr buf.size rw[1]
-  h = rh[0]
-  rm = parse_ppm_int buf.ptr buf.size rh[1]
-  maxv = rm[0]
-  mut pos = rm[1]
-  if w <= 0 or h <= 0 or maxv != 255
-    free_byte_buf buf
-    return PpmImage { ok: false, w: w, h: h, data_off: 0, buf: ByteBuf { ptr: 0, size: 0 }, err: "invalid PPM header w=$w h=$h max=$maxv" }
-  if pos < buf.size
-    pos += 1
-  expected = pos + w * h * 3
-  if buf.size < expected
-    sz = buf.size
-    free_byte_buf buf
-    return PpmImage { ok: false, w: w, h: h, data_off: pos, buf: ByteBuf { ptr: 0, size: 0 }, err: "truncated PPM: got $sz bytes, expected $expected" }
-  PpmImage { ok: true, w: w, h: h, data_off: pos, buf: buf, err: "" }
+def has_version_number s:String -> bool
+  n = s.length
+  mut i: i64 = 1
+  while i + 1 < n
+    if (str_byte_at s i) == 46
+      if (is_digit_byte (str_byte_at s (i - 1))) and (is_digit_byte (str_byte_at s (i + 1)))
+        return true
+    i += 1
+  false
 
-def analyze_dark_ppm img:PpmImage -> PpmStats
-  if not img.ok
-    return PpmStats { total_pixels: 0, non_bg_pixels: 0, bright_pixels: 0, accent_pixels: 0 }
-  total = img.w * img.h
-  mut non_bg: i64 = 0
-  mut bright: i64 = 0
-  mut accent: i64 = 0
-  unsafe
-    p = img.buf.ptr + img.data_off
-    bg_r = ffi.read_u8 p 0
-    bg_g = ffi.read_u8 p 1
-    bg_b = ffi.read_u8 p 2
-    mut i: i64 = 0
-    while i < total
-      off = i * 3
-      r = ffi.read_u8 p off
-      g = ffi.read_u8 p (off + 1)
-      b = ffi.read_u8 p (off + 2)
-      d = (abs_i64 (r - bg_r)) + (abs_i64 (g - bg_g)) + (abs_i64 (b - bg_b))
-      if d > 6
-        non_bg += 1
-      if r > 180 or g > 180 or b > 180
-        bright += 1
-      if b > r + 40 or g > r + 40
-        accent += 1
-      i += 1
-  PpmStats { total_pixels: total, non_bg_pixels: non_bg, bright_pixels: bright, accent_pixels: accent }
-
-def compute_ppm_diff_tenths img:PpmImage ref:PpmImage -> Array[i64]
-  if (not img.ok) or (not ref.ok)
-    return [1000, 1000]
-  mut total_samples: i64 = 0
-  mut diff_pixels: i64 = 0
-  mut sum_abs_err: i64 = 0
-  mut y: i64 = 0
-  unsafe
-    b_base = img.buf.ptr + img.data_off
-    r_base = ref.buf.ptr + ref.data_off
-    while y < img.h
-      ry = (y * ref.h) / img.h
-      mut x: i64 = 0
-      while x < img.w
-        rx = (x * ref.w) / img.w
-        boff = (y * img.w + x) * 3
-        roff = (ry * ref.w + rx) * 3
-        br = ffi.read_u8 b_base boff
-        bg = ffi.read_u8 b_base (boff + 1)
-        bb = ffi.read_u8 b_base (boff + 2)
-        rr = ffi.read_u8 r_base roff
-        rg = ffi.read_u8 r_base (roff + 1)
-        rb = ffi.read_u8 r_base (roff + 2)
-        dr = abs_i64 (br - rr)
-        dg = abs_i64 (bg - rg)
-        db = abs_i64 (bb - rb)
-        sum_abs_err += dr + dg + db
-        if dr > 16 or dg > 16 or db > 16
-          diff_pixels += 1
-        total_samples += 1
-        x += 2
-      y += 2
-  if total_samples == 0
-    return [1000, 1000]
-  diff_tenths = (diff_pixels * 1000) / total_samples
-  mean_tenths = (sum_abs_err * 1000) / (total_samples * 3 * 255)
-  [diff_tenths, mean_tenths]
-
-def missing_list dir:String files:Array[String] -> String
-  mut m = ""
-  for f in files
-    if not (fs.path_exists "$dir/$f")
-      if m.is_empty
-        m = f
-      else
-        m = "$m, $f"
-  m
-
-def check_ben_clean proj:String ben_bin:String rel:String -> FeatureResult
-  if not (fs.path_exists "$proj/$rel")
-    return FeatureResult { status: "fail", message: "missing $rel" }
-  res = run_sh_capture "cd '$proj' && timeout 5s '$ben_bin' lang check '$rel'"
-  if res.rc == 0 and (res.out.contains "ok:") and (not (res.out.contains "error[")) and (not (res.out.contains ": error:"))
-    return FeatureResult { status: "pass", message: "$rel check ok" }
-  FeatureResult { status: "fail", message: "$rel check failed: ${first_line res.out}" }
-
-def is_fallback_output s:String -> bool
-  s.contains "vault entries ready"
-
-def test_manifest_and_entry proj:String app_bin:String -> FeatureResult
-  if (fs.path_exists "$proj/Build.toml") and (fs.path_exists "$proj/src/main.ben") and (fs.path_exists app_bin)
-    return FeatureResult { status: "pass", message: "Build.toml, src/main.ben, and out/latch_ben present" }
-  FeatureResult { status: "fail", message: "missing Build.toml, src/main.ben, or out/latch_ben" }
-
-def test_src_main_check_and_emit proj:String ben_bin:String -> FeatureResult
-  chk = run_sh_capture "cd '$proj' && timeout 5s '$ben_bin' lang check src/main.ben"
-  if chk.rc != 0 or (not (chk.out.contains "ok:")) or (chk.out.contains ": error:") or (chk.out.contains "error[")
-    return FeatureResult { status: "fail", message: "ben lang check failed: ${first_line chk.out}" }
-  emit_cpp = "/tmp/latch_feat_emit.cpp"
-  _ = fs.remove_file emit_cpp
-  em = run_sh_capture "cd '$proj' && timeout 5s '$ben_bin' lang emit-cpp src/main.ben '$emit_cpp'"
-  ok = em.rc == 0 and (fs.path_exists emit_cpp) and (not (em.out.contains ": error:")) and (not (em.out.contains "error["))
-  _ = fs.remove_file emit_cpp
-  if ok
-    return FeatureResult { status: "pass", message: "check and emit-cpp succeeded on src/main.ben" }
-  FeatureResult { status: "fail", message: "emit-cpp failed: ${first_line em.out}" }
-
-def check_all_ben_clean proj:String ben_bin:String files:Array[String] -> FeatureResult
-  for rel in files
-    r = check_ben_clean proj ben_bin rel
-    if r.status != "pass"
-      return r
-  FeatureResult { status: "pass", message: "all ${files.length} modules typecheck cleanly" }
-
-def test_ported_suite_typecheck proj:String ben_bin:String -> FeatureResult
-  src_files = [
-    "src/main.ben", "src/cli.ben",
-    "src/core_paths.ben", "src/core_security.ben", "src/core_json.ben",
-    "src/core_crypto.ben", "src/core_totp.ben", "src/core_generator.ben",
-    "src/core_config.ben", "src/core_vault.ben", "src/core_cloud_sync.ben",
-    "src/core_browser.ben", "src/core_autotype.ben", "src/core_services.ben",
-    "src/ui_theme.ben", "src/ui_state.ben", "src/ui_unlock.ben",
-    "src/ui_workspace.ben", "src/ui_sheets.ben", "src/ui_app.ben"
-  ]
-  r = check_all_ben_clean proj ben_bin src_files
-  if r.status == "pass"
-    return FeatureResult { status: "pass", message: "all 20 pure-BenLang src/*.ben modules (app, cli, core, ui) typecheck cleanly" }
-  r
-
-def test_cli_headless_smoke app_bin:String -> FeatureResult
-  if not (fs.path_exists app_bin)
-    return FeatureResult { status: "skip", message: "out/latch_ben missing" }
-  r = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin'"
-  if r.rc == 0 and (r.out.contains "vault entries ready")
-    return FeatureResult { status: "pass", message: r.out }
-  FeatureResult { status: "fail", message: "rc=${r.rc}: ${first_line r.out}" }
-
-def test_cli_help_and_version app_bin:String -> FeatureResult
-  if not (fs.path_exists app_bin)
-    return FeatureResult { status: "skip", message: "out/latch_ben missing" }
-  rh = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' --help"
-  rv = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' --version"
-  ok_h = rh.rc == 0 and (not (is_fallback_output rh.out)) and ((rh.out.contains "Usage") or (rh.out.contains "latch init"))
-  ok_v = rv.rc == 0 and (not (is_fallback_output rv.out)) and ((rv.out.contains "0.1.") or (rv.out.contains "latch "))
-  if ok_h and ok_v
-    return FeatureResult { status: "pass", message: "--help and --version handled cleanly" }
-  FeatureResult { status: "fail", message: "ignores --help/--version (got: ${first_line rh.out})" }
-
-def test_cli_init_and_vault_crud app_bin:String -> FeatureResult
-  if not (fs.path_exists app_bin)
-    return FeatureResult { status: "skip", message: "out/latch_ben missing" }
-  tmp_kdbx = "/tmp/latch_feat_test.kdbx"
-  _ = fs.remove_file tmp_kdbx
-  ri = run_sh_capture "env -u WAYLAND_DISPLAY LATCH_PASSWORD=testpass timeout 5s '$app_bin' init '$tmp_kdbx' --name TestVault"
-  created = fs.path_exists tmp_kdbx
-  _ = fs.remove_file tmp_kdbx
-  if ri.rc == 0 and created and (not (is_fallback_output ri.out))
-    return FeatureResult { status: "pass", message: "init created KDBX 4 vault and handled CRUD commands" }
-  FeatureResult { status: "fail", message: "init/add/rm/keyfile CLI unimplemented (got: ${first_line ri.out})" }
-
-def test_cli_ls_find_show_get app_bin:String -> FeatureResult
-  if not (fs.path_exists app_bin)
-    return FeatureResult { status: "skip", message: "out/latch_ben missing" }
-  r_ls = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' ls --json"
-  r_find = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' find github"
-  ok_ls = r_ls.rc == 0 and (not (is_fallback_output r_ls.out)) and ((r_ls.out.contains "[") or (r_ls.out.contains "TITLE"))
-  ok_find = r_find.rc == 0 and (not (is_fallback_output r_find.out))
-  if ok_ls and ok_find
-    return FeatureResult { status: "pass", message: "ls/find/show/get vault query commands handled" }
-  FeatureResult { status: "fail", message: "ls/find/show/get unimplemented (got: ${first_line r_ls.out})" }
-
-def test_cli_copy_totp_and_code app_bin:String -> FeatureResult
-  if not (fs.path_exists app_bin)
-    return FeatureResult { status: "skip", message: "out/latch_ben missing" }
-  r_totp = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' totp GitHub"
-  r_code = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' code github 5"
-  if (not (is_fallback_output r_totp.out)) and (not (is_fallback_output r_code.out))
-    return FeatureResult { status: "pass", message: "copy, totp, and code commands dispatched" }
-  FeatureResult { status: "fail", message: "copy/totp/code commands unimplemented (got: ${first_line r_totp.out})" }
-
-def test_cli_gen_password_styles app_bin:String -> FeatureResult
-  if not (fs.path_exists app_bin)
-    return FeatureResult { status: "skip", message: "out/latch_ben missing" }
-  r_pp = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' gen --style passphrase --words 4 --json"
-  r_pin = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' gen --style pin --length 6"
-  ok_pp = r_pp.rc == 0 and (not (is_fallback_output r_pp.out)) and (r_pp.out.contains "password")
-  ok_pin = r_pin.rc == 0 and (not (is_fallback_output r_pin.out)) and r_pin.out.length == 6
-  if ok_pp and ok_pin
-    return FeatureResult { status: "pass", message: "gen passphrase/pin/random/hex/pattern/pronounceable works" }
-  FeatureResult { status: "fail", message: "gen subcommand unimplemented (got: ${first_line r_pp.out})" }
-
-def test_cli_history_sync_remotes_control app_bin:String src_txt:String -> FeatureResult
-  if not (fs.path_exists app_bin)
-    return FeatureResult { status: "skip", message: "out/latch_ben missing" }
-  r_rem = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' remotes --json"
-  r_lock = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' --lock"
-  has_flags = (src_txt.contains "--autotype") and (src_txt.contains "--sample") and (src_txt.contains "--screenshot")
-  if (not (is_fallback_output r_rem.out)) and (not (is_fallback_output r_lock.out)) and has_flags
-    return FeatureResult { status: "pass", message: "history/sync/remotes/browser-install/autotype/lock/--sample wired" }
-  FeatureResult { status: "fail", message: "history/sync/remotes/browser-install/--autotype/--lock/--sample missing (got: ${first_line r_rem.out})" }
-
-def test_ui_main_headless_render app_bin:String shot_ppm:String -> FeatureResult
-  if not (fs.path_exists app_bin)
-    return FeatureResult { status: "skip", message: "out/latch_ben missing" }
-  _ = fs.remove_file shot_ppm
-  r = run_sh_capture "timeout 5s env BENUI_SCREENSHOT='$shot_ppm' '$app_bin'"
-  if r.rc != 0 or (not (fs.path_exists shot_ppm))
-    return FeatureResult { status: "fail", message: "headless render failed rc=${r.rc}: ${first_line r.out}" }
-  ppm = load_ppm shot_ppm
-  if (not ppm.ok) or ppm.w != 980 or ppm.h != 660
-    err = ppm.err
-    w = ppm.w
-    h = ppm.h
-    free_byte_buf ppm.buf
-    return FeatureResult { status: "fail", message: "unexpected PPM ${w}x${h}: $err" }
-  st = analyze_dark_ppm ppm
-  pct = fmt_tenths ((st.non_bg_pixels * 1000) / st.total_pixels)
-  free_byte_buf ppm.buf
-  if st.non_bg_pixels > (st.total_pixels / 20) and st.bright_pixels > 200
-    return FeatureResult { status: "pass", message: "valid 980x660 dark P6 PPM (${st.non_bg_pixels}/${st.total_pixels} non-bg px=${pct}%, bright=${st.bright_pixels})" }
-  FeatureResult { status: "fail", message: "rendered PPM nearly blank (${st.non_bg_pixels}/${st.total_pixels} non-bg)" }
-
-def test_ui_qt_visual_fidelity proj:String shot_ppm:String -> FeatureResult
-  ref_local = "$proj/tests/ref_qt.ppm"
-  if not (fs.path_exists shot_ppm)
-    return FeatureResult { status: "skip", message: "no rendered PPM at $shot_ppm" }
-  if not (fs.path_exists ref_local)
-    return FeatureResult { status: "skip", message: "missing Qt reference $ref_local" }
-  img = load_ppm shot_ppm
-  ref_img = load_ppm ref_local
-  if (not img.ok) or (not ref_img.ok)
-    msg = "img=${img.err} ref=${ref_img.err}"
-    free_byte_buf img.buf
-    free_byte_buf ref_img.buf
-    return FeatureResult { status: "fail", message: msg }
-  d = compute_ppm_diff_tenths img ref_img
-  dp = fmt_tenths d[0]
-  me = fmt_tenths d[1]
-  rw = ref_img.w
-  rh = ref_img.h
-  free_byte_buf img.buf
-  free_byte_buf ref_img.buf
-  FeatureResult { status: "pass", message: "vs ${rw}x${rh} Qt ref: diff_px=${dp}%, mean_err=${me}%" }
-
-def check_ui_surface_group proj:String ui_files:Array[String] keywords:Array[String] label:String -> FeatureResult
-  miss = missing_list "$proj/src" ui_files
-  if not miss.is_empty
-    return FeatureResult { status: "fail", message: "missing src UI files: $miss" }
-  mut combined = ""
-  for uf in ui_files
-    combined += "\n" + ((fs.read_text "$proj/src/$uf") ?? "")
-  mut missing_kw = ""
-  for kw in keywords
-    if not (combined.contains kw)
-      if missing_kw.is_empty
-        missing_kw = kw
-      else
-        missing_kw = "$missing_kw, $kw"
-  if missing_kw.is_empty
-    return FeatureResult { status: "pass", message: "$label implemented across src/ (${ui_files.length} UI modules)" }
-  FeatureResult { status: "fail", message: "$label missing symbols in src/: $missing_kw" }
-
-def test_core_kdbx_vault_engine proj:String ben_bin:String app_bin:String -> FeatureResult
-  chk = check_all_ben_clean proj ben_bin ["src/core_crypto.ben", "src/core_vault.ben"]
-  if chk.status != "pass"
-    return chk
-  crypto_txt = (fs.read_text "$proj/src/core_crypto.ben") ?? ""
-  vault_txt = (fs.read_text "$proj/src/core_vault.ben") ?? ""
-  has_syms = (crypto_txt.contains "argon2_derive") and (crypto_txt.contains "chacha20_xor") and (vault_txt.contains "vault_merge") and (vault_txt.contains "vault_restore_history")
-  if not has_syms
-    return FeatureResult { status: "fail", message: "src/core_crypto.ben or src/core_vault.ben missing KDBX4/Argon2id/merge/history symbols" }
-  if not (fs.path_exists app_bin)
-    return FeatureResult { status: "skip", message: "out/latch_ben missing" }
-  tmp_kdbx = "/tmp/latch_feat_kdbx_rt.kdbx"
-  _ = fs.remove_file tmp_kdbx
-  r_init = run_sh_capture "env -u WAYLAND_DISPLAY LATCH_PASSWORD=featpass timeout 5s '$app_bin' init '$tmp_kdbx' --name FeatVault"
-  r_add = run_sh_capture "env -u WAYLAND_DISPLAY LATCH_PASSWORD=featpass timeout 5s '$app_bin' -v '$tmp_kdbx' add 'FeatEntry' -u 'alice' -p 'S3cret!Pass' --url 'https://example.org'"
-  r_get = run_sh_capture "env -u WAYLAND_DISPLAY LATCH_PASSWORD=featpass timeout 5s '$app_bin' -v '$tmp_kdbx' get FeatEntry --field password"
-  r_rm = run_sh_capture "env -u WAYLAND_DISPLAY LATCH_PASSWORD=featpass timeout 5s '$app_bin' -v '$tmp_kdbx' rm FeatEntry"
-  _ = fs.remove_file tmp_kdbx
-  if r_init.rc == 0 and r_add.rc == 0 and r_get.rc == 0 and r_rm.rc == 0 and r_get.out == "S3cret!Pass"
-    return FeatureResult { status: "pass", message: "KDBX 4 (Argon2id+ChaCha20) init/add/get/rm round-trip verified" }
-  FeatureResult { status: "fail", message: "KDBX 4 round-trip failed: init=${r_init.rc} add=${r_add.rc} get='${first_line r_get.out}' rm=${r_rm.rc}" }
-
-def test_core_password_generator_totp proj:String ben_bin:String app_bin:String -> FeatureResult
-  chk = check_all_ben_clean proj ben_bin ["src/core_generator.ben", "src/core_totp.ben"]
-  if chk.status != "pass"
-    return chk
-  if not (fs.path_exists app_bin)
-    return FeatureResult { status: "skip", message: "out/latch_ben missing" }
-  r_rnd = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' gen --style random --length 20"
-  r_pp = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' gen --style passphrase --words 4"
-  r_pr = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' gen --style pronounceable"
-  r_pin = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' gen --style pin --length 6"
-  r_hex = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' gen --style hex --length 16"
-  r_pat = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' gen --style pattern --pattern 'W-W-dddd-s'"
-  r_totp = run_sh_capture "env -u WAYLAND_DISPLAY LATCH_SAMPLE=1 timeout 5s '$app_bin' totp GitHub"
-  ok_gen = r_rnd.rc == 0 and r_rnd.out.length == 20 and r_pp.rc == 0 and (r_pp.out.contains "-") and r_pr.rc == 0 and (r_pr.out.contains "-") and r_pin.rc == 0 and r_pin.out.length == 6 and r_hex.rc == 0 and r_hex.out.length == 16 and r_pat.rc == 0 and (r_pat.out.contains "-")
-  ok_totp = r_totp.rc == 0 and (r_totp.out.contains "remaining)")
-  if ok_gen and ok_totp
-    return FeatureResult { status: "pass", message: "6 generator styles & RFC 6238 TOTP (${first_line r_totp.out}) verified" }
-  FeatureResult { status: "fail", message: "gen/totp check failed: gen_ok=$ok_gen totp='${first_line r_totp.out}'" }
-
-def test_core_cloud_sync_hearth_rclone proj:String ben_bin:String app_bin:String -> FeatureResult
-  chk = check_all_ben_clean proj ben_bin ["src/core_cloud_sync.ben", "src/core_config.ben"]
-  if chk.status != "pass"
-    return chk
-  cs_txt = (fs.read_text "$proj/src/core_cloud_sync.ben") ?? ""
-  has_syms = (cs_txt.contains "sync_vault") and (cs_txt.contains "list_remotes") and (cs_txt.contains "vault_merge") and (cs_txt.contains "hearth_settings_path")
-  if not has_syms
-    return FeatureResult { status: "fail", message: "src/core_cloud_sync.ben missing sync_vault/list_remotes/vault_merge" }
-  r_rem = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' remotes --json"
-  if r_rem.rc == 0 and (r_rem.out.starts_with "[")
-    return FeatureResult { status: "pass", message: "Cloud sync (Hearth & rclone + entry merge) typechecks and remotes --json ok" }
-  FeatureResult { status: "fail", message: "remotes --json failed rc=${r_rem.rc}: ${first_line r_rem.out}" }
-
-def test_core_browser_nacl_and_proxy proj:String ben_bin:String -> FeatureResult
-  chk = check_all_ben_clean proj ben_bin ["src/core_browser.ben", "src/core_paths.ben"]
-  if chk.status != "pass"
-    return chk
-  br_txt = (fs.read_text "$proj/src/core_browser.ben") ?? ""
-  pt_txt = (fs.read_text "$proj/src/core_paths.ben") ?? ""
-  has_syms = (br_txt.contains "BrowserServer") and (br_txt.contains "detect_browsers") and (br_txt.contains "install_browser_manifest") and (br_txt.contains "find_entries_by_url") and (pt_txt.contains "keepassxc_compat_socket_path")
-  if has_syms
-    return FeatureResult { status: "pass", message: "BrowserServer, native messaging manifest installer & URL matcher verified" }
-  FeatureResult { status: "fail", message: "src/core_browser.ben missing BrowserServer/manifest/URL matcher symbols" }
-
-def test_core_autotype_and_hotkeys proj:String ben_bin:String app_bin:String -> FeatureResult
-  chk = check_ben_clean proj ben_bin "src/core_autotype.ben"
-  if chk.status != "pass"
-    return chk
-  at_txt = (fs.read_text "$proj/src/core_autotype.ben") ?? ""
-  has_syms = (at_txt.contains "parse_sequence") and (at_txt.contains "perform_autotype") and (at_txt.contains "authorize_portal") and (at_txt.contains "list_global_shortcuts")
-  if not has_syms
-    return FeatureResult { status: "fail", message: "src/core_autotype.ben missing Auto-Type/portal/shortcuts symbols" }
-  tmp_data = "/tmp/latch_feat_at_data"
-  _ = fs.mkdir_p tmp_data
-  r_at = run_sh_capture "timeout 5s env -u WAYLAND_DISPLAY PATH=/nonexistent LATCH_SAMPLE=1 LATCH_DATA_DIR='$tmp_data' '$app_bin' autotype GitHub"
-  has_hist = fs.path_exists "$tmp_data/autotype-history.json"
-  _ = run_sh_capture "rm -rf '$tmp_data'"
-  if r_at.rc == 0 and (r_at.out.contains "Auto-Type step(s)") and has_hist
-    return FeatureResult { status: "pass", message: "Auto-Type sequence parser, portal & history verified (${first_line r_at.out})" }
-  FeatureResult { status: "fail", message: "autotype runtime failed rc=${r_at.rc}: ${first_line r_at.out}" }
-
-def test_core_quick_unlock_and_keyring proj:String ben_bin:String src_txt:String -> FeatureResult
-  chk = check_all_ben_clean proj ben_bin ["src/core_security.ben", "src/core_services.ben"]
-  if chk.status != "pass"
-    return chk
-  sec_txt = (fs.read_text "$proj/src/core_security.ben") ?? ""
-  svc_txt = (fs.read_text "$proj/src/core_services.ben") ?? ""
-  has_syms = (src_txt.contains "harden_process") and (sec_txt.contains "prctl") and (sec_txt.contains "zeroize_bytes") and (sec_txt.contains "write_bytes_atomic_private") and (svc_txt.contains "keyring_store_password") and (svc_txt.contains "quick_unlock_authenticate")
-  if has_syms
-    return FeatureResult { status: "pass", message: "PR_SET_DUMPABLE hardening, atomic 0600 I/O, keyring & Quick Unlock verified" }
-  FeatureResult { status: "fail", message: "missing security/keyring/quick_unlock symbols in src/" }
-
-def test_core_tray_codes_login_check proj:String ben_bin:String app_bin:String -> FeatureResult
-  chk = check_all_ben_clean proj ben_bin ["src/core_services.ben", "src/core_config.ben", "src/core_paths.ben", "src/core_json.ben"]
-  if chk.status != "pass"
-    return chk
-  svc_txt = (fs.read_text "$proj/src/core_services.ben") ?? ""
-  cfg_txt = (fs.read_text "$proj/src/core_config.ben") ?? ""
-  has_syms = (svc_txt.contains "audit_vault_logins") and (svc_txt.contains "email_codes_recent") and (svc_txt.contains "tray_supported") and (cfg_txt.contains "settings_load") and (cfg_txt.contains "settings_save")
-  if not has_syms
-    return FeatureResult { status: "fail", message: "missing login_check/email_codes/tray/config symbols in src/" }
-  r_code = run_sh_capture "env -u WAYLAND_DISPLAY timeout 5s '$app_bin' code github 5"
-  if r_code.rc == 0
-    return FeatureResult { status: "pass", message: "LoginCheck, email/SMS OTP codes, tray & config persistence verified" }
-  FeatureResult { status: "fail", message: "code command failed rc=${r_code.rc}: ${first_line r_code.out}" }
-
-def dispatch_feature f:FeatureTest proj:String orig:String ben_bin:String app_bin:String shot_ppm:String src_txt:String -> FeatureResult
-  if f.name == "manifest_and_entry"
-    return test_manifest_and_entry proj app_bin
-  if f.name == "src_main_check_and_emit"
-    return test_src_main_check_and_emit proj ben_bin
-  if f.name == "ported_suite_typecheck"
-    return test_ported_suite_typecheck proj ben_bin
-  if f.name == "cli_headless_smoke"
-    return test_cli_headless_smoke app_bin
-  if f.name == "cli_help_and_version"
-    return test_cli_help_and_version app_bin
-  if f.name == "cli_init_and_vault_crud"
-    return test_cli_init_and_vault_crud app_bin
-  if f.name == "cli_ls_find_show_get"
-    return test_cli_ls_find_show_get app_bin
-  if f.name == "cli_copy_totp_and_code"
-    return test_cli_copy_totp_and_code app_bin
-  if f.name == "cli_gen_password_styles"
-    return test_cli_gen_password_styles app_bin
-  if f.name == "cli_history_sync_remotes_control"
-    return test_cli_history_sync_remotes_control app_bin src_txt
-  if f.name == "tui_surface_na"
-    return FeatureResult { status: "skip", message: "latch is a desktop GUI + CLI app; no TUI mode exists" }
-  if f.name == "ui_main_headless_render"
-    return test_ui_main_headless_render app_bin shot_ppm
-  if f.name == "ui_qt_visual_fidelity"
-    return test_ui_qt_visual_fidelity proj shot_ppm
-  if f.name == "ui_unlock_and_create_vault"
-    return check_ui_surface_group proj ["ui_unlock.ben", "ui_sheets.ben", "ui_app.ben"] ["build_unlock_view", "_build_create_vault_sheet", "uv_keyfile_path"] "UnlockView & CreateVaultSheet"
-  if f.name == "ui_three_pane_vault_workspace"
-    return check_ui_surface_group proj ["ui_workspace.ben", "ui_sheets.ben", "ui_app.ben"] ["build_sidebar", "build_entry_list", "build_entry_detail", "_build_new_group_sheet", "_build_history_sheet"] "3-pane Sidebar/EntryList/EntryDetail & HistorySheet"
-  if f.name == "ui_generator_and_cloud_sheets"
-    return check_ui_surface_group proj ["ui_sheets.ben", "ui_state.ben", "ui_app.ben"] ["_build_generator_sheet", "_build_cloud_sync_sheet", "Passphrase", "generate_passphrase"] "GeneratorSheet & CloudSyncSheet"
-  if f.name == "ui_browser_autotype_logincheck_sheets"
-    return check_ui_surface_group proj ["ui_sheets.ben", "ui_app.ben"] ["_build_browser_sheet", "_build_autotype_sheet", "_build_quick_autotype", "_build_login_check_sheet"] "Browser, AutoType, QuickAutoType & LoginCheck sheets"
-  if f.name == "ui_settings_menu_toast_themes"
-    return check_ui_surface_group proj ["ui_sheets.ben", "ui_theme.ben", "ui_app.ben"] ["_build_settings_sheet", "_build_confirm_sheet", "build_app_menu", "build_toast", "hearth_light"] "SettingsSheet, AppMenu, Toast & light/dark Theme"
-  if f.name == "web_surface_na"
-    if fs.path_exists "$orig/extension/manifest.json"
-      return FeatureResult { status: "skip", message: "no web app/API/WASM; browser integration uses MV3 extension + local Unix socket" }
-    return FeatureResult { status: "skip", message: "no web UI or WASM surface" }
-  if f.name == "core_kdbx_vault_engine"
-    return test_core_kdbx_vault_engine proj ben_bin app_bin
-  if f.name == "core_password_generator_totp"
-    return test_core_password_generator_totp proj ben_bin app_bin
-  if f.name == "core_cloud_sync_hearth_rclone"
-    return test_core_cloud_sync_hearth_rclone proj ben_bin app_bin
-  if f.name == "core_browser_nacl_and_proxy"
-    return test_core_browser_nacl_and_proxy proj ben_bin
-  if f.name == "core_autotype_and_hotkeys"
-    return test_core_autotype_and_hotkeys proj ben_bin app_bin
-  if f.name == "core_quick_unlock_and_keyring"
-    return test_core_quick_unlock_and_keyring proj ben_bin src_txt
-  if f.name == "core_tray_codes_login_check"
-    return test_core_tray_codes_login_check proj ben_bin app_bin
-  FeatureResult { status: "fail", message: "unknown feature test: ${f.name}" }
-
-def build_feature_list _unused:i64 -> Array[FeatureTest]
-  [
-    FeatureTest { suite: "compile", name: "manifest_and_entry", description: "Build.toml, src/main.ben entrypoint, and prebuilt out/latch_ben exist" },
-    FeatureTest { suite: "compile", name: "src_main_check_and_emit", description: "ben lang check and emit-cpp succeed on src/main.ben" },
-    FeatureTest { suite: "compile", name: "ported_suite_typecheck", description: "ben lang check passes on all 20 pure-BenLang src/*.ben modules (app, cli, core, ui)" },
-    FeatureTest { suite: "cli", name: "cli_headless_smoke", description: "Headless invocation without WAYLAND_DISPLAY exits 0 and reports vault entries" },
-    FeatureTest { suite: "cli", name: "cli_help_and_version", description: "--help/-h/help and --version/-V print usage/version and exit 0" },
-    FeatureTest { suite: "cli", name: "cli_init_and_vault_crud", description: "init, add, rm/delete, and --keyfile create and mutate KDBX 4 vaults" },
-    FeatureTest { suite: "cli", name: "cli_ls_find_show_get", description: "ls (--group/--dates/--json), find, show (--reveal), and get --field query entries" },
-    FeatureTest { suite: "cli", name: "cli_copy_totp_and_code", description: "copy/cp secret clipboard, totp/otp 2FA, and code (email/SMS OTP) commands" },
-    FeatureTest { suite: "cli", name: "cli_gen_password_styles", description: "gen supports random, passphrase, pronounceable, pin, hex, pattern, and --json" },
-    FeatureTest { suite: "cli", name: "cli_history_sync_remotes_control", description: "history, sync, remotes, browser-install, autotype, lock, --sample, --screenshot" },
-    FeatureTest { suite: "tui", name: "tui_surface_na", description: "Verify whether TUI mode exists (Latch is desktop GUI + CLI only)" },
-    FeatureTest { suite: "ui", name: "ui_main_headless_render", description: "BENUI_SCREENSHOT renders 980x660 non-blank dark Latch vault window PPM" },
-    FeatureTest { suite: "ui", name: "ui_qt_visual_fidelity", description: "Compare BenUI screenshot pixel-by-pixel against Qt reference ref_qt.ppm" },
-    FeatureTest { suite: "ui", name: "ui_unlock_and_create_vault", description: "UnlockView (password/keyfile/fingerprint Quick Unlock) and CreateVaultSheet" },
-    FeatureTest { suite: "ui", name: "ui_three_pane_vault_workspace", description: "3-pane Sidebar (filters/groups/NewGroupSheet), EntryList, EntryDetail & HistorySheet" },
-    FeatureTest { suite: "ui", name: "ui_generator_and_cloud_sheets", description: "GeneratorSheet (6 styles + strength meter) and CloudSyncSheet (Hearth/rclone)" },
-    FeatureTest { suite: "ui", name: "ui_browser_autotype_logincheck_sheets", description: "BrowserSheet, AssociationSheet, AutoTypeSheet, QuickAutoTypeWindow, LoginCheckSheet" },
-    FeatureTest { suite: "ui", name: "ui_settings_menu_toast_themes", description: "SettingsSheet, ConfirmSheet, AppMenu/GlobalMenu, Toast, and light/dark/accent Theme" },
-    FeatureTest { suite: "web", name: "web_surface_na", description: "Verify whether web app/API/WASM exists (MV3 browser extension + Unix IPC only)" },
-    FeatureTest { suite: "core", name: "core_kdbx_vault_engine", description: "KDBX 3.1/4.x read/write (Argon2id + ChaCha20), keyfile, Recycle Bin, <History>, UUID merge" },
-    FeatureTest { suite: "core", name: "core_password_generator_totp", description: "6 password generator styles + entropy strength evaluator and RFC 6238 TOTP" },
-    FeatureTest { suite: "core", name: "core_cloud_sync_hearth_rclone", description: "Two-way entry merge cloud_sync, Hearth Google Drive API, and rclone remotes" },
-    FeatureTest { suite: "core", name: "core_browser_nacl_and_proxy", description: "KeePassXC-Browser NaCl (X25519+XSalsa20-Poly1305) IPC & latch-proxy native messaging" },
-    FeatureTest { suite: "core", name: "core_autotype_and_hotkeys", description: "Auto-Type sequence parser, Wayland xdg-desktop-portal RemoteDesktop & GlobalShortcuts" },
-    FeatureTest { suite: "core", name: "core_quick_unlock_and_keyring", description: "Polkit/fprintd Quick Unlock, Secret Service keyring, restart handoff & PR_SET_DUMPABLE" },
-    FeatureTest { suite: "core", name: "core_tray_codes_login_check", description: "System tray (ksni), email/SMS OTP sign-in codes, login_check & settings persistence" }
-  ]
-
-def run_features -> i64
-  proj = "/home/ben/src/latch-ben"
-  orig = "/home/ben/src/latch"
-  ben_bin = "/home/ben/.local/bin/ben"
-  app_bin = "$proj/out/latch_ben"
-  pdb = "/home/ben/src/benos/out/progress_db"
-  shot_ppm = "/tmp/latch-ben_feat_benui.ppm"
-  src_txt = (fs.read_text "$proj/src/main.ben") ?? ""
-
-  features = build_feature_list 0
-  print "=== latch-ben Per-Feature Verification (${features.length} features) ==="
-
-  mut ctr = SuiteCounters { passed: 0, failed: 0, skipped: 0 }
-  mut compile_pass: i64 = 0
-  mut compile_fail: i64 = 0
-  mut cli_pass: i64 = 0
-  mut cli_fail: i64 = 0
-  mut ui_pass: i64 = 0
-  mut ui_fail: i64 = 0
-  mut visual_diff_str = ""
-
-  for f in features
-    res = dispatch_feature f proj orig ben_bin app_bin shot_ppm src_txt
-    clean = sanitize_msg res.message
-    mut tag = "SKIP"
-    if res.status == "pass"
-      tag = "PASS"
-      ctr = SuiteCounters { passed: ctr.passed + 1, failed: ctr.failed, skipped: ctr.skipped }
-      if f.suite == "compile"
-        compile_pass += 1
-      elif f.suite == "cli"
-        cli_pass += 1
-      elif f.suite == "ui"
-        ui_pass += 1
-    elif res.status == "fail"
-      tag = "FAIL"
-      ctr = SuiteCounters { passed: ctr.passed, failed: ctr.failed + 1, skipped: ctr.skipped }
-      if f.suite == "compile"
-        compile_fail += 1
-      elif f.suite == "cli"
-        cli_fail += 1
-      elif f.suite == "ui"
-        ui_fail += 1
+def has_six_digit_code s:String -> bool
+  n = s.length
+  mut i: i64 = 0
+  while i < n
+    if is_digit_byte (str_byte_at s i)
+      start = i
+      while i < n and (is_digit_byte (str_byte_at s i))
+        i += 1
+      run_len = i - start
+      if run_len == 6
+        left_ok = start == 0 or (not (is_word_byte (str_byte_at s (start - 1))))
+        right_ok = i == n or (not (is_word_byte (str_byte_at s i)))
+        if left_ok and right_ok
+          return true
     else
-      ctr = SuiteCounters { passed: ctr.passed, failed: ctr.failed, skipped: ctr.skipped + 1 }
+      i += 1
+  false
 
-    if f.name == "ui_qt_visual_fidelity" and res.status == "pass"
-      if clean.contains "diff_px="
-        parts = clean.split "diff_px="
-        if parts.length >= 2
-          sub = (parts[1]).split "%"
-          if sub.length >= 1
-            visual_diff_str = sub[0]
+def normalize_ws_lower s:String -> String
+  lo = s.to_lower
+  n = lo.length
+  mut parts: Array[String] = []
+  mut in_ws = false
+  mut i: i64 = 0
+  while i < n
+    b = str_byte_at lo i
+    if is_ws_byte b
+      if not in_ws
+        parts.push " "
+        in_ws = true
+    else
+      parts.push (str_from_byte b)
+      in_ws = false
+    i += 1
+  parts.join ""
 
-    print "[$tag] ${f.suite}/${f.name}: $clean"
-    _ = process.run_cmd pdb ["add-case", "latch-ben", f.suite, f.name, res.status, clean]
+def has_word_token text:String tok:String -> bool
+  n = text.length
+  m = tok.length
+  if m == 0 or m > n
+    return false
+  mut i: i64 = 0
+  while i + m <= n
+    if text[i:(i + m)] == tok
+      left_ok = i == 0 or (not (is_word_byte (str_byte_at text (i - 1))))
+      right_ok = (i + m) == n or (not (is_word_byte (str_byte_at text (i + m))))
+      if left_ok and right_ok
+        return true
+    i += 1
+  false
 
-  _ = fs.remove_file shot_ppm
+def line_has_js_error line:String -> bool
+  norm = normalize_ws_lower line
+  for tok in ["typeerror", "referenceerror", "syntaxerror", "rangeerror", "uncaught error", "unhandled js"]
+    if has_word_token norm tok
+      return true
+  false
 
-  mut compile_st = "fail"
-  if compile_fail == 0 and compile_pass > 0
-    compile_st = "pass"
-  elif compile_pass > 0
-    compile_st = "partial"
+def extract_js_errors stdout:String stderr:String -> Array[String]
+  mut out: Array[String] = []
+  combined = "$stderr\n$stdout"
+  for line in (combined.split "\n")
+    if line_has_js_error line
+      t = line.trim
+      if t.length > 200
+        out.push t[0:200]
+      else
+        out.push t
+  out
 
-  mut cli_st = "fail"
-  if cli_fail == 0 and cli_pass > 0
-    cli_st = "pass"
-  elif cli_pass > 0
-    cli_st = "partial"
+def filter_new_js js_list:Array[String] baseline:Array[String] -> Array[String]
+  mut out: Array[String] = []
+  for e in js_list
+    if not (str_in_array baseline e)
+      out.push e
+  out
 
-  mut ui_st = "fail"
-  if ui_fail == 0 and ui_pass > 0
-    ui_st = "pass"
-  elif ui_pass > 0
-    ui_st = "partial"
+def list_crash_files crash_dir:String -> Array[String]
+  mut out: Array[String] = []
+  if not (fs.path_exists crash_dir)
+    return out
+  for name in (fs.list_dir crash_dir)
+    full = "$crash_dir/$name"
+    if (path.new full).is_file
+      out.push name
+  out
 
-  notes = "${features.length}-feature pure-BenLang verification: ${ctr.passed} passed, ${ctr.failed} failed, ${ctr.skipped} skipped. All 20 src/*.ben modules typecheck and compile cleanly; KDBX4, 6-style password generator, TOTP, cloud sync, browser integration, Auto-Type, Quick Unlock/keyring, CLI, and BenUI 3-pane workspace verified."
-
-  mut rec_args: Array[String] = [
-    "record", "latch-ben",
-    "--suite-created", "1",
-    "--compile", compile_st,
-    "--cli", cli_st,
-    "--tui", "n/a",
-    "--ui", ui_st,
-    "--web", "n/a",
-    "--passed", "${ctr.passed}",
-    "--failed", "${ctr.failed}",
-    "--skipped", "${ctr.skipped}",
-    "--notes", notes
+def build_isolated_cmd binary:String args:Array[String] td:String timeout_sec:i64 script_path:String out_dir:String extra_env:Array[EnvPair] -> process.Command
+  for sub in ["cfg", "data", "cache", "state", "crashes"]
+    _ = fs.mkdir_p "$td/$sub"
+  mut c = process.Command.new "timeout"
+  _ = c.arg "$timeout_sec"
+  _ = c.arg binary
+  _ = c.args args
+  for drop_k in [
+    "BENUI_SCREENSHOT",
+    "BENUI_TEST_SCALE",
+    "UIPROBE_SCRIPT",
+    "UIPROBE_OUT",
+    "LATCH_VAULT",
+    "LATCH_KEYFILE",
+    "LATCH_PASSWORD",
+    "LATCH_OPEN_VAULT",
+    "LATCH_SAMPLE",
+    "LATCH_SCREENSHOT",
+    "LATCH_BACKGROUND"
   ]
-  if not visual_diff_str.is_empty
-    rec_args.push "--visual-diff"
-    rec_args.push visual_diff_str
-  _ = process.run_cmd pdb rec_args
+    _ = c.env_remove drop_k
+  _ = c.env "BEN_NO_CRASH_UI" "1"
+  _ = c.env "BEN_UI_PERF" "1"
+  _ = c.env "BEN_CRASH_DIR" "$td/crashes"
+  _ = c.env "XDG_CONFIG_HOME" "$td/cfg"
+  _ = c.env "XDG_DATA_HOME" "$td/data"
+  _ = c.env "XDG_CACHE_HOME" "$td/cache"
+  _ = c.env "XDG_STATE_HOME" "$td/state"
+  _ = c.env "DBUS_SESSION_BUS_ADDRESS" ""
+  _ = c.env "BENUI_MULTI_INSTANCE" "1"
+  if not script_path.is_empty
+    _ = c.env "UIPROBE_SCRIPT" script_path
+  if not out_dir.is_empty
+    _ = c.env "UIPROBE_OUT" out_dir
+  for ep in extra_env
+    _ = c.env ep.key ep.val
+  c
 
-  print "=== Summary: total=${features.length} passed=${ctr.passed} failed=${ctr.failed} skipped=${ctr.skipped} ==="
-  0
+def exec_cmd c:process.Command -> CmdResult
+  res = c.output
+  match res
+    Ok(o) ->
+      rc_val = (o.status.code ?? -1) as i64
+      CmdResult { rc: rc_val, stdout: o.stdout, stderr: o.stderr }
+    Err(e) ->
+      CmdResult { rc: -1, stdout: "", stderr: e }
 
-exit (run_features)
+def check_errors rc:i64 stdout:String stderr:String crashes:Array[String] js_errors:Array[String] baseline_js:Array[String] use_baseline:bool label:String -> Array[String]
+  mut errs: Array[String] = []
+  if rc != 0
+    raw = if not stderr.trim.is_empty then stderr.trim else stdout.trim
+    snip = if raw.length > 240 then raw[0:240] else raw
+    errs.push "$label: non-zero exit code $rc: $snip"
+  if not crashes.is_empty
+    errs.push "$label: crash files generated: [${crashes.join ", "}]"
+  check_js = if use_baseline then (filter_new_js js_errors baseline_js) else js_errors
+  for line in check_js
+    errs.push "$label: JS error: $line"
+  errs
+
+def run_cli binary:String args:Array[String] td:String extra_env:Array[EnvPair] timeout_sec:i64 = 30 -> (CmdResult, Array[String])
+  c = build_isolated_cmd binary args td timeout_sec "" "" extra_env
+  r = exec_cmd c
+  crashes = list_crash_files "$td/crashes"
+  js_errs = extract_js_errors r.stdout r.stderr
+  mut lbl_parts: Array[String] = []
+  mut i: i64 = 0
+  while i < args.length and i < 3
+    lbl_parts.push args[i]
+    i += 1
+  label = "cli ${lbl_parts.join " "}"
+  errs = check_errors r.rc r.stdout r.stderr crashes js_errs [] false label
+  (r, errs)
+
+def run_probe binary:String app_args:Array[String] script_lines:Array[String] td:String pass_name:String baseline_js:Array[String] use_baseline:bool timeout_sec:i64 = 60 -> (ProbeResult, Array[String])
+  pdir = "$td/$pass_name"
+  _ = fs.mkdir_p pdir
+  spath = "$pdir/probe.txt"
+  _ = fs.write_text spath ((script_lines.join "\n") + "\n")
+  c = build_isolated_cmd binary app_args td timeout_sec spath pdir []
+  r = exec_cmd c
+  crashes = list_crash_files "$td/crashes"
+  js_errs = extract_js_errors r.stdout r.stderr
+  errs = check_errors r.rc r.stdout r.stderr crashes js_errs baseline_js use_baseline pass_name
+  pr = ProbeResult
+    rc: r.rc
+    stdout: r.stdout
+    stderr: r.stderr
+    out_dir: pdir
+    crashes: crashes
+    js_errors: js_errs
+  (pr, errs)
+
+def load_json_file file_path:String -> Option[json.Json]
+  if not (path.new file_path).is_file
+    return None
+  raw = (fs.read_text file_path) ?? ""
+  if raw.is_empty
+    return None
+  j = json.parse raw
+  if not j.found
+    return None
+  Some j
+
+def load_dump_root file_path:String -> Option[json.Json]
+  j_opt = load_json_file file_path
+  if j_opt.is_none
+    return None
+  j = j_opt.unwrap
+  if (not j.is_array) or j.length == 0
+    return None
+  first = j.at 0
+  if not first.is_object
+    return None
+  root = first.g "root"
+  if not root.is_object
+    return None
+  Some root
+
+def walk_tree_rec node:json.Json parent_path:String inout out:Array[TreeNode] -> ()
+  if not node.is_object
+    return ()
+  tname_raw = node.s "t"
+  tname = if tname_raw.is_empty then "Item" else tname_raw
+  nid = node.s "id"
+  seg = if nid.is_empty then tname else "${tname}#${nid}"
+  cur = if parent_path.is_empty then seg else "$parent_path/$seg"
+  out.push (TreeNode { path: cur, node: node })
+  for child in (node.arr "c")
+    walk_tree_rec child cur out
+
+def walk_tree root:json.Json -> Array[TreeNode]
+  mut out: Array[TreeNode] = []
+  walk_tree_rec root "" out
+  out
+
+def node_op node:json.Json -> f64
+  if node.has "op"
+    return node.f "op"
+  1.0
+
+def node_en node:json.Json -> bool
+  if node.has "en"
+    return ((node.g "en").as_bool) ?? true
+  true
+
+def node_visible node:json.Json -> bool
+  (node_en node) and (node_op node) > 0.05 and (node.f "w") > 0.0 and (node.f "h") > 0.0
+
+def center_of node:json.Json -> Point
+  cx = round_f64 ((node.f "x") + (node.f "w") * 0.5)
+  cy = round_f64 ((node.f "y") + (node.f "h") * 0.5)
+  Point { found: true, x: cx, y: cy }
+
+def find_clickable clicks:json.Json want_label:String want_path:String -> Point
+  if not clicks.is_array
+    return Point { found: false, x: 0, y: 0 }
+  for c in clicks.items
+    if (not want_label.is_empty) and (c.s "label") != want_label
+      continue
+    if (not want_path.is_empty) and (not ((c.s "path").contains want_path))
+      continue
+    return Point { found: true, x: c.i "x", y: c.i "y" }
+  Point { found: false, x: 0, y: 0 }
+
+def collect_texts root:json.Json path_contains:String -> Array[String]
+  mut res: Array[String] = []
+  for tn in (walk_tree root)
+    if (not path_contains.is_empty) and (not (tn.path.contains path_contains))
+      continue
+    if not (node_visible tn.node)
+      continue
+    txt = (tn.node.s "text").trim
+    if not txt.is_empty
+      res.push txt
+  res
+
+def find_node root:json.Json type_contains:String id_eq:String path_contains:String text_eq:String check_text:bool -> Option[TreeNode]
+  for tn in (walk_tree root)
+    if not (node_visible tn.node)
+      continue
+    if (not type_contains.is_empty) and (not ((tn.node.s "t").contains type_contains))
+      continue
+    if (not id_eq.is_empty) and (tn.node.s "id") != id_eq
+      continue
+    if (not path_contains.is_empty) and (not (tn.path.contains path_contains))
+      continue
+    if check_text and (tn.node.s "text").trim != text_eq
+      continue
+    return Some tn
+  None
+
+def count_visible_menu_items root:json.Json -> i64
+  mut cnt: i64 = 0
+  for tn in (walk_tree root)
+    if not (node_visible tn.node)
+      continue
+    t = tn.node.s "t"
+    if (t.contains "MacMenuItem") or (t.contains "MenuItem")
+      cnt += 1
+  cnt
+
+def record inout tr:TestRunner name:String ok:bool detail:String -> ()
+  tr.total += 1
+  if ok
+    tr.passed += 1
+  else
+    tr.failed += 1
+  tag = if ok then "PASS" else "FAIL"
+  if detail.is_empty
+    print "[$tag] $name"
+  else
+    print "[$tag] $name — $detail"
+
+def print_summary tr:TestRunner start_secs:i64 -> i64
+  elapsed = time_unix_secs - start_secs
+  print ""
+  print "Elapsed: ${elapsed}s"
+  print "Summary: ${tr.passed}/${tr.total} feature tests PASSED"
+  if tr.passed == tr.total and tr.total > 0
+    return 0
+  1
+
+## ── 1. CLI Claims ──────────────────────────────────────────────────────────
+
+def test_cli_version inout tr:TestRunner binary:String -> ()
+  name = "CLI --version"
+  mut td = ""
+  match fs.mkdtemp "latch-ft-ver-"
+    Ok(d) -> td = d
+    Err(e) ->
+      record tr name false "mkdtemp failed: $e"
+      return ()
+  res = run_cli binary ["--version"] td []
+  r = res.0
+  errs = res.1
+  out = r.stdout.trim
+  if not errs.is_empty
+    record tr name false (errs.join "; ")
+  elif (not (out.to_lower.contains "latch")) or (not (has_version_number out))
+    record tr name false "Unexpected version output: '$out'"
+  else
+    record tr name true out
+  _ = fs.remove_tree td
+
+def test_cli_help inout tr:TestRunner binary:String -> ()
+  name = "CLI --help"
+  mut td = ""
+  match fs.mkdtemp "latch-ft-help-"
+    Ok(d) -> td = d
+    Err(e) ->
+      record tr name false "mkdtemp failed: $e"
+      return ()
+  res = run_cli binary ["--help"] td []
+  r = res.0
+  errs = res.1
+  if not errs.is_empty
+    record tr name false (errs.join "; ")
+    _ = fs.remove_tree td
+    return ()
+  mut missing: Array[String] = []
+  for needle in ["Latch", "GUI Usage:", "CLI Commands:", "latch init", "latch ls", "latch find", "latch gen", "latch totp"]
+    if not (r.stdout.contains needle)
+      missing.push needle
+  if not missing.is_empty
+    record tr name false "Missing in --help output: ${missing.join ", "}"
+  else
+    record tr name true "all usage sections present"
+  _ = fs.remove_tree td
+
+def test_cli_gen_passphrase inout tr:TestRunner binary:String -> ()
+  name = "CLI gen passphrase JSON"
+  mut td = ""
+  match fs.mkdtemp "latch-ft-gen-"
+    Ok(d) -> td = d
+    Err(e) ->
+      record tr name false "mkdtemp failed: $e"
+      return ()
+  res = run_cli binary ["gen", "--style", "passphrase", "--words", "6", "--sep", "-", "--json"] td []
+  r = res.0
+  errs = res.1
+  if not errs.is_empty
+    record tr name false (errs.join "; ")
+    _ = fs.remove_tree td
+    return ()
+  obj = json.parse r.stdout
+  if not obj.is_object
+    record tr name false "Invalid JSON output: ${r.stdout.trim}"
+    _ = fs.remove_tree td
+    return ()
+  style = obj.s "style"
+  pw = obj.s "password"
+  words = pw.split "-"
+  mut all_non_empty = words.length == 6
+  for w in words
+    if w.is_empty
+      all_non_empty = false
+  ent = obj.f "entropy_bits"
+  if style != "passphrase"
+    record tr name false "Unexpected style: '$style'"
+  elif not all_non_empty
+    record tr name false "Expected 6 hyphen-separated words, got: '$pw'"
+  elif ent <= 0.0
+    record tr name false "Invalid entropy_bits: $ent"
+  else
+    record tr name true "6 words, entropy=${obj.i "entropy_bits"} bits"
+  _ = fs.remove_tree td
+
+def test_cli_sample_ls_find_show_totp inout tr:TestRunner binary:String -> ()
+  name = "CLI --sample ls/find/show/totp"
+  mut td = ""
+  match fs.mkdtemp "latch-ft-sample-cli-"
+    Ok(d) -> td = d
+    Err(e) ->
+      record tr name false "mkdtemp failed: $e"
+      return ()
+
+  ## ls --json
+  res_ls = run_cli binary ["--sample", "ls", "--json"] td []
+  if not res_ls.1.is_empty
+    record tr name false (res_ls.1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+  entries = json.parse res_ls.0.stdout
+  if not entries.is_array
+    record tr name false "ls --json did not return JSON array"
+    _ = fs.remove_tree td
+    return ()
+  mut titles: Array[String] = []
+  mut has_benwbooth = false
+  for e in entries.items
+    titles.push (e.s "title")
+    if (e.s "username") == "benwbooth"
+      has_benwbooth = true
+  for want in ["GitHub", "Cloudflare", "Fastmail"]
+    if not (str_in_array titles want)
+      record tr name false "Missing '$want' in sample ls: [${titles.join ", "}]"
+      _ = fs.remove_tree td
+      return ()
+  if not has_benwbooth
+    record tr name false "Missing benwbooth username in sample ls"
+    _ = fs.remove_tree td
+    return ()
+
+  ## find GitHub --json
+  res_find = run_cli binary ["--sample", "find", "GitHub", "--json"] td []
+  if not res_find.1.is_empty
+    record tr name false (res_find.1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+  found = json.parse res_find.0.stdout
+  mut found_ok = false
+  if found.is_array
+    for e in found.items
+      has_totp = ((e.g "has_totp").as_bool) ?? false
+      if (e.s "title") == "GitHub" and (e.s "group") == "Developer" and has_totp
+        found_ok = true
+  if not found_ok
+    record tr name false "Unexpected find result: ${res_find.0.stdout.trim}"
+    _ = fs.remove_tree td
+    return ()
+
+  ## show GitHub --json
+  res_show = run_cli binary ["--sample", "show", "GitHub", "--json"] td []
+  if not res_show.1.is_empty
+    record tr name false (res_show.1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+  if res_show.0.stdout.contains "ghp_"
+    record tr name false "Masked password leaked in show --json!"
+    _ = fs.remove_tree td
+    return ()
+  shown = json.parse res_show.0.stdout
+  totp_obj = shown.g "totp"
+  has_totp_val = (totp_obj.is_object and (not (totp_obj.s "code").is_empty)) or (not (shown.s "totp").is_empty)
+  show_ok = shown.is_object and (shown.s "title") == "GitHub" and (shown.s "url") == "https://github.com/login" and has_totp_val
+  if not show_ok
+    record tr name false "Unexpected show result: ${res_show.0.stdout.trim}"
+    _ = fs.remove_tree td
+    return ()
+
+  ## totp GitHub
+  res_totp = run_cli binary ["--sample", "totp", "GitHub"] td []
+  if not res_totp.1.is_empty
+    record tr name false (res_totp.1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+  totp_out = res_totp.0.stdout
+  if (not (has_six_digit_code totp_out)) or (not (totp_out.contains "s remaining)"))
+    record tr name false "Unexpected totp output: '${totp_out.trim}'"
+    _ = fs.remove_tree td
+    return ()
+
+  record tr name true "${entries.length} sample entries verified (ls/find/show/totp)"
+  _ = fs.remove_tree td
+
+def test_cli_gen_all_styles inout tr:TestRunner binary:String -> ()
+  name = "CLI gen all 6 password styles"
+  mut td = ""
+  match fs.mkdtemp "latch-ft-genstyles-"
+    Ok(d) -> td = d
+    Err(e) ->
+      record tr name false "mkdtemp failed: $e"
+      return ()
+
+  r_rnd = run_cli binary ["gen", "--style", "random", "--length", "20"] td []
+  r_pp = run_cli binary ["gen", "--style", "passphrase", "--words", "4"] td []
+  r_pr = run_cli binary ["gen", "--style", "pronounceable"] td []
+  r_pin = run_cli binary ["gen", "--style", "pin", "--length", "6"] td []
+  r_hex = run_cli binary ["gen", "--style", "hex", "--length", "16"] td []
+  r_pat = run_cli binary ["gen", "--style", "pattern", "--pattern", "W-W-dddd-s"] td []
+
+  mut errs: Array[String] = []
+  for elist in [r_rnd.1, r_pp.1, r_pr.1, r_pin.1, r_hex.1, r_pat.1]
+    for e in elist
+      errs.push e
+
+  s_rnd = r_rnd.0.stdout.trim
+  s_pp = r_pp.0.stdout.trim
+  s_pr = r_pr.0.stdout.trim
+  s_pin = r_pin.0.stdout.trim
+  s_hex = r_hex.0.stdout.trim
+  s_pat = r_pat.0.stdout.trim
+
+  if not errs.is_empty
+    record tr name false (errs.join "; ")
+  elif s_rnd.length != 20
+    record tr name false "random len expected 20, got ${s_rnd.length}"
+  elif not (s_pp.contains "-")
+    record tr name false "passphrase missing separator: '$s_pp'"
+  elif not (s_pr.contains "-")
+    record tr name false "pronounceable missing separator: '$s_pr'"
+  elif s_pin.length != 6 or (not (is_all_digits s_pin))
+    record tr name false "pin invalid: '$s_pin'"
+  elif s_hex.length != 16 or (not (is_all_hex s_hex))
+    record tr name false "hex invalid: '$s_hex'"
+  elif not (s_pat.contains "-")
+    record tr name false "pattern missing separator: '$s_pat'"
+  else
+    record tr name true "random(20), passphrase(4w), pronounceable, pin(6), hex(16), pattern verified"
+  _ = fs.remove_tree td
+
+def test_cli_kdbx_crud_and_remotes inout tr:TestRunner binary:String -> ()
+  name = "CLI KDBX4 CRUD round-trip & remotes --json"
+  mut td = ""
+  match fs.mkdtemp "latch-ft-crud-"
+    Ok(d) -> td = d
+    Err(e) ->
+      record tr name false "mkdtemp failed: $e"
+      return ()
+
+  vault = "$td/data/crud_test.kdbx"
+  pw_env: Array[EnvPair] = [EnvPair { key: "LATCH_PASSWORD", val: "CrudVaultPass!2026" }]
+
+  r_init = run_cli binary ["init", vault, "--name", "CrudVault"] td pw_env
+  if not r_init.1.is_empty
+    record tr name false (r_init.1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+
+  r_add = run_cli binary ["-v", vault, "add", "CrudEntry", "-u", "alice", "-p", "S3cret!Pass", "--url", "https://example.org"] td pw_env
+  if not r_add.1.is_empty
+    record tr name false (r_add.1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+
+  r_get = run_cli binary ["-v", vault, "get", "CrudEntry", "--field", "password"] td pw_env
+  if not r_get.1.is_empty
+    record tr name false (r_get.1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+  got_pw = r_get.0.stdout.trim
+  if got_pw != "S3cret!Pass"
+    record tr name false "get --field password expected 'S3cret!Pass', got '$got_pw'"
+    _ = fs.remove_tree td
+    return ()
+
+  r_rm = run_cli binary ["-v", vault, "rm", "CrudEntry"] td pw_env
+  if not r_rm.1.is_empty
+    record tr name false (r_rm.1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+
+  r_rem = run_cli binary ["remotes", "--json"] td []
+  if not r_rem.1.is_empty
+    record tr name false (r_rem.1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+  rem_json = json.parse r_rem.0.stdout
+  if not rem_json.is_array
+    record tr name false "remotes --json did not return JSON array: ${r_rem.0.stdout.trim}"
+    _ = fs.remove_tree td
+    return ()
+
+  record tr name true "KDBX4 init/add/get/rm round-trip & remotes --json (${rem_json.length} remotes) verified"
+  _ = fs.remove_tree td
+
+## ── 2. Isolated Temp Vault: Create, Populate, Unlock in GUI, List & Scroll ─
+
+def test_isolated_vault_create_unlock_list_scroll inout tr:TestRunner binary:String -> ()
+  name = "Isolated vault create, GUI unlock, list & scroll"
+  mut td = ""
+  match fs.mkdtemp "latch-ft-vault-"
+    Ok(d) -> td = d
+    Err(e) ->
+      record tr name false "mkdtemp failed: $e"
+      return ()
+
+  vault = "$td/data/isolated_test.kdbx"
+  pw = "LatchTestPass!2026"
+  pw_env: Array[EnvPair] = [EnvPair { key: "LATCH_PASSWORD", val: pw }]
+
+  r_init = run_cli binary ["init", vault, "--name", "IsolatedVault"] td pw_env
+  if not r_init.1.is_empty
+    record tr name false (r_init.1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+  vault_bytes = (fs.read_bytes vault).value_or []
+  if (not (path.new vault).is_file) or vault_bytes.length == 0
+    record tr name false "Vault file was not created or is empty"
+    _ = fs.remove_tree td
+    return ()
+
+  ## Add 14 entries so EntryList overflows and supports scrolling
+  names: Array[String] = [
+    "Alpha Service",
+    "Beta Portal",
+    "Gamma Cloud",
+    "Delta Mail",
+    "Epsilon Bank",
+    "Zeta Git",
+    "Eta Hosting",
+    "Theta VPN",
+    "Iota Forum",
+    "Kappa Docs",
+    "Lambda CI",
+    "Mu Storage",
+    "Nu Registry",
+    "Xi Dashboard"
+  ]
+  mut idx: i64 = 0
+  while idx < names.length
+    title = names[idx]
+    r_add = run_cli binary [
+      "-v", vault,
+      "add", title,
+      "--user", "user${idx}@example.test",
+      "--password", "P@ssword_${idx}_Strong!",
+      "--url", "https://svc${idx}.example.test"
+    ] td pw_env
+    if not r_add.1.is_empty
+      record tr name false (r_add.1.join "; ")
+      _ = fs.remove_tree td
+      return ()
+    idx += 1
+
+  ## Pass 1: Discover UnlockView password field coordinates
+  p1 = run_probe binary [vault] ["wait 400", "paint", "dump locked", "clickables locked_clicks", "quit"] td "vault_discover" [] false 60
+  pr1 = p1.0
+  vault_baseline_js = pr1.js_errors
+  errs1 = check_errors pr1.rc pr1.stdout pr1.stderr pr1.crashes pr1.js_errors vault_baseline_js true "vault_discover"
+  if not errs1.is_empty
+    record tr name false (errs1.join "; ")
+    _ = fs.remove_tree td
+    return ()
+
+  locked_root_opt = load_dump_root "${pr1.out_dir}/locked.json"
+  if locked_root_opt.is_none
+    record tr name false "Empty or invalid locked.json scene dump"
+    _ = fs.remove_tree td
+    return ()
+  locked_root = locked_root_opt.unwrap
+  if (find_node locked_root "UnlockView" "" "" "" false).is_none
+    record tr name false "UnlockView not visible for locked vault"
+    _ = fs.remove_tree td
+    return ()
+
+  locked_clicks_opt = load_json_file "${pr1.out_dir}/locked_clicks.json"
+  mut gfields: Array[Point] = []
+  if let Some(lc) = locked_clicks_opt
+    if lc.is_array
+      for c in lc.items
+        p = c.s "path"
+        if (p.contains "UnlockView") and (p.ends_with "GField#control")
+          gfields.push (Point { found: true, x: c.i "x", y: c.i "y" })
+  if gfields.length < 2
+    record tr name false "Expected >= 2 GFields (vault + password) in UnlockView, got ${gfields.length}"
+    _ = fs.remove_tree td
+    return ()
+  pw_field = gfields[1]
+
+  ## Pass 2: Type password, press Return to unlock, dump unlocked tree, and wheel-scroll EntryList
+  p2_lines: Array[String] = [
+    "wait 350",
+    "click ${pw_field.x} ${pw_field.y}",
+    "wait 80",
+    "type $pw",
+    "wait 80",
+    "key Return",
+    "wait 1800",
+    "paint",
+    "dump before_scroll",
+    "move 370 350",
+    "wheel 370 350 -120",
+    "wait 80",
+    "wheel 370 350 -120",
+    "wait 80",
+    "wheel 370 350 -120",
+    "wait 150",
+    "paint",
+    "dump after_scroll",
+    "quit"
+  ]
+  p2 = run_probe binary [vault] p2_lines td "vault_unlock_scroll" vault_baseline_js true 60
+  pr2 = p2.0
+  errs2 = p2.1
+  if not errs2.is_empty
+    record tr name false (errs2.join "; ")
+    _ = fs.remove_tree td
+    return ()
+
+  before_opt = load_dump_root "${pr2.out_dir}/before_scroll.json"
+  after_opt = load_dump_root "${pr2.out_dir}/after_scroll.json"
+  if before_opt.is_none or after_opt.is_none
+    record tr name false "Missing before_scroll.json or after_scroll.json"
+    _ = fs.remove_tree td
+    return ()
+  before_root = before_opt.unwrap
+  after_root = after_opt.unwrap
+
+  if (find_node before_root "EntryList" "" "" "" false).is_none
+    record tr name false "Vault did not unlock into EntryList"
+    _ = fs.remove_tree td
+    return ()
+
+  list_texts = collect_texts before_root "EntryList"
+  if (not (str_in_array list_texts "Alpha Service")) or (not (str_in_array list_texts "Beta Portal"))
+    record tr name false "Expected vault entries in EntryList, got: [${list_texts.join ", "}]"
+    _ = fs.remove_tree td
+    return ()
+
+  b_alpha = find_node before_root "" "" "EntryList" "Alpha Service" true
+  a_alpha = find_node after_root "" "" "EntryList" "Alpha Service" true
+  b_beta = find_node before_root "" "" "EntryList" "Beta Portal" true
+  a_beta = find_node after_root "" "" "EntryList" "Beta Portal" true
+  if b_alpha.is_none or b_beta.is_none
+    record tr name false "Missing initial items before scroll"
+    _ = fs.remove_tree td
+    return ()
+
+  y_before = b_beta.unwrap.node.f "y"
+  mut scrolled = a_alpha.is_none or a_beta.is_none
+  if (not scrolled) and a_beta.is_some
+    y_after = a_beta.unwrap.node.f "y"
+    if y_after < (y_before - 5.0)
+      scrolled = true
+  if not scrolled
+    record tr name false "EntryList did not scroll on wheel events (Beta Portal y remained $y_before)"
+  else
+    record tr name true "created 14-item KDBX4 vault, unlocked in GUI, verified list & wheel scroll"
+  _ = fs.remove_tree td
+
+## ── 3. Interactive Sample Vault GUI Features ───────────────────────────────
+
+def run_sample_gui_suite inout tr:TestRunner binary:String -> ()
+  mut gtd = ""
+  match fs.mkdtemp "latch-ft-gui-"
+    Ok(d) -> gtd = d
+    Err(e) ->
+      record tr "GUI sample discovery" false "mkdtemp failed: $e"
+      return ()
+
+  disc = run_probe binary ["--sample"] ["wait 400", "paint", "dump init", "clickables clicks", "quit"] gtd "discover" [] false 60
+  pr_disc = disc.0
+  sample_baseline_js = pr_disc.js_errors
+  errs_disc = check_errors pr_disc.rc pr_disc.stdout pr_disc.stderr pr_disc.crashes pr_disc.js_errors sample_baseline_js true "discover"
+  init_root_opt = load_dump_root "${pr_disc.out_dir}/init.json"
+  init_clicks_opt = load_json_file "${pr_disc.out_dir}/clicks.json"
+  if (not errs_disc.is_empty) or init_root_opt.is_none or init_clicks_opt.is_none
+    err_msg = if not errs_disc.is_empty then (errs_disc.join "; ") else "Missing init.json or clicks.json"
+    record tr "GUI sample discovery" false err_msg
+    _ = fs.remove_tree gtd
+    return ()
+
+  init_root = init_root_opt.unwrap
+  init_clicks = init_clicks_opt.unwrap
+
+  ## 3a. GUI list & select item
+  mut sel_ok = true
+  mut sel_msg = ""
+  list_texts = collect_texts init_root "EntryList"
+  for want in ["GitHub", "Cloudflare", "Fastmail"]
+    if not (str_in_array list_texts want)
+      sel_ok = false
+      sel_msg = "Missing '$want' in EntryList"
+      break
+  if sel_ok
+    tb_opt = find_node init_root "" "titleLbl" "EntryDetail" "" false
+    if tb_opt.is_none
+      sel_ok = false
+      sel_msg = "EntryDetail titleLbl not found"
+    else
+      initial_title = (tb_opt.unwrap.node.s "text").trim
+      target_title = if initial_title != "Cloudflare" then "Cloudflare" else "Fastmail"
+      tn_opt = find_node init_root "" "" "EntryList" target_title true
+      if tn_opt.is_none
+        sel_ok = false
+        sel_msg = "Could not locate '$target_title' in EntryList"
+      else
+        pt = center_of tn_opt.unwrap.node
+        ps = run_probe binary ["--sample"] [
+          "wait 350",
+          "click ${pt.x} ${pt.y}",
+          "wait 150",
+          "paint",
+          "dump selected",
+          "quit"
+        ] gtd "select_item" sample_baseline_js true 60
+        if not ps.1.is_empty
+          sel_ok = false
+          sel_msg = ps.1.join "; "
+        else
+          sr_opt = load_dump_root "${ps.0.out_dir}/selected.json"
+          if sr_opt.is_none
+            sel_ok = false
+            sel_msg = "Invalid selected.json"
+          else
+            ta_opt = find_node sr_opt.unwrap "" "titleLbl" "EntryDetail" "" false
+            if ta_opt.is_none
+              sel_ok = false
+              sel_msg = "EntryDetail titleLbl missing after click"
+            else
+              new_title = (ta_opt.unwrap.node.s "text").trim
+              if new_title != target_title
+                sel_ok = false
+                sel_msg = "Expected detail title '$target_title', got '$new_title'"
+              else
+                sel_msg = "selected '$initial_title' -> '$new_title'"
+  record tr "GUI list & select item" sel_ok sel_msg
+
+  ## 3b. GUI toggle Edit Item view
+  mut ed_ok = true
+  mut ed_msg = ""
+  edit_btn = find_clickable init_clicks "Edit" ""
+  if not edit_btn.found
+    ed_ok = false
+    ed_msg = "Edit button not found in EntryDetail clickables"
+  else
+    pe = run_probe binary ["--sample"] [
+      "wait 350",
+      "click ${edit_btn.x} ${edit_btn.y}",
+      "wait 200",
+      "paint",
+      "dump editing",
+      "clickables editing_clicks",
+      "quit"
+    ] gtd "edit_toggle" sample_baseline_js true 60
+    if not pe.1.is_empty
+      ed_ok = false
+      ed_msg = pe.1.join "; "
+    else
+      ed_root_opt = load_dump_root "${pe.0.out_dir}/editing.json"
+      ed_clicks_opt = load_json_file "${pe.0.out_dir}/editing_clicks.json"
+      if ed_root_opt.is_none or ed_clicks_opt.is_none
+        ed_ok = false
+        ed_msg = "Missing editing.json or editing_clicks.json"
+      else
+        ed_root = ed_root_opt.unwrap
+        ed_clicks = ed_clicks_opt.unwrap
+        ed_texts = collect_texts ed_root "EntryDetail"
+        cancel_btn = find_clickable ed_clicks "Cancel" ""
+        has_edit_ui = cancel_btn.found or (str_in_array ed_texts "Cancel") or (str_in_array ed_texts "Save")
+        if not has_edit_ui
+          ed_ok = false
+          ed_msg = "Edit mode did not activate; texts=[${ed_texts.join ", "}]"
+        else
+          if cancel_btn.found
+            pc = run_probe binary ["--sample"] [
+              "wait 350",
+              "click ${edit_btn.x} ${edit_btn.y}",
+              "wait 180",
+              "click ${cancel_btn.x} ${cancel_btn.y}",
+              "wait 180",
+              "paint",
+              "dump after_cancel",
+              "quit"
+            ] gtd "edit_cancel" sample_baseline_js true 60
+            if not pc.1.is_empty
+              ed_ok = false
+              ed_msg = pc.1.join "; "
+            else
+              ac_opt = load_dump_root "${pc.0.out_dir}/after_cancel.json"
+              if ac_opt.is_none or (find_node ac_opt.unwrap "" "titleLbl" "EntryDetail" "" false).is_none
+                ed_ok = false
+                ed_msg = "Did not return to detail view after Cancel"
+              else
+                ed_msg = "entered Edit Item view and cancelled back cleanly"
+          else
+            ed_msg = "entered Edit Item view"
+  record tr "GUI toggle Edit Item view" ed_ok ed_msg
+
+  ## 3c. GUI search filter
+  mut sf_ok = true
+  mut sf_msg = ""
+  search_field = find_clickable init_clicks "" "EntryList#el/Column/Item/Row/GField#control"
+  if not search_field.found
+    sf_ok = false
+    sf_msg = "Search GField not found in EntryList"
+  else
+    pf = run_probe binary ["--sample"] [
+      "wait 350",
+      "click ${search_field.x} ${search_field.y}",
+      "wait 80",
+      "type Fastmail",
+      "wait 200",
+      "paint",
+      "dump filtered",
+      "quit"
+    ] gtd "search_filter" sample_baseline_js true 60
+    if not pf.1.is_empty
+      sf_ok = false
+      sf_msg = pf.1.join "; "
+    else
+      fr_opt = load_dump_root "${pf.0.out_dir}/filtered.json"
+      if fr_opt.is_none
+        sf_ok = false
+        sf_msg = "Missing filtered.json"
+      else
+        ftexts = collect_texts fr_opt.unwrap "ListView#list"
+        if not (str_in_array ftexts "Fastmail")
+          sf_ok = false
+          sf_msg = "Expected 'Fastmail' in filtered list, got: [${ftexts.join ", "}]"
+        elif (str_in_array ftexts "GitHub") or (str_in_array ftexts "Cloudflare")
+          sf_ok = false
+          sf_msg = "Unmatched entries not filtered out: [${ftexts.join ", "}]"
+        else
+          sf_msg = "typed 'Fastmail', filtered out GitHub & Cloudflare"
+  record tr "GUI search filter" sf_ok sf_msg
+
+  ## 3d. GUI detail pane wheel scroll
+  mut ds_ok = true
+  mut ds_msg = ""
+  flick_opt = find_node init_root "" "detailFlick" "EntryDetail" "" false
+  if flick_opt.is_none
+    ds_ok = false
+    ds_msg = "EntryDetail Flickable#detailFlick not found"
+  else
+    fn_node = flick_opt.unwrap.node
+    fx = round_f64 ((fn_node.f "x") + (fn_node.f "w") * 0.5)
+    fy: i64 = 260
+    pd = run_probe binary ["--sample"] [
+      "wait 350",
+      "size 1120 520",
+      "wait 100",
+      "paint",
+      "dump before_detail_scroll",
+      "move $fx $fy",
+      "wheel $fx $fy -120",
+      "wait 80",
+      "wheel $fx $fy -120",
+      "wait 150",
+      "paint",
+      "dump after_detail_scroll",
+      "quit"
+    ] gtd "detail_scroll" sample_baseline_js true 60
+    if not pd.1.is_empty
+      ds_ok = false
+      ds_msg = pd.1.join "; "
+    else
+      br_opt = load_dump_root "${pd.0.out_dir}/before_detail_scroll.json"
+      ar_opt = load_dump_root "${pd.0.out_dir}/after_detail_scroll.json"
+      if br_opt.is_none or ar_opt.is_none
+        ds_ok = false
+        ds_msg = "Missing detail scroll dumps"
+      else
+        bt_opt = find_node br_opt.unwrap "" "titleLbl" "EntryDetail" "" false
+        at_opt = find_node ar_opt.unwrap "" "titleLbl" "EntryDetail" "" false
+        if bt_opt.is_none or at_opt.is_none
+          ds_ok = false
+          ds_msg = "Detail title missing"
+        else
+          yb = bt_opt.unwrap.node.f "y"
+          ya = at_opt.unwrap.node.f "y"
+          if ya >= (yb - 5.0)
+            ds_ok = false
+            ds_msg = "EntryDetail did not scroll (title y before=$yb, after=$ya)"
+          else
+            ds_msg = "detail scrolled (title y: ${round_f64 yb} -> ${round_f64 ya})"
+  record tr "GUI detail pane wheel scroll" ds_ok ds_msg
+
+  ## 3e. GUI AppMenu open & Escape
+  mut am_ok = true
+  mut am_msg = ""
+  mut menu_pt = find_clickable init_clicks "Menu" ""
+  if not menu_pt.found
+    mb_opt = find_node init_root "MacMenuButton" "" "" "" false
+    if mb_opt.is_some
+      menu_pt = center_of mb_opt.unwrap.node
+  if not menu_pt.found
+    am_ok = false
+    am_msg = "Neither Menu button nor MacMenuButton found"
+  else
+    pm = run_probe binary ["--sample"] [
+      "wait 350",
+      "click ${menu_pt.x} ${menu_pt.y}",
+      "wait 150",
+      "paint",
+      "dump menu_open",
+      "key Escape",
+      "wait 120",
+      "paint",
+      "dump menu_closed",
+      "quit"
+    ] gtd "app_menu" sample_baseline_js true 60
+    if not pm.1.is_empty
+      am_ok = false
+      am_msg = pm.1.join "; "
+    else
+      or_opt = load_dump_root "${pm.0.out_dir}/menu_open.json"
+      cr_opt = load_dump_root "${pm.0.out_dir}/menu_closed.json"
+      if or_opt.is_none or cr_opt.is_none
+        am_ok = false
+        am_msg = "Missing menu_open.json or menu_closed.json"
+      else
+        open_cnt = count_visible_menu_items or_opt.unwrap
+        closed_cnt = count_visible_menu_items cr_opt.unwrap
+        if open_cnt < 3
+          am_ok = false
+          am_msg = "Expected >= 3 menu items when AppMenu opens, got $open_cnt"
+        elif closed_cnt >= open_cnt
+          am_ok = false
+          am_msg = "AppMenu did not close on Escape ($closed_cnt still visible)"
+        else
+          am_msg = "opened $open_cnt menu items, closed cleanly on Escape"
+  record tr "GUI AppMenu open & Escape" am_ok am_msg
+
+  ## 3f. GUI titlebar drag
+  mut td_ok = true
+  mut td_msg = ""
+  ta_opt = find_node init_root "ChromeTitleArea" "" "" "" false
+  if ta_opt.is_none
+    td_ok = false
+    td_msg = "ChromeTitleArea not found"
+  else
+    tp = center_of ta_opt.unwrap.node
+    tx2 = tp.x + 40
+    ty2 = tp.y + 12
+    pdr = run_probe binary ["--sample"] [
+      "wait 300",
+      "down ${tp.x} ${tp.y}",
+      "move $tx2 $ty2",
+      "up $tx2 $ty2",
+      "wait 100",
+      "paint",
+      "dump after_drag",
+      "quit"
+    ] gtd "titlebar_drag" sample_baseline_js true 60
+    if not pdr.1.is_empty
+      td_ok = false
+      td_msg = pdr.1.join "; "
+    else
+      dr_opt = load_dump_root "${pdr.0.out_dir}/after_drag.json"
+      if dr_opt.is_none or (find_node dr_opt.unwrap "ChromeTitleArea" "" "" "" false).is_none
+        td_ok = false
+        td_msg = "ChromeTitleArea missing after titlebar drag"
+      else
+        td_msg = "dragged ChromeTitleArea from (${tp.x},${tp.y}) by (+40,+12)"
+  record tr "GUI titlebar drag" td_ok td_msg
+
+  ## 3g. GUI window close decorator
+  mut cl_ok = true
+  mut cl_msg = ""
+  mut close_pt = Point { found: false, x: -1, y: 0 }
+  if init_clicks.is_array
+    for c in init_clicks.items
+      if (c.s "path").contains "ChromeButtons"
+        cx = c.i "x"
+        cy = c.i "y"
+        if (not close_pt.found) or cx > close_pt.x
+          close_pt = Point { found: true, x: cx, y: cy }
+  if not close_pt.found
+    cl_ok = false
+    cl_msg = "ChromeButtons clickables not found"
+  else
+    pcl = run_probe binary ["--sample"] [
+      "wait 300",
+      "click ${close_pt.x} ${close_pt.y}",
+      "wait 120",
+      "paint",
+      "quit"
+    ] gtd "window_close" sample_baseline_js true 60
+    if not pcl.1.is_empty
+      cl_ok = false
+      cl_msg = pcl.1.join "; "
+    else
+      cl_msg = "clicked close decorator at (${close_pt.x},${close_pt.y}) with 0 crashes"
+  record tr "GUI window close decorator" cl_ok cl_msg
+
+  _ = fs.remove_tree gtd
+
+def main_run -> i64
+  t0 = time_unix_secs
+  binary = resolve_binary
+  if binary.is_empty
+    print "FAIL: Could not find executable latch binary"
+    return 1
+
+  print "Testing Latch binary (Pure BenLang): $binary"
+  mut tr = TestRunner { passed: 0, failed: 0, total: 0 }
+
+  test_cli_version tr binary
+  test_cli_help tr binary
+  test_cli_gen_passphrase tr binary
+  test_cli_sample_ls_find_show_totp tr binary
+  test_cli_gen_all_styles tr binary
+  test_cli_kdbx_crud_and_remotes tr binary
+  test_isolated_vault_create_unlock_list_scroll tr binary
+  run_sample_gui_suite tr binary
+
+  print_summary tr t0
+
+exit main_run

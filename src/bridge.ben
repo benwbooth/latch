@@ -1218,7 +1218,15 @@ def l_env r:ui_js.HostReq -> ui_js.Val
     return ui_js.str ((env.get "BENUI_SCREENSHOT") ?? "")
   ui_js.str v
 
-def l_set_icon_theme _r:ui_js.HostReq -> ui_js.Val
+def l_set_icon_theme r:ui_js.HostReq -> ui_js.Val
+  arg0 = ui_js.arg r.args 0
+  is_dark = match arg0
+    ui_js.Val.Str s ->
+      low = s.trim.to_ascii_lower
+      low == "dark" or low == "breeze-dark" or low == "true" or low == "1"
+    _ -> ui_js.truthy arg0
+  if ui_canvas.set_icon_theme_dark is_dark
+    ui_core.mark_dirty ()
   ui_js.Val.Undef
 
 def l_grab_windows r:ui_js.HostReq -> ui_js.Val

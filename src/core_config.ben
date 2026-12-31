@@ -40,6 +40,8 @@ struct AppSettings
   default_autotype_sequence: String = "{USERNAME}{TAB}{PASSWORD}{ENTER}"
   global_autotype_hotkey: String = "Super+P"
   global_lock_hotkey: String = "Super+K"
+  sidebar_shown: bool = true
+  sidebar_width: i64 = 0
   recent_vaults: Array[RecentVault] = []
   cloud_links: Array[CloudSyncLink] = []
 
@@ -69,6 +71,8 @@ def settings_default -> AppSettings
     default_autotype_sequence: "{USERNAME}{TAB}{PASSWORD}{ENTER}",
     global_autotype_hotkey: "Super+P",
     global_lock_hotkey: "Super+K",
+    sidebar_shown: true,
+    sidebar_width: 0,
     recent_vaults: [],
     cloud_links: []
   }
@@ -102,6 +106,8 @@ def settings_load -> AppSettings
   st.default_autotype_sequence = core_json.j_str_or (core_json.j_get jv "default_autotype_sequence") "{USERNAME}{TAB}{PASSWORD}{ENTER}"
   st.global_autotype_hotkey = core_json.j_str_or (core_json.j_get jv "global_autotype_hotkey") "Super+P"
   st.global_lock_hotkey = core_json.j_str_or (core_json.j_get jv "global_lock_hotkey") "Super+K"
+  st.sidebar_shown = core_json.j_bool_or (core_json.j_get jv "sidebar_shown") true
+  st.sidebar_width = core_json.j_int_or (core_json.j_get jv "sidebar_width") 0
 
   rv_arr = core_json.j_get jv "recent_vaults"
   if (core_json.j_kind rv_arr) == "arr"
@@ -181,6 +187,8 @@ def settings_save st:AppSettings -> ()
     json.kv "default_autotype_sequence" st.default_autotype_sequence,
     json.kv "global_autotype_hotkey" st.global_autotype_hotkey,
     json.kv "global_lock_hotkey" st.global_lock_hotkey,
+    json.kv_bool "sidebar_shown" st.sidebar_shown,
+    json.kv_int "sidebar_width" st.sidebar_width,
     "\"recent_vaults\":${json.arr rv_items}",
     "\"cloud_links\":${json.obj cl_fields}"
   ]

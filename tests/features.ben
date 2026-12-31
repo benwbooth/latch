@@ -315,12 +315,12 @@ def run_cli binary:String args:Array[String] td:String extra_env:Array[EnvPair] 
   errs = check_errors r.rc r.stdout r.stderr crashes js_errs [] false label
   (r, errs)
 
-def run_probe binary:String app_args:Array[String] script_lines:Array[String] td:String pass_name:String baseline_js:Array[String] use_baseline:bool timeout_sec:i64 = 60 -> (ProbeResult, Array[String])
+def run_probe_env binary:String app_args:Array[String] script_lines:Array[String] td:String pass_name:String baseline_js:Array[String] use_baseline:bool extra_env:Array[EnvPair] timeout_sec:i64 = 60 -> (ProbeResult, Array[String])
   pdir = "$td/$pass_name"
   _ = fs.mkdir_p pdir
   spath = "$pdir/probe.txt"
   _ = fs.write_text spath ((script_lines.join "\n") + "\n")
-  c = build_isolated_cmd binary app_args td timeout_sec spath pdir []
+  c = build_isolated_cmd binary app_args td timeout_sec spath pdir extra_env
   r = exec_cmd c
   crashes = list_crash_files "$td/crashes"
   js_errs = extract_js_errors r.stdout r.stderr
@@ -333,6 +333,9 @@ def run_probe binary:String app_args:Array[String] script_lines:Array[String] td
     crashes: crashes
     js_errors: js_errs
   (pr, errs)
+
+def run_probe binary:String app_args:Array[String] script_lines:Array[String] td:String pass_name:String baseline_js:Array[String] use_baseline:bool timeout_sec:i64 = 60 -> (ProbeResult, Array[String])
+  run_probe_env binary app_args script_lines td pass_name baseline_js use_baseline [] timeout_sec
 
 def load_json_file file_path:String -> Option[json.Json]
   if not (path.new file_path).is_file
@@ -905,6 +908,13 @@ def test_isolated_vault_create_unlock_list_scroll inout tr:TestRunner binary:Str
 
 ## ── 3. Interactive Sample Vault GUI Features ───────────────────────────────
 
+def node_width_of root_opt:Option[json.Json] id_eq:String -> i64
+  if root_opt.is_none
+    return 0
+  match (find_node root_opt.unwrap "" id_eq "" "" false)
+    Some(tn) -> round_f64 (tn.node.f "w")
+    None -> 0
+
 def run_sample_gui_suite inout tr:TestRunner binary:String -> ()
   mut gtd = ""
   match fs.mkdtemp "latch-ft-gui-"
@@ -1238,6 +1248,262 @@ def run_sample_gui_suite inout tr:TestRunner binary:String -> ()
     else
       cl_msg = "clicked close decorator at (${close_pt.x},${close_pt.y}) with 0 crashes"
   record tr "GUI window close decorator" cl_ok cl_msg
+
+  ## 3h. GUI MacMenuButton & canonical sidebar icon
+  mut ic_ok = true
+  mut ic_msg = ""
+  mb_node = find_node init_root "MacMenuButton" "" "toolbar" "" false
+  sb_wrap_init = find_node init_root "" "sidebarWrap" "" "" false
+  sb_handle_init = find_node init_root "" "sidebarResizeHandle" "" "" false
+  if mb_node.is_none
+    ic_ok = false
+    ic_msg = "MacMenuButton#menuBtn not found in toolbar"
+  elif sb_wrap_init.is_none
+    ic_ok = false
+    ic_msg = "sidebarWrap not found"
+  elif sb_handle_init.is_none
+    ic_ok = false
+    ic_msg = "sidebarResizeHandle not found"
+  else
+    sbw0 = round_f64 (sb_wrap_init.unwrap.node.f "w")
+    if sbw0 < 220 or sbw0 > 250
+      ic_ok = false
+      ic_msg = "Unexpected default sidebarWrap width: $sbw0 (expected ~236)"
+    else
+      ic_msg = "MacMenuButton#menuBtn + sidebarWrap (w=$sbw0) + sidebarResizeHandle present"
+  record tr "GUI MacMenuButton & sidebar chrome" ic_ok ic_msg
+
+  ## 3i. GUI sidebar smooth toggle (button & Ctrl+Alt+S) + Ctrl+B intact
+  mut st_ok = true
+  mut st_msg = ""
+  mut sb_btn = find_clickable init_clicks "Hide Sidebar (Ctrl+Alt+S)" ""
+  if not sb_btn.found
+    sb_btn = find_clickable init_clicks "Show Sidebar (Ctrl+Alt+S)" ""
+  if not sb_btn.found
+    st_ok = false
+    st_msg = "Sidebar toggle button not found in toolbar clickables"
+  else
+    pst = run_probe binary ["--sample"] [
+      "wait 350",
+      "paint",
+      "dump sb_open",
+      "click ${sb_btn.x} ${sb_btn.y}",
+      "wait 320",
+      "paint",
+      "dump sb_hidden_btn",
+      "key S Ctrl+Alt",
+      "wait 320",
+      "paint",
+      "dump sb_shown_key",
+      "key B Ctrl",
+      "wait 120",
+      "paint",
+      "dump after_ctrl_b",
+      "key S Ctrl+Alt",
+      "wait 320",
+      "paint",
+      "dump sb_hidden_key",
+      "quit"
+    ] gtd "sidebar_toggle" sample_baseline_js true 60
+    if not pst.1.is_empty
+      st_ok = false
+      st_msg = pst.1.join "; "
+    else
+      o0 = load_dump_root "${pst.0.out_dir}/sb_open.json"
+      h1 = load_dump_root "${pst.0.out_dir}/sb_hidden_btn.json"
+      s2 = load_dump_root "${pst.0.out_dir}/sb_shown_key.json"
+      cb = load_dump_root "${pst.0.out_dir}/after_ctrl_b.json"
+      h3 = load_dump_root "${pst.0.out_dir}/sb_hidden_key.json"
+      if o0.is_none or h1.is_none or s2.is_none or cb.is_none or h3.is_none
+        st_ok = false
+        st_msg = "Missing sidebar toggle dumps"
+      else
+        w_open = match (find_node o0.unwrap "" "sidebarWrap" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        ed_open = match (find_node o0.unwrap "EntryDetail" "" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        w_hid1 = match (find_node h1.unwrap "" "sidebarWrap" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        ed_hid1 = match (find_node h1.unwrap "EntryDetail" "" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        w_shw2 = match (find_node s2.unwrap "" "sidebarWrap" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        w_hid3 = match (find_node h3.unwrap "" "sidebarWrap" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        toast_texts = collect_texts cb.unwrap "Toast"
+        mut copied_user = false
+        for tt in toast_texts
+          if tt.contains "Copied username"
+            copied_user = true
+        if w_open < 220
+          st_ok = false
+          st_msg = "Expected initial sidebarWrap width >= 220, got $w_open"
+        elif w_hid1 != 0
+          st_ok = false
+          st_msg = "Toolbar button did not collapse sidebar (w=$w_hid1)"
+        elif ed_hid1 < ed_open + 180
+          st_ok = false
+          st_msg = "EntryDetail did not expand on sidebar collapse ($ed_open -> $ed_hid1)"
+        elif w_shw2 < 220
+          st_ok = false
+          st_msg = "Ctrl+Alt+S did not reopen sidebar (w=$w_shw2)"
+        elif w_hid3 != 0
+          st_ok = false
+          st_msg = "Second Ctrl+Alt+S did not hide sidebar (w=$w_hid3)"
+        elif not copied_user
+          st_ok = false
+          st_msg = "Ctrl+B did not trigger Copy Username toast; toast=[${toast_texts.join ", "}]"
+        else
+          st_msg = "w: $w_open -> $w_hid1 -> $w_shw2 -> $w_hid3, detail: $ed_open -> $ed_hid1, Ctrl+B toast OK"
+  record tr "GUI sidebar smooth toggle + Ctrl+Alt+S + Ctrl+B" st_ok st_msg
+
+  ## 3j. GUI sidebar hover highlight, drag-to-resize & double-click reset
+  mut sr_ok = true
+  mut sr_msg = ""
+  if sb_handle_init.is_none
+    sr_ok = false
+    sr_msg = "sidebarResizeHandle missing"
+  else
+    hp = center_of sb_handle_init.unwrap.node
+    drag_x1 = hp.x + 35
+    drag_x2 = hp.x + 70
+    psr = run_probe binary ["--sample"] [
+      "wait 350",
+      "paint",
+      "dump before_hover",
+      "move ${hp.x} ${hp.y}",
+      "wait 120",
+      "paint",
+      "dump on_hover",
+      "down ${hp.x} ${hp.y}",
+      "move $drag_x1 ${hp.y}",
+      "move $drag_x2 ${hp.y}",
+      "up $drag_x2 ${hp.y}",
+      "wait 120",
+      "paint",
+      "dump after_drag",
+      "dblclick $drag_x2 ${hp.y}",
+      "wait 120",
+      "paint",
+      "dump after_dblclick",
+      "quit"
+    ] gtd "sidebar_resize" sample_baseline_js true 60
+    if not psr.1.is_empty
+      sr_ok = false
+      sr_msg = psr.1.join "; "
+    else
+      bh = load_dump_root "${psr.0.out_dir}/before_hover.json"
+      oh = load_dump_root "${psr.0.out_dir}/on_hover.json"
+      ad = load_dump_root "${psr.0.out_dir}/after_drag.json"
+      ar = load_dump_root "${psr.0.out_dir}/after_dblclick.json"
+      if bh.is_none or oh.is_none or ad.is_none or ar.is_none
+        sr_ok = false
+        sr_msg = "Missing sidebar resize dumps"
+      else
+        div_idle = match (find_node bh.unwrap "" "sidebarDivider" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        div_hov = match (find_node oh.unwrap "" "sidebarDivider" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        w_before = match (find_node bh.unwrap "" "sidebarWrap" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        w_drag = match (find_node ad.unwrap "" "sidebarWrap" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        w_reset = match (find_node ar.unwrap "" "sidebarWrap" "" "" false)
+          Some(tn) -> round_f64 (tn.node.f "w")
+          None -> 0
+        if div_idle != 1 or div_hov != 2
+          sr_ok = false
+          sr_msg = "Divider width hover highlight failed (idle=$div_idle, hover=$div_hov)"
+        elif w_drag < w_before + 55 or w_drag > w_before + 85
+          sr_ok = false
+          sr_msg = "Drag resize failed (before=$w_before, after=$w_drag, expected ~${w_before + 70})"
+        elif w_reset != w_before
+          sr_ok = false
+          sr_msg = "Double-click reset failed (after=$w_reset, expected $w_before)"
+        else
+          sr_msg = "divider ${div_idle}px->${div_hov}px on hover, drag ${w_before}->${w_drag}px, dblclick reset->${w_reset}px"
+  record tr "GUI sidebar resize handle + hover + dblclick reset" sr_ok sr_msg
+
+  ## 3k. GUI sidebarShown & sidebarWidth persistence across restarts (frame 0, zero flicker)
+  mut sp_ok = true
+  mut sp_msg = ""
+  mut ptd = ""
+  match fs.mkdtemp "latch-ft-persist-"
+    Ok(d) -> ptd = d
+    Err(e) ->
+      sp_ok = false
+      sp_msg = "mkdtemp failed: $e"
+  if sp_ok and sb_handle_init.is_some
+    hp = center_of sb_handle_init.unwrap.node
+    drag_to = hp.x + 80
+    restore_env: Array[EnvPair] = [EnvPair { key: "BEN_TEST_RESTORE", val: "1" }]
+    p1 = run_probe_env binary ["--sample"] [
+      "wait 350",
+      "down ${hp.x} ${hp.y}",
+      "move $drag_to ${hp.y}",
+      "up $drag_to ${hp.y}",
+      "wait 100",
+      "paint",
+      "dump p1",
+      "quit"
+    ] ptd "persist_1_drag" sample_baseline_js true restore_env 60
+    if not p1.1.is_empty
+      sp_ok = false
+      sp_msg = p1.1.join "; "
+    else
+      r1 = load_dump_root "${p1.0.out_dir}/p1.json"
+      w1 = node_width_of r1 "sidebarWrap"
+      p2 = run_probe_env binary ["--sample"] [
+        "paint",
+        "dump p2_frame0",
+        "wait 200",
+        "key S Ctrl+Alt",
+        "wait 320",
+        "paint",
+        "dump p2_collapsed",
+        "quit"
+      ] ptd "persist_2_restore_w" sample_baseline_js true restore_env 60
+      if not p2.1.is_empty
+        sp_ok = false
+        sp_msg = p2.1.join "; "
+      else
+        r2f0 = load_dump_root "${p2.0.out_dir}/p2_frame0.json"
+        w2f0 = node_width_of r2f0 "sidebarWrap"
+        p3 = run_probe_env binary ["--sample"] [
+          "paint",
+          "dump p3_frame0",
+          "quit"
+        ] ptd "persist_3_restore_hidden" sample_baseline_js true restore_env 60
+        if not p3.1.is_empty
+          sp_ok = false
+          sp_msg = p3.1.join "; "
+        else
+          r3f0 = load_dump_root "${p3.0.out_dir}/p3_frame0.json"
+          w3f0 = node_width_of r3f0 "sidebarWrap"
+          if w1 < 300
+            sp_ok = false
+            sp_msg = "Pass 1 drag width too small: $w1"
+          elif w2f0 != w1
+            sp_ok = false
+            sp_msg = "Pass 2 frame 0 did not restore width before first frame (got $w2f0, expected $w1)"
+          elif w3f0 != 0
+            sp_ok = false
+            sp_msg = "Pass 3 frame 0 did not restore hidden sidebar before first frame (got w=$w3f0)"
+          else
+            sp_msg = "frame-0 restored custom width ($w1 -> $w2f0) and hidden state (w=$w3f0)"
+  if not ptd.is_empty
+    _ = fs.remove_tree ptd
+  record tr "GUI sidebar persistence before frame 0" sp_ok sp_msg
 
   _ = fs.remove_tree gtd
 

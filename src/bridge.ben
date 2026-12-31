@@ -134,6 +134,8 @@ def _settings_json s:core_config.AppSettings -> json.Json
     ("default_autotype_sequence", json.from_str s.default_autotype_sequence),
     ("global_autotype_hotkey", json.from_str s.global_autotype_hotkey),
     ("global_lock_hotkey", json.from_str s.global_lock_hotkey),
+    ("sidebar_shown", json.from_bool s.sidebar_shown),
+    ("sidebar_width", json.from_i64 s.sidebar_width),
     ("recent_vaults", json.from_array rec_arr),
     ("cloud_links", json.from_entries cl_entries)
   ]
@@ -1125,6 +1127,12 @@ def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
       L_STATES[idx].settings.quick_unlock = (args.get "quick_unlock").is_truthy
     if (args.get "save_password_in_keyring").is_bool
       L_STATES[idx].settings.save_password_in_keyring = (args.get "save_password_in_keyring").is_truthy
+    if (args.get "sidebar_shown").is_bool
+      L_STATES[idx].settings.sidebar_shown = (args.get "sidebar_shown").is_truthy
+      ui_core.write_raw obj "savedSidebarShown" (ui_js.bool L_STATES[idx].settings.sidebar_shown)
+    if (args.get "sidebar_width").is_number
+      L_STATES[idx].settings.sidebar_width = (args.get "sidebar_width").to_i64
+      ui_core.write_raw obj "savedSidebarWidth" (ui_js.num (L_STATES[idx].settings.sidebar_width as f64))
     core_config.settings_save L_STATES[idx].settings
     _push_state obj idx
     _emit_reply obj key true (json.from_entries [("saved", json.from_bool true)]) ""
@@ -1138,6 +1146,20 @@ def init_latch obj:i64 -> ()
   ui_core.write_raw obj "unlocked" (ui_js.bool false)
   ui_core.write_raw obj "vaultName" (ui_js.str "")
   ui_core.write_raw obj "syncStatus" (ui_js.str "locked")
+  ui_core.write_raw obj "savedSidebarShown" (ui_js.bool L_STATES[idx].settings.sidebar_shown)
+  ui_core.write_raw obj "savedSidebarWidth" (ui_js.num (L_STATES[idx].settings.sidebar_width as f64))
+
+def l_save_sidebar_state r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_state r.h
+  shown = ui_js.truthy (ui_js.arg r.args 0)
+  wf = ui_js.to_num (ui_js.arg r.args 1)
+  w = if wf >= 0.0 then ((wf + 0.5) as i64) else 0
+  L_STATES[idx].settings.sidebar_shown = shown
+  L_STATES[idx].settings.sidebar_width = w
+  ui_core.write_raw r.h "savedSidebarShown" (ui_js.bool shown)
+  ui_core.write_raw r.h "savedSidebarWidth" (ui_js.num (w as f64))
+  core_config.settings_save L_STATES[idx].settings
+  ui_js.Val.Undef
 
 def l_start r:ui_js.HostReq -> ui_js.Val
   idx = ensure_state r.h
@@ -1301,7 +1323,9 @@ pub def register_latch -> ()
     ui_core.prop "stateJson" "string" (ui_js.str "{}"),
     ui_core.prop "unlocked" "bool" (ui_js.bool false),
     ui_core.prop "vaultName" "string" (ui_js.str ""),
-    ui_core.prop "syncStatus" "string" (ui_js.str "locked")
+    ui_core.prop "syncStatus" "string" (ui_js.str "locked"),
+    ui_core.prop "savedSidebarShown" "bool" (ui_js.bool true),
+    ui_core.prop "savedSidebarWidth" "int" (ui_js.num 0.0)
   ]
   ui_core.type_init "Latch" init_latch
   ui_core.type_signal "Latch" "asyncReply" ["key", "json"]
@@ -1319,3 +1343,4 @@ pub def register_latch -> ()
   ui_core.native_method "Latch" "setIconTheme" l_set_icon_theme
   ui_core.native_method "Latch" "grabWindows" l_grab_windows
   ui_core.native_method "Latch" "quitApp" l_quit_app
+  ui_core.native_method "Latch" "saveSidebarState" l_save_sidebar_state

@@ -18,19 +18,19 @@ import ui_js
 import ui_scene
 
 def run_latch -> i64
-  core_dbus.ensure_system_bus_env ()
+  core_dbus.ensure_system_bus_env
   raw_args = env.args
   if raw_args.length > 0
     argv0 = raw_args[0]
     if argv0.ends_with "latch-proxy"
-      return core_proxy.run_proxy ()
+      return core_proxy.run_proxy
   mut ai_check: i64 = 1
   while ai_check < raw_args.length
     ac = raw_args[ai_check]
     if ac == "--proxy" or (ac.starts_with "chrome-extension://") or (ac.starts_with "moz-extension://")
-      return core_proxy.run_proxy ()
+      return core_proxy.run_proxy
     ai_check += 1
-  core_security.harden_process ()
+  core_security.harden_process
 
   mut args: Array[String] = []
   mut ai: i64 = 1
@@ -71,7 +71,7 @@ def run_latch -> i64
   while i < args.length
     a = args[i]
     if a == "--help" or a == "-h"
-      print cli.cli_usage ()
+      print cli.cli_usage
       return 0
     elif a == "--version" or a == "-V"
       print "latch 0.1.0"
@@ -105,7 +105,7 @@ def run_latch -> i64
 
   has_probe = not ((env.get "UIPROBE_SCRIPT") ?? "").is_empty
   if shot_file.is_empty and (not sample_mode) and (not has_probe)
-    sock_path = core_paths.browser_socket_path ()
+    sock_path = core_paths.browser_socket_path
     if not sock_path.is_empty and (fs.path_exists sock_path)
       cfd = net.unix_connect sock_path 250
       if cfd >= 0
@@ -115,33 +115,33 @@ def run_latch -> i64
         return 0
 
   if ((env.get "LATCH_HEARTH") ?? "").is_empty
-    hp = core_paths.hearth_settings_path ()
+    hp = core_paths.hearth_settings_path
     if let Ok(t) = fs.read_text hp
       if let Ok(v) = json.try_parse t
         app = v.get "appearance"
         if app.is_object
           env.set_var "LATCH_HEARTH" (json.stringify app)
 
-  ui_controls_basic.init ()
-  bridge.register_latch ()
-  ui.qml_registry.register_all ()
+  ui_controls_basic.init
+  bridge.register_latch
+  ui.qml_registry.register_all
 
-  win = ui_core.create "Main" (ui_core.root_ctx ()) -1
-  pump_timer = ui_core.create "Timer" (ui_core.root_ctx ()) win
+  win = ui_core.create "Main" ui_core.root_ctx -1
+  pump_timer = ui_core.create "Timer" ui_core.root_ctx win
   ui_core.write_raw pump_timer "interval" (ui_js.num 100.0)
   ui_core.write_raw pump_timer "repeat" (ui_js.bool true)
   ui_core.write_raw pump_timer "running" (ui_js.bool true)
   _ = ui_core.connect pump_timer "triggered" (fn (_a:Array[ui_js.Val]) -> ui_js.Val
-    bridge.pump ()
+    bridge.pump
     ui_js.Val.Undef
   ) false
-  bridge.pump ()
+  bridge.pump
 
   code = ui_scene.run win
-  bridge.shutdown ()
+  bridge.shutdown
   code as i64
 
 def main -> ()
-  rc = run_latch ()
+  rc = run_latch
   if rc != 0
     process.exit rc

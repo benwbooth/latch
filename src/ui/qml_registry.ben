@@ -54,56 +54,56 @@ import Async
 import Theme
 
 pub def register_all -> ()
-  AppMenu.register ()
-  AssociationSheet.register ()
-  AutoTypeSheet.register ()
-  BrowserSheet.register ()
-  BusyDots.register ()
-  ChromeButtons.register ()
-  ChromeResizeEdges.register ()
-  ChromeTitleArea.register ()
-  CloudSyncSheet.register ()
-  ConfirmSheet.register ()
-  CreateVaultSheet.register ()
-  EmptyState.register ()
-  EntryDetail.register ()
-  EntryList.register ()
-  GButton.register ()
-  GCheck.register ()
-  GCombo.register ()
-  GField.register ()
-  GIcon.register ()
-  GLabel.register ()
-  GScrollBar.register ()
-  GSwitch.register ()
-  GTip.register ()
-  GeneratorSheet.register ()
-  GlassMenu.register ()
-  GlassPanel.register ()
-  HistorySheet.register ()
-  Kinetic.register ()
-  KineticWheel.register ()
-  LoginCheckSheet.register ()
-  MacComboBox.register ()
-  MacComboItem.register ()
-  MacComboPopup.register ()
-  MacMenu.register ()
-  MacMenuBackground.register ()
-  MacMenuButton.register ()
-  MacMenuIcon.register ()
-  MacMenuItem.register ()
-  MacMenuSeparator.register ()
-  MacMenuStyle.register ()
-  Main.register ()
-  NewGroupSheet.register ()
-  PushButton.register ()
-  QuickAutoTypeWindow.register ()
-  Segmented.register ()
-  SettingsSheet.register ()
-  Sheet.register ()
-  Sidebar.register ()
-  TextContextMenu.register ()
-  Toast.register ()
-  UnlockView.register ()
-  Async.register ()
-  Theme.register ()
+  AppMenu.register
+  AssociationSheet.register
+  AutoTypeSheet.register
+  BrowserSheet.register
+  BusyDots.register
+  ChromeButtons.register
+  ChromeResizeEdges.register
+  ChromeTitleArea.register
+  CloudSyncSheet.register
+  ConfirmSheet.register
+  CreateVaultSheet.register
+  EmptyState.register
+  EntryDetail.register
+  EntryList.register
+  GButton.register
+  GCheck.register
+  GCombo.register
+  GField.register
+  GIcon.register
+  GLabel.register
+  GScrollBar.register
+  GSwitch.register
+  GTip.register
+  GeneratorSheet.register
+  GlassMenu.register
+  GlassPanel.register
+  HistorySheet.register
+  Kinetic.register
+  KineticWheel.register
+  LoginCheckSheet.register
+  MacComboBox.register
+  MacComboItem.register
+  MacComboPopup.register
+  MacMenu.register
+  MacMenuBackground.register
+  MacMenuButton.register
+  MacMenuIcon.register
+  MacMenuItem.register
+  MacMenuSeparator.register
+  MacMenuStyle.register
+  Main.register
+  NewGroupSheet.register
+  PushButton.register
+  QuickAutoTypeWindow.register
+  Segmented.register
+  SettingsSheet.register
+  Sheet.register
+  Sidebar.register
+  TextContextMenu.register
+  Toast.register
+  UnlockView.register
+  Async.register
+  Theme.register

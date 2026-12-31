@@ -40,7 +40,7 @@ struct LatchState
 
 static mut L_STATES: Array[LatchState] = []
 static mut L_OBJS: Array[i64] = []
-static mut L_OBJ_TO_IDX: Dict[i64, i64] = Dict.new ()
+static mut L_OBJ_TO_IDX: Dict[i64, i64] = Dict.new
 static mut L_REGISTERED: bool = false
 
 def _empty_vault -> core_vault.Vault
@@ -69,11 +69,11 @@ def ensure_state obj:i64 -> i64
   ap = channel
   L_STATES.push LatchState {
     unlocked: false,
-    vault: _empty_vault (),
-    settings: core_config.settings_load (),
+    vault: _empty_vault,
+    settings: core_config.settings_load,
     sync_status: "locked",
     sync_message: "",
-    bsrv: core_browser.browser_server_new (),
+    bsrv: core_browser.browser_server_new,
     last_activity_secs: time_unix_secs,
     started: false,
     quick_unlock_path: "",
@@ -272,10 +272,10 @@ def _entry_json e:core_vault.Entry -> json.Json
 
 def _push_state obj:i64 idx:i64 -> ()
   hearth_avail = fs.path_exists core_paths.hearth_settings_path
-  rclone_avail = core_cloud_sync.rclone_available ()
-  portal_auth = core_autotype.has_portal_restore_token ()
-  sys_auth = core_services.system_auth_supported ()
-  kr_supp = core_services.keyring_supported ()
+  rclone_avail = core_cloud_sync.rclone_available
+  portal_auth = core_autotype.has_portal_restore_token
+  sys_auth = core_services.system_auth_supported
+  kr_supp = core_services.keyring_supported
   st_j = _settings_json L_STATES[idx].settings
   if L_STATES[idx].unlocked
     v = L_STATES[idx].vault
@@ -460,7 +460,7 @@ def _lock_vault obj:i64 idx:i64 reason:String -> ()
     return ()
   _save_vault_if_needed idx
   L_STATES[idx].unlocked = false
-  L_STATES[idx].vault = _empty_vault ()
+  L_STATES[idx].vault = _empty_vault
   L_STATES[idx].sync_status = "locked"
   _push_state obj idx
   _emit_event obj (json.from_entries [("type", json.from_str "locked"), ("reason", json.from_str reason)])
@@ -469,7 +469,7 @@ def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
   L_STATES[idx].last_activity_secs = time_unix_secs
 
   if cmd == "open_sample"
-    L_STATES[idx].vault = core_vault.vault_sample ()
+    L_STATES[idx].vault = core_vault.vault_sample
     L_STATES[idx].unlocked = true
     L_STATES[idx].sync_status = "idle"
     _push_state obj idx
@@ -579,7 +579,7 @@ def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
     return ()
 
   if cmd == "forget_keyring_passwords"
-    core_services.keyring_clear_passwords ()
+    core_services.keyring_clear_passwords
     L_STATES[idx].quick_unlock_path = ""
     L_STATES[idx].quick_unlock_pw = ""
     L_STATES[idx].quick_unlock_kf = ""
@@ -824,7 +824,7 @@ def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
     return ()
 
   if cmd == "rclone_remotes"
-    remotes = core_cloud_sync.list_remotes ()
+    remotes = core_cloud_sync.list_remotes
     mut r_arr: Array[json.Json] = []
     for rm in remotes
       r_arr.push (json.from_entries [
@@ -835,7 +835,7 @@ def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
         ("summary", json.from_str rm.summary)
       ])
     _emit_reply obj key true (json.from_entries [
-      ("available", json.from_bool (core_cloud_sync.rclone_available ())),
+      ("available", json.from_bool core_cloud_sync.rclone_available),
       ("hearthAvailable", json.from_bool (fs.path_exists core_paths.hearth_settings_path)),
       ("remotes", json.from_array r_arr)
     ]) ""
@@ -934,7 +934,7 @@ def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
     rpath = (args.get "remote_path").to_str
     dname_raw = (args.get "display_name").to_str.trim
     dname = if dname_raw.is_empty then remote else dname_raw
-    vdir = "${core_paths.data_dir ()}/vaults"
+    vdir = "${core_paths.data_dir}/vaults"
     _ = fs.mkdir_p vdir
     fname = (Path rpath).file_name ?? "CloudVault.kdbx"
     dest = "$vdir/$fname"
@@ -959,7 +959,7 @@ def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
     return ()
 
   if cmd == "browser_status"
-    browsers = core_browser.detect_browsers ()
+    browsers = core_browser.detect_browsers
     mut b_arr: Array[json.Json] = []
     for b in browsers
       b_arr.push (json.from_entries [
@@ -971,7 +971,7 @@ def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
       ])
     _emit_reply obj key true (json.from_entries [
       ("browsers", json.from_array b_arr),
-      ("proxy_path", json.from_str (core_browser.proxy_binary_path ())),
+      ("proxy_path", json.from_str core_browser.proxy_binary_path),
       ("extension_path", json.from_str "/home/ben/src/latch/extension")
     ]) ""
     return ()
@@ -1055,7 +1055,7 @@ def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
     return ()
 
   if cmd == "autotype_authorize"
-    ok = core_autotype.authorize_portal ()
+    ok = core_autotype.authorize_portal
     _push_state obj idx
     _emit_reply obj key ok (json.from_entries [("authorized", json.from_bool ok)]) (if ok then "" else "Portal authorization failed.")
     return ()
@@ -1146,7 +1146,7 @@ def l_start r:ui_js.HostReq -> ui_js.Val
   L_STATES[idx].started = true
   sample_env = (env.get "LATCH_SAMPLE") ?? ""
   if sample_env == "1"
-    L_STATES[idx].vault = core_vault.vault_sample ()
+    L_STATES[idx].vault = core_vault.vault_sample
     L_STATES[idx].unlocked = true
     L_STATES[idx].sync_status = "idle"
   shot_env = (env.get "LATCH_SCREENSHOT") ?? ""
@@ -1226,14 +1226,14 @@ def l_set_icon_theme r:ui_js.HostReq -> ui_js.Val
       low == "dark" or low == "breeze-dark" or low == "true" or low == "1"
     _ -> ui_js.truthy arg0
   if ui_canvas.set_icon_theme_dark is_dark
-    ui_core.mark_dirty ()
+    ui_core.mark_dirty
   ui_js.Val.Undef
 
 def l_grab_windows r:ui_js.HostReq -> ui_js.Val
   out_path = ui_js.to_str (ui_js.arg r.args 0)
   if out_path.is_empty
     return ui_js.Val.Undef
-  wins = ui_scene.visible_windows ()
+  wins = ui_scene.visible_windows
   mut w: i64 = -1
   if wins.length > 0
     w = wins[0]
@@ -1252,7 +1252,7 @@ def l_grab_windows r:ui_js.HostReq -> ui_js.Val
   ui_js.Val.Undef
 
 def l_quit_app _r:ui_js.HostReq -> ui_js.Val
-  shutdown ()
+  shutdown
   process.exit 0
   ui_js.Val.Undef
 

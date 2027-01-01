@@ -7,7 +7,7 @@ import core_paths
 from core_crypto import random_u64
 
 ## Harden process against memory inspection and core dumps (PR_SET_DUMPABLE = 0).
-def harden_process -> ()
+pub def harden_process -> ()
   unsafe
     h = ffi.dlopen ""
     fn_prctl = ffi.dlsym h "prctl"
@@ -24,12 +24,12 @@ def harden_process -> ()
         ffi.free rl
   ()
 
-def ensure_private_dir dir:String -> ()
+pub def ensure_private_dir dir:String -> ()
   _ = fs.mkdir_p dir
   _ = fs.chmod dir 448
   ()
 
-def read_file_bytes path:String -> Array[i64] ! IoError
+pub def read_file_bytes path:String -> Array[i64] ! IoError
   if not (fs.path_exists path)
     fail "file not found: $path"
   mut out: Array[i64] = []
@@ -73,7 +73,7 @@ def read_file_bytes path:String -> Array[i64] ! IoError
     fail "read failed: $path"
   out
 
-def write_bytes_atomic_private path:String data:Array[i64] -> () ! IoError
+pub def write_bytes_atomic_private path:String data:Array[i64] -> () ! IoError
   parent = fs.parent_dir path
   if not parent.is_empty and parent != "."
     _ = (fs.mkdir_p parent)?
@@ -128,7 +128,7 @@ def write_bytes_atomic_private path:String data:Array[i64] -> () ! IoError
     fail "atomic write failed: $path"
   ()
 
-def write_text_atomic_private path:String content:String -> () ! IoError
+pub def write_text_atomic_private path:String content:String -> () ! IoError
   mut data: Array[i64] = []
   n = content.length
   mut i: i64 = 0
@@ -137,14 +137,14 @@ def write_text_atomic_private path:String content:String -> () ! IoError
     i += 1
   write_bytes_atomic_private path data
 
-def zeroize_bytes inout b:Array[i64] -> ()
+pub def zeroize_bytes inout b:Array[i64] -> ()
   mut i: i64 = 0
   while i < b.length
     b[i] = 0
     i += 1
   ()
 
-def backup_vault_file vault_path:String label:String keep:i64 -> ()
+pub def backup_vault_file vault_path:String label:String keep:i64 -> ()
   if not (fs.path_exists vault_path)
     return ()
   dir = core_paths.backups_dir

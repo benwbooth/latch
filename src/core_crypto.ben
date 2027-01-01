@@ -3,15 +3,15 @@ import ffi
 import error
 from error import ParseError
 
-def _open_crypto -> i64
+pub def _open_crypto -> i64
   unsafe
     ffi.dlopen "libcrypto.so.3"
 
-def _open_zlib -> i64
+pub def _open_zlib -> i64
   unsafe
     ffi.dlopen "libz.so.1"
 
-def bytes_from_str s:String -> Array[i64]
+pub def bytes_from_str s:String -> Array[i64]
   mut out: Array[i64] = []
   n = s.length
   mut i: i64 = 0
@@ -20,7 +20,7 @@ def bytes_from_str s:String -> Array[i64]
     i += 1
   out
 
-def str_from_bytes data:Array[i64] -> String
+pub def str_from_bytes data:Array[i64] -> String
   n = data.length
   if n == 0
     return ""
@@ -40,7 +40,7 @@ def str_from_bytes data:Array[i64] -> String
       ffi.free buf
   out
 
-def bytes_to_hex data:Array[i64] -> String
+pub def bytes_to_hex data:Array[i64] -> String
   digits = "0123456789abcdef"
   mut out = ""
   for b in data
@@ -49,7 +49,7 @@ def bytes_to_hex data:Array[i64] -> String
     out += str_from_byte (str_byte_at digits (v & 15))
   out
 
-def _hex_nibble c:i64 -> i64
+pub def _hex_nibble c:i64 -> i64
   if c >= 48 and c <= 57
     return c - 48
   if c >= 97 and c <= 102
@@ -58,7 +58,7 @@ def _hex_nibble c:i64 -> i64
     return c - 55
   return -1
 
-def bytes_from_hex h:String -> Array[i64]
+pub def bytes_from_hex h:String -> Array[i64]
   mut out: Array[i64] = []
   n = h.length
   mut i: i64 = 0
@@ -70,13 +70,13 @@ def bytes_from_hex h:String -> Array[i64]
     i += 2
   out
 
-def read_u16_le data:Array[i64] off:i64 -> i64
+pub def read_u16_le data:Array[i64] off:i64 -> i64
   (data[off] & 255) | ((data[off + 1] & 255) << 8)
 
-def read_u32_le data:Array[i64] off:i64 -> i64
+pub def read_u32_le data:Array[i64] off:i64 -> i64
   (data[off] & 255) | ((data[off + 1] & 255) << 8) | ((data[off + 2] & 255) << 16) | ((data[off + 3] & 255) << 24)
 
-def read_u64_le data:Array[i64] off:i64 -> i64
+pub def read_u64_le data:Array[i64] off:i64 -> i64
   mut v: i64 = 0
   mut i: i64 = 0
   while i < 8
@@ -84,31 +84,31 @@ def read_u64_le data:Array[i64] off:i64 -> i64
     i += 1
   v
 
-def push_u16_le inout out:Array[i64] v:i64 -> ()
+pub def push_u16_le inout out:Array[i64] v:i64 -> ()
   out.push (v & 255)
   out.push ((v >> 8) & 255)
   ()
 
-def push_u32_le inout out:Array[i64] v:i64 -> ()
+pub def push_u32_le inout out:Array[i64] v:i64 -> ()
   out.push (v & 255)
   out.push ((v >> 8) & 255)
   out.push ((v >> 16) & 255)
   out.push ((v >> 24) & 255)
   ()
 
-def push_u64_le inout out:Array[i64] v:i64 -> ()
+pub def push_u64_le inout out:Array[i64] v:i64 -> ()
   mut i: i64 = 0
   while i < 8
     out.push ((v >> (i * 8)) & 255)
     i += 1
   ()
 
-def append_bytes inout dst:Array[i64] src:Array[i64] -> ()
+pub def append_bytes inout dst:Array[i64] src:Array[i64] -> ()
   for b in src
     dst.push (b & 255)
   ()
 
-def slice_bytes data:Array[i64] start:i64 end_idx:i64 -> Array[i64]
+pub def slice_bytes data:Array[i64] start:i64 end_idx:i64 -> Array[i64]
   mut out: Array[i64] = []
   mut i = start
   mut lim = end_idx
@@ -119,7 +119,7 @@ def slice_bytes data:Array[i64] start:i64 end_idx:i64 -> Array[i64]
     i += 1
   out
 
-def _alloc_from_bytes data:Array[i64] -> i64
+pub def _alloc_from_bytes data:Array[i64] -> i64
   unsafe
     n = data.length
     mut sz = n
@@ -133,7 +133,7 @@ def _alloc_from_bytes data:Array[i64] -> i64
         i += 1
     p
 
-def _read_to_bytes ptr:i64 n:i64 -> Array[i64]
+pub def _read_to_bytes ptr:i64 n:i64 -> Array[i64]
   mut out: Array[i64] = []
   if ptr == 0 or n <= 0
     return out
@@ -144,7 +144,7 @@ def _read_to_bytes ptr:i64 n:i64 -> Array[i64]
       i += 1
   out
 
-def _alloc_cstr s:String -> i64
+pub def _alloc_cstr s:String -> i64
   unsafe
     n = s.length
     p = ffi.alloc (n + 1)
@@ -157,11 +157,11 @@ def _alloc_cstr s:String -> i64
     p
 
 ## Base64 encode/decode on arbitrary binary byte arrays.
-def _b64_tbl_char idx:i64 -> String
+pub def _b64_tbl_char idx:i64 -> String
   tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
   str_from_byte (str_byte_at tbl (idx & 63))
 
-def base64_encode_bytes data:Array[i64] -> String
+pub def base64_encode_bytes data:Array[i64] -> String
   n = data.length
   mut out = ""
   mut i: i64 = 0
@@ -187,7 +187,7 @@ def base64_encode_bytes data:Array[i64] -> String
     i += 3
   out
 
-def _b64_val c:i64 -> i64
+pub def _b64_val c:i64 -> i64
   if c >= 65 and c <= 90
     return c - 65
   if c >= 97 and c <= 122
@@ -200,7 +200,7 @@ def _b64_val c:i64 -> i64
     return 63
   return -1
 
-def base64_decode_bytes s:String -> Array[i64]
+pub def base64_decode_bytes s:String -> Array[i64]
   n = s.length
   mut out: Array[i64] = []
   mut acc: i64 = 0
@@ -224,7 +224,7 @@ def base64_decode_bytes s:String -> Array[i64]
   out
 
 ## Cryptographically secure random bytes via OpenSSL RAND_bytes (with CSPRNG fallback).
-def random_bytes n:i64 -> Array[i64]
+pub def random_bytes n:i64 -> Array[i64]
   if n <= 0
     return []
   mut out: Array[i64] = []
@@ -271,7 +271,7 @@ def random_bytes n:i64 -> Array[i64]
     out.push ((time_unix_millis + out.length * 73) & 255)
   out
 
-def random_u64 -> i64
+pub def random_u64 -> i64
   b = random_bytes 8
   mut v: i64 = 0
   mut i: i64 = 0
@@ -282,30 +282,30 @@ def random_u64 -> i64
     v = 0 - v
   v
 
-def new_uuid_bytes -> Array[i64]
+pub def new_uuid_bytes -> Array[i64]
   mut b = random_bytes 16
   if b.length == 16
     b[6] = (b[6] & 15) | 64
     b[8] = (b[8] & 63) | 128
   b
 
-def uuid_bytes_to_str b:Array[i64] -> String
+pub def uuid_bytes_to_str b:Array[i64] -> String
   if b.length < 16
     return "00000000-0000-0000-0000-000000000000"
   h = bytes_to_hex (slice_bytes b 0 16)
   "${h[0:8]}-${h[8:12]}-${h[12:16]}-${h[16:20]}-${h[20:32]}"
 
-def str_to_uuid_bytes s:String -> Array[i64]
+pub def str_to_uuid_bytes s:String -> Array[i64]
   clean = ((s.replace "-" "").replace "{" "").replace "}" ""
   mut b = bytes_from_hex clean
   while b.length < 16
     b.push 0
   slice_bytes b 0 16
 
-def new_uuid -> String
+pub def new_uuid -> String
   uuid_bytes_to_str new_uuid_bytes
 
-def sha256_bytes data:Array[i64] -> Array[i64]
+pub def sha256_bytes data:Array[i64] -> Array[i64]
   hc = _open_crypto
   mut out: Array[i64] = []
   if hc != 0
@@ -324,7 +324,7 @@ def sha256_bytes data:Array[i64] -> Array[i64]
           ffi.free md_p
   out
 
-def sha512_bytes data:Array[i64] -> Array[i64]
+pub def sha512_bytes data:Array[i64] -> Array[i64]
   hc = _open_crypto
   mut out: Array[i64] = []
   if hc != 0
@@ -343,7 +343,7 @@ def sha512_bytes data:Array[i64] -> Array[i64]
           ffi.free md_p
   out
 
-def _hmac_algo algo:String key:Array[i64] data:Array[i64] out_len:i64 -> Array[i64]
+pub def _hmac_algo algo:String key:Array[i64] data:Array[i64] out_len:i64 -> Array[i64]
   hc = _open_crypto
   mut out: Array[i64] = []
   if hc != 0
@@ -373,17 +373,17 @@ def _hmac_algo algo:String key:Array[i64] data:Array[i64] out_len:i64 -> Array[i
           ffi.free len_p
   out
 
-def hmac_sha1_bytes key:Array[i64] data:Array[i64] -> Array[i64]
+pub def hmac_sha1_bytes key:Array[i64] data:Array[i64] -> Array[i64]
   _hmac_algo "EVP_sha1" key data 20
 
-def hmac_sha256_bytes key:Array[i64] data:Array[i64] -> Array[i64]
+pub def hmac_sha256_bytes key:Array[i64] data:Array[i64] -> Array[i64]
   _hmac_algo "EVP_sha256" key data 32
 
-def hmac_sha512_bytes key:Array[i64] data:Array[i64] -> Array[i64]
+pub def hmac_sha512_bytes key:Array[i64] data:Array[i64] -> Array[i64]
   _hmac_algo "EVP_sha512" key data 64
 
 ## Argon2id / Argon2d key derivation via OpenSSL 3 EVP_KDF (mem_kib in KiB).
-def argon2_derive variant:String pass:Array[i64] salt:Array[i64] iterations:i64 mem_kib:i64 lanes:i64 out_len:i64 -> Array[i64]
+pub def argon2_derive variant:String pass:Array[i64] salt:Array[i64] iterations:i64 mem_kib:i64 lanes:i64 out_len:i64 -> Array[i64]
   hc = _open_crypto
   mut out: Array[i64] = []
   if hc == 0
@@ -479,11 +479,11 @@ def argon2_derive variant:String pass:Array[i64] salt:Array[i64] iterations:i64 
   out
 
 ## Pure-BenLang RFC 8439 ChaCha20 stream cipher (32-byte key, 12-byte nonce, u32 counter).
-def _rotl32 v:i64 n:i64 -> i64
+pub def _rotl32 v:i64 n:i64 -> i64
   u = v & 4294967295
   ((u << n) | (u >> (32 - n))) & 4294967295
 
-def _qr inout s:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
+pub def _qr inout s:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
   m32: i64 = 4294967295
   s[a] = (s[a] + s[b]) & m32
   s[d] = _rotl32 (s[d] ^ s[a]) 16
@@ -495,7 +495,7 @@ def _qr inout s:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
   s[b] = _rotl32 (s[b] ^ s[c]) 7
   ()
 
-def _chacha20_block key:Array[i64] nonce:Array[i64] counter:i64 -> Array[i64]
+pub def _chacha20_block key:Array[i64] nonce:Array[i64] counter:i64 -> Array[i64]
   m32: i64 = 4294967295
   mut init: Array[i64] = [
     0x61707865, 0x3320646e, 0x79622d32, 0x6b206574,
@@ -526,7 +526,7 @@ def _chacha20_block key:Array[i64] nonce:Array[i64] counter:i64 -> Array[i64]
     i += 1
   out
 
-def chacha20_xor key:Array[i64] nonce12:Array[i64] init_counter:i64 data:Array[i64] -> Array[i64]
+pub def chacha20_xor key:Array[i64] nonce12:Array[i64] init_counter:i64 data:Array[i64] -> Array[i64]
   mut out: Array[i64] = []
   mut ctr = init_counter
   mut off: i64 = 0
@@ -542,7 +542,7 @@ def chacha20_xor key:Array[i64] nonce12:Array[i64] init_counter:i64 data:Array[i
   out
 
 ## Pure-BenLang Salsa20/20 stream cipher (32-byte key, 8-byte IV, counter 0) for KDBX protected fields.
-def _salsa_qr inout x:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
+pub def _salsa_qr inout x:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
   m32: i64 = 4294967295
   x[b] = x[b] ^ (_rotl32 ((x[a] + x[d]) & m32) 7)
   x[c] = x[c] ^ (_rotl32 ((x[b] + x[a]) & m32) 9)
@@ -550,7 +550,7 @@ def _salsa_qr inout x:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
   x[a] = x[a] ^ (_rotl32 ((x[d] + x[c]) & m32) 18)
   ()
 
-def _salsa20_block key:Array[i64] iv8:Array[i64] ctr_lo:i64 ctr_hi:i64 -> Array[i64]
+pub def _salsa20_block key:Array[i64] iv8:Array[i64] ctr_lo:i64 ctr_hi:i64 -> Array[i64]
   m32: i64 = 4294967295
   mut init: Array[i64] = [
     0x61707865,
@@ -584,16 +584,16 @@ def _salsa20_block key:Array[i64] iv8:Array[i64] ctr_lo:i64 ctr_hi:i64 -> Array[
     i += 1
   out
 
-struct StreamCipher
-  is_chacha: bool
-  key: Array[i64]
-  nonce12: Array[i64]
-  iv8: Array[i64]
-  pos: i64
-  block_idx: i64
-  cur_block: Array[i64]
+pub struct StreamCipher
+  pub is_chacha: bool
+  pub key: Array[i64]
+  pub nonce12: Array[i64]
+  pub iv8: Array[i64]
+  pub pos: i64
+  pub block_idx: i64
+  pub cur_block: Array[i64]
 
-def stream_cipher_new is_chacha:bool raw_key32:Array[i64] -> StreamCipher
+pub def stream_cipher_new is_chacha:bool raw_key32:Array[i64] -> StreamCipher
   mut key = raw_key32
   mut nonce12: Array[i64] = []
   mut iv8: Array[i64] = [0xe8, 0x30, 0x09, 0x4b, 0x97, 0x20, 0x5d, 0x2a]
@@ -605,7 +605,7 @@ def stream_cipher_new is_chacha:bool raw_key32:Array[i64] -> StreamCipher
     key = sha256_bytes raw_key32
   StreamCipher { is_chacha, key, nonce12, iv8, pos: 64, block_idx: 0, cur_block: [] }
 
-def stream_cipher_xor inout sc:StreamCipher data:Array[i64] -> Array[i64]
+pub def stream_cipher_xor inout sc:StreamCipher data:Array[i64] -> Array[i64]
   mut out: Array[i64] = []
   for b in data
     if sc.pos >= 64
@@ -620,7 +620,7 @@ def stream_cipher_xor inout sc:StreamCipher data:Array[i64] -> Array[i64]
   out
 
 ## AES-256-CBC encrypt/decrypt and AES-256-ECB KDF rounds via OpenSSL libcrypto.
-def aes256_cbc_crypt encrypt:bool key:Array[i64] iv16:Array[i64] data:Array[i64] -> Array[i64]
+pub def aes256_cbc_crypt encrypt:bool key:Array[i64] iv16:Array[i64] data:Array[i64] -> Array[i64]
   hc = _open_crypto
   mut out: Array[i64] = []
   if hc == 0
@@ -675,7 +675,7 @@ def aes256_cbc_crypt encrypt:bool key:Array[i64] iv16:Array[i64] data:Array[i64]
         _ = ffi.call1 fn_free ctx
   out
 
-def aes_kdf_rounds key32:Array[i64] seed32:Array[i64] rounds:i64 -> Array[i64]
+pub def aes_kdf_rounds key32:Array[i64] seed32:Array[i64] rounds:i64 -> Array[i64]
   hc = _open_crypto
   if hc == 0
     return sha256_bytes seed32
@@ -718,7 +718,7 @@ def aes_kdf_rounds key32:Array[i64] seed32:Array[i64] rounds:i64 -> Array[i64]
   sha256_bytes state
 
 ## GZip compress/decompress via libz.so.1 (z_stream size = 112 bytes on x86_64).
-def gzip_compress data:Array[i64] -> Array[i64]
+pub def gzip_compress data:Array[i64] -> Array[i64]
   hz = _open_zlib
   mut out: Array[i64] = []
   if hz == 0
@@ -756,7 +756,7 @@ def gzip_compress data:Array[i64] -> Array[i64]
       ffi.free strm
   out
 
-def gzip_decompress data:Array[i64] -> Array[i64]
+pub def gzip_decompress data:Array[i64] -> Array[i64]
   hz = _open_zlib
   mut out: Array[i64] = []
   if hz == 0 or data.is_empty
@@ -810,7 +810,7 @@ def gzip_decompress data:Array[i64] -> Array[i64]
 ## Bit-for-bit compatible with TweetNaCl, libsodium, and Rust crypto_box::SalsaBox.
 ## ============================================================================
 
-def _hsalsa20 key32:Array[i64] in16:Array[i64] -> Array[i64]
+pub def _hsalsa20 key32:Array[i64] in16:Array[i64] -> Array[i64]
   mut x: Array[i64] = [
     0x61707865,
     read_u32_le key32 0, read_u32_le key32 4, read_u32_le key32 8, read_u32_le key32 12,
@@ -842,13 +842,13 @@ def _hsalsa20 key32:Array[i64] in16:Array[i64] -> Array[i64]
   push_u32_le out x[9]
   out
 
-def _gf_zero -> Array[i64]
+pub def _gf_zero -> Array[i64]
   [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-def _gf_one -> Array[i64]
+pub def _gf_one -> Array[i64]
   [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-def _gf_car inout o:Array[i64] -> ()
+pub def _gf_car inout o:Array[i64] -> ()
   mut i: i64 = 0
   while i < 16
     o[i] = o[i] + 65536
@@ -861,7 +861,7 @@ def _gf_car inout o:Array[i64] -> ()
     i += 1
   ()
 
-def _gf_sel25519 inout p:Array[i64] inout q:Array[i64] b:i64 -> ()
+pub def _gf_sel25519 inout p:Array[i64] inout q:Array[i64] b:i64 -> ()
   c = 0 - b
   mut i: i64 = 0
   while i < 16
@@ -871,7 +871,7 @@ def _gf_sel25519 inout p:Array[i64] inout q:Array[i64] b:i64 -> ()
     i += 1
   ()
 
-def _gf_add a:Array[i64] b:Array[i64] -> Array[i64]
+pub def _gf_add a:Array[i64] b:Array[i64] -> Array[i64]
   mut o = _gf_zero
   mut i: i64 = 0
   while i < 16
@@ -879,7 +879,7 @@ def _gf_add a:Array[i64] b:Array[i64] -> Array[i64]
     i += 1
   o
 
-def _gf_sub a:Array[i64] b:Array[i64] -> Array[i64]
+pub def _gf_sub a:Array[i64] b:Array[i64] -> Array[i64]
   mut o = _gf_zero
   mut i: i64 = 0
   while i < 16
@@ -887,7 +887,7 @@ def _gf_sub a:Array[i64] b:Array[i64] -> Array[i64]
     i += 1
   o
 
-def _gf_mul a:Array[i64] b:Array[i64] -> Array[i64]
+pub def _gf_mul a:Array[i64] b:Array[i64] -> Array[i64]
   mut t: Array[i64] = []
   mut k: i64 = 0
   while k < 31
@@ -913,10 +913,10 @@ def _gf_mul a:Array[i64] b:Array[i64] -> Array[i64]
   _gf_car o
   o
 
-def _gf_sq a:Array[i64] -> Array[i64]
+pub def _gf_sq a:Array[i64] -> Array[i64]
   _gf_mul a a
 
-def _gf_inv z:Array[i64] -> Array[i64]
+pub def _gf_inv z:Array[i64] -> Array[i64]
   mut c: Array[i64] = []
   for v in z
     c.push v
@@ -928,7 +928,7 @@ def _gf_inv z:Array[i64] -> Array[i64]
     a -= 1
   c
 
-def _gf_unpack n:Array[i64] -> Array[i64]
+pub def _gf_unpack n:Array[i64] -> Array[i64]
   mut o = _gf_zero
   mut i: i64 = 0
   while i < 16
@@ -937,7 +937,7 @@ def _gf_unpack n:Array[i64] -> Array[i64]
   o[15] = o[15] & 0x7fff
   o
 
-def _gf_pack n:Array[i64] -> Array[i64]
+pub def _gf_pack n:Array[i64] -> Array[i64]
   mut t: Array[i64] = []
   for v in n
     t.push v
@@ -966,7 +966,7 @@ def _gf_pack n:Array[i64] -> Array[i64]
     i += 1
   out
 
-def x25519_scalarmult scalar32:Array[i64] point32:Array[i64] -> Array[i64]
+pub def x25519_scalarmult scalar32:Array[i64] point32:Array[i64] -> Array[i64]
   mut z: Array[i64] = []
   mut i: i64 = 0
   while i < 32
@@ -1010,14 +1010,14 @@ def x25519_scalarmult scalar32:Array[i64] point32:Array[i64] -> Array[i64]
     bit -= 1
   _gf_pack (_gf_mul a (_gf_inv c))
 
-def x25519_scalarmult_base scalar32:Array[i64] -> Array[i64]
+pub def x25519_scalarmult_base scalar32:Array[i64] -> Array[i64]
   base9: Array[i64] = [
     9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   ]
   x25519_scalarmult scalar32 base9
 
-def poly1305_mac msg:Array[i64] key32:Array[i64] -> Array[i64]
+pub def poly1305_mac msg:Array[i64] key32:Array[i64] -> Array[i64]
   r0 = (read_u32_le key32 0) & 0x3ffffff
   r1 = ((read_u32_le key32 3) >> 2) & 0x3ffff03
   r2 = ((read_u32_le key32 6) >> 4) & 0x3ffc0ff
@@ -1123,12 +1123,12 @@ def poly1305_mac msg:Array[i64] key32:Array[i64] -> Array[i64]
   push_u32_le tag (f3 & m32)
   tag
 
-def nacl_box_beforenm pk32:Array[i64] sk32:Array[i64] -> Array[i64]
+pub def nacl_box_beforenm pk32:Array[i64] sk32:Array[i64] -> Array[i64]
   q = x25519_scalarmult sk32 pk32
   zeros16: Array[i64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   _hsalsa20 q zeros16
 
-def _xsalsa20_subkey_and_stream shared32:Array[i64] nonce24:Array[i64] data:Array[i64] -> Array[i64]
+pub def _xsalsa20_subkey_and_stream shared32:Array[i64] nonce24:Array[i64] data:Array[i64] -> Array[i64]
   n0_16 = slice_bytes nonce24 0 16
   n16_24 = slice_bytes nonce24 16 24
   subkey = _hsalsa20 shared32 n0_16
@@ -1149,7 +1149,7 @@ def _xsalsa20_subkey_and_stream shared32:Array[i64] nonce24:Array[i64] data:Arra
     blk_idx += 1
   out
 
-def nacl_box pt:Array[i64] nonce24:Array[i64] pk32:Array[i64] sk32:Array[i64] -> Array[i64]
+pub def nacl_box pt:Array[i64] nonce24:Array[i64] pk32:Array[i64] sk32:Array[i64] -> Array[i64]
   shared = nacl_box_beforenm pk32 sk32
   stream = _xsalsa20_subkey_and_stream shared nonce24 pt
   poly_key = slice_bytes stream 0 32
@@ -1160,7 +1160,7 @@ def nacl_box pt:Array[i64] nonce24:Array[i64] pk32:Array[i64] sk32:Array[i64] ->
   append_bytes out ct
   out
 
-def nacl_box_open boxed:Array[i64] nonce24:Array[i64] pk32:Array[i64] sk32:Array[i64] -> Option[Array[i64]]
+pub def nacl_box_open boxed:Array[i64] nonce24:Array[i64] pk32:Array[i64] sk32:Array[i64] -> Option[Array[i64]]
   if boxed.length < 16 or nonce24.length != 24 or pk32.length != 32 or sk32.length != 32
     return None
   tag = slice_bytes boxed 0 16
@@ -1179,7 +1179,7 @@ def nacl_box_open boxed:Array[i64] nonce24:Array[i64] pk32:Array[i64] sk32:Array
     return None
   Some pt
 
-def nacl_increment_nonce nonce24:Array[i64] -> Array[i64]
+pub def nacl_increment_nonce nonce24:Array[i64] -> Array[i64]
   mut out: Array[i64] = []
   mut i: i64 = 0
   while i < 24 and i < nonce24.length

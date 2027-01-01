@@ -4,17 +4,17 @@
 ## Base64, nonce increment, URL host extraction, login-check trigger matching, and password strength.
 import ffi
 
-def _read_u32_le data:Array[i64] off:i64 -> i64
+pub def _read_u32_le data:Array[i64] off:i64 -> i64
   (data[off] & 255) | ((data[off + 1] & 255) << 8) | ((data[off + 2] & 255) << 16) | ((data[off + 3] & 255) << 24)
 
-def _push_u32_le inout out:Array[i64] v:i64 -> ()
+pub def _push_u32_le inout out:Array[i64] v:i64 -> ()
   out.push (v & 255)
   out.push ((v >> 8) & 255)
   out.push ((v >> 16) & 255)
   out.push ((v >> 24) & 255)
   ()
 
-def _slice_bytes data:Array[i64] start:i64 end_idx:i64 -> Array[i64]
+pub def _slice_bytes data:Array[i64] start:i64 end_idx:i64 -> Array[i64]
   mut out: Array[i64] = []
   mut i = start
   mut lim = end_idx
@@ -25,12 +25,12 @@ def _slice_bytes data:Array[i64] start:i64 end_idx:i64 -> Array[i64]
     i += 1
   out
 
-def _append_bytes inout dst:Array[i64] src:Array[i64] -> ()
+pub def _append_bytes inout dst:Array[i64] src:Array[i64] -> ()
   for b in src
     dst.push b
   ()
 
-def _mem_read ptr:i64 n:i64 -> Array[i64]
+pub def _mem_read ptr:i64 n:i64 -> Array[i64]
   mut out: Array[i64] = []
   mut i: i64 = 0
   while i < n
@@ -39,7 +39,7 @@ def _mem_read ptr:i64 n:i64 -> Array[i64]
     i += 1
   out
 
-def _mem_write ptr:i64 data:Array[i64] -> i64
+pub def _mem_write ptr:i64 data:Array[i64] -> i64
   mut i: i64 = 0
   while i < data.length
     unsafe
@@ -47,11 +47,11 @@ def _mem_write ptr:i64 data:Array[i64] -> i64
     i += 1
   data.length
 
-def _rotl32 v:i64 n:i64 -> i64
+pub def _rotl32 v:i64 n:i64 -> i64
   u = v & 4294967295
   ((u << n) | (u >> (32 - n))) & 4294967295
 
-def _salsa_qr inout x:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
+pub def _salsa_qr inout x:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
   m32: i64 = 4294967295
   x[b] = x[b] ^ (_rotl32 ((x[a] + x[d]) & m32) 7)
   x[c] = x[c] ^ (_rotl32 ((x[b] + x[a]) & m32) 9)
@@ -59,7 +59,7 @@ def _salsa_qr inout x:Array[i64] a:i64 b:i64 c:i64 d:i64 -> ()
   x[a] = x[a] ^ (_rotl32 ((x[d] + x[c]) & m32) 18)
   ()
 
-def _salsa20_block key:Array[i64] iv8:Array[i64] ctr_lo:i64 ctr_hi:i64 -> Array[i64]
+pub def _salsa20_block key:Array[i64] iv8:Array[i64] ctr_lo:i64 ctr_hi:i64 -> Array[i64]
   m32: i64 = 4294967295
   mut init: Array[i64] = [
     0x61707865,
@@ -93,7 +93,7 @@ def _salsa20_block key:Array[i64] iv8:Array[i64] ctr_lo:i64 ctr_hi:i64 -> Array[
     i += 1
   out
 
-def _hsalsa20 key32:Array[i64] in16:Array[i64] -> Array[i64]
+pub def _hsalsa20 key32:Array[i64] in16:Array[i64] -> Array[i64]
   mut x: Array[i64] = [
     0x61707865,
     _read_u32_le key32 0, _read_u32_le key32 4, _read_u32_le key32 8, _read_u32_le key32 12,
@@ -125,13 +125,13 @@ def _hsalsa20 key32:Array[i64] in16:Array[i64] -> Array[i64]
   _push_u32_le out x[9]
   out
 
-def _gf_zero -> Array[i64]
+pub def _gf_zero -> Array[i64]
   [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-def _gf_one -> Array[i64]
+pub def _gf_one -> Array[i64]
   [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-def _gf_car inout o:Array[i64] -> ()
+pub def _gf_car inout o:Array[i64] -> ()
   mut i: i64 = 0
   while i < 16
     o[i] = o[i] + 65536
@@ -144,7 +144,7 @@ def _gf_car inout o:Array[i64] -> ()
     i += 1
   ()
 
-def _gf_sel25519 inout p:Array[i64] inout q:Array[i64] b:i64 -> ()
+pub def _gf_sel25519 inout p:Array[i64] inout q:Array[i64] b:i64 -> ()
   c = 0 - b
   mut i: i64 = 0
   while i < 16
@@ -154,7 +154,7 @@ def _gf_sel25519 inout p:Array[i64] inout q:Array[i64] b:i64 -> ()
     i += 1
   ()
 
-def _gf_add a:Array[i64] b:Array[i64] -> Array[i64]
+pub def _gf_add a:Array[i64] b:Array[i64] -> Array[i64]
   mut o = _gf_zero
   mut i: i64 = 0
   while i < 16
@@ -162,7 +162,7 @@ def _gf_add a:Array[i64] b:Array[i64] -> Array[i64]
     i += 1
   o
 
-def _gf_sub a:Array[i64] b:Array[i64] -> Array[i64]
+pub def _gf_sub a:Array[i64] b:Array[i64] -> Array[i64]
   mut o = _gf_zero
   mut i: i64 = 0
   while i < 16
@@ -170,7 +170,7 @@ def _gf_sub a:Array[i64] b:Array[i64] -> Array[i64]
     i += 1
   o
 
-def _gf_mul a:Array[i64] b:Array[i64] -> Array[i64]
+pub def _gf_mul a:Array[i64] b:Array[i64] -> Array[i64]
   mut t: Array[i64] = []
   mut k: i64 = 0
   while k < 31
@@ -196,10 +196,10 @@ def _gf_mul a:Array[i64] b:Array[i64] -> Array[i64]
   _gf_car o
   o
 
-def _gf_sq a:Array[i64] -> Array[i64]
+pub def _gf_sq a:Array[i64] -> Array[i64]
   _gf_mul a a
 
-def _gf_inv z:Array[i64] -> Array[i64]
+pub def _gf_inv z:Array[i64] -> Array[i64]
   mut c: Array[i64] = []
   for v in z
     c.push v
@@ -211,7 +211,7 @@ def _gf_inv z:Array[i64] -> Array[i64]
     a -= 1
   c
 
-def _gf_unpack n:Array[i64] -> Array[i64]
+pub def _gf_unpack n:Array[i64] -> Array[i64]
   mut o = _gf_zero
   mut i: i64 = 0
   while i < 16
@@ -220,7 +220,7 @@ def _gf_unpack n:Array[i64] -> Array[i64]
   o[15] = o[15] & 0x7fff
   o
 
-def _gf_pack n:Array[i64] -> Array[i64]
+pub def _gf_pack n:Array[i64] -> Array[i64]
   mut t: Array[i64] = []
   for v in n
     t.push v
@@ -249,7 +249,7 @@ def _gf_pack n:Array[i64] -> Array[i64]
     i += 1
   out
 
-def _x25519_scalarmult scalar32:Array[i64] point32:Array[i64] -> Array[i64]
+pub def _x25519_scalarmult scalar32:Array[i64] point32:Array[i64] -> Array[i64]
   mut z: Array[i64] = []
   mut i: i64 = 0
   while i < 32
@@ -293,7 +293,7 @@ def _x25519_scalarmult scalar32:Array[i64] point32:Array[i64] -> Array[i64]
     bit -= 1
   _gf_pack (_gf_mul a (_gf_inv c))
 
-def _poly1305_mac msg:Array[i64] key32:Array[i64] -> Array[i64]
+pub def _poly1305_mac msg:Array[i64] key32:Array[i64] -> Array[i64]
   r0 = (_read_u32_le key32 0) & 0x3ffffff
   r1 = ((_read_u32_le key32 3) >> 2) & 0x3ffff03
   r2 = ((_read_u32_le key32 6) >> 4) & 0x3ffc0ff
@@ -399,12 +399,12 @@ def _poly1305_mac msg:Array[i64] key32:Array[i64] -> Array[i64]
   _push_u32_le tag (f3 & m32)
   tag
 
-def _nacl_box_beforenm pk32:Array[i64] sk32:Array[i64] -> Array[i64]
+pub def _nacl_box_beforenm pk32:Array[i64] sk32:Array[i64] -> Array[i64]
   q = _x25519_scalarmult sk32 pk32
   zeros16: Array[i64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   _hsalsa20 q zeros16
 
-def _xsalsa20_stream shared32:Array[i64] nonce24:Array[i64] data:Array[i64] -> Array[i64]
+pub def _xsalsa20_stream shared32:Array[i64] nonce24:Array[i64] data:Array[i64] -> Array[i64]
   n0_16 = _slice_bytes nonce24 0 16
   n16_24 = _slice_bytes nonce24 16 24
   subkey = _hsalsa20 shared32 n0_16
@@ -427,7 +427,7 @@ def _xsalsa20_stream shared32:Array[i64] nonce24:Array[i64] data:Array[i64] -> A
 
 ## ── Exported WASM API ────────────────────────────────────────────────────────
 
-def ext_x25519_pubkey sk_ptr:i64 pk_out_ptr:i64 -> i64
+pub def ext_x25519_pubkey sk_ptr:i64 pk_out_ptr:i64 -> i64
   sk = _mem_read sk_ptr 32
   base9: Array[i64] = [
     9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -436,13 +436,13 @@ def ext_x25519_pubkey sk_ptr:i64 pk_out_ptr:i64 -> i64
   pk = _x25519_scalarmult sk base9
   _mem_write pk_out_ptr pk
 
-def ext_box_beforenm pk_ptr:i64 sk_ptr:i64 out_ptr:i64 -> i64
+pub def ext_box_beforenm pk_ptr:i64 sk_ptr:i64 out_ptr:i64 -> i64
   pk = _mem_read pk_ptr 32
   sk = _mem_read sk_ptr 32
   shared = _nacl_box_beforenm pk sk
   _mem_write out_ptr shared
 
-def ext_box_seal_afternm pt_ptr:i64 pt_len:i64 nonce_ptr:i64 shared_ptr:i64 out_ptr:i64 -> i64
+pub def ext_box_seal_afternm pt_ptr:i64 pt_len:i64 nonce_ptr:i64 shared_ptr:i64 out_ptr:i64 -> i64
   pt = _mem_read pt_ptr pt_len
   nonce = _mem_read nonce_ptr 24
   shared = _mem_read shared_ptr 32
@@ -455,7 +455,7 @@ def ext_box_seal_afternm pt_ptr:i64 pt_len:i64 nonce_ptr:i64 shared_ptr:i64 out_
   _append_bytes out ct
   _mem_write out_ptr out
 
-def ext_box_open_afternm ct_ptr:i64 ct_len:i64 nonce_ptr:i64 shared_ptr:i64 out_ptr:i64 -> i64
+pub def ext_box_open_afternm ct_ptr:i64 ct_len:i64 nonce_ptr:i64 shared_ptr:i64 out_ptr:i64 -> i64
   if ct_len < 16
     return -1
   boxed = _mem_read ct_ptr ct_len
@@ -476,7 +476,7 @@ def ext_box_open_afternm ct_ptr:i64 ct_len:i64 nonce_ptr:i64 shared_ptr:i64 out_
     return -1
   _mem_write out_ptr pt
 
-def ext_box_seal pt_ptr:i64 pt_len:i64 nonce_ptr:i64 pk_ptr:i64 sk_ptr:i64 out_ptr:i64 -> i64
+pub def ext_box_seal pt_ptr:i64 pt_len:i64 nonce_ptr:i64 pk_ptr:i64 sk_ptr:i64 out_ptr:i64 -> i64
   pt = _mem_read pt_ptr pt_len
   nonce = _mem_read nonce_ptr 24
   pk = _mem_read pk_ptr 32
@@ -491,7 +491,7 @@ def ext_box_seal pt_ptr:i64 pt_len:i64 nonce_ptr:i64 pk_ptr:i64 sk_ptr:i64 out_p
   _append_bytes out ct
   _mem_write out_ptr out
 
-def ext_box_open ct_ptr:i64 ct_len:i64 nonce_ptr:i64 pk_ptr:i64 sk_ptr:i64 out_ptr:i64 -> i64
+pub def ext_box_open ct_ptr:i64 ct_len:i64 nonce_ptr:i64 pk_ptr:i64 sk_ptr:i64 out_ptr:i64 -> i64
   if ct_len < 16
     return -1
   boxed = _mem_read ct_ptr ct_len
@@ -514,7 +514,7 @@ def ext_box_open ct_ptr:i64 ct_len:i64 nonce_ptr:i64 pk_ptr:i64 sk_ptr:i64 out_p
     return -1
   _mem_write out_ptr pt
 
-def ext_increment_nonce nonce_ptr:i64 out_ptr:i64 -> i64
+pub def ext_increment_nonce nonce_ptr:i64 out_ptr:i64 -> i64
   n = _mem_read nonce_ptr 24
   mut out: Array[i64] = []
   mut carry: i64 = 1
@@ -526,7 +526,7 @@ def ext_increment_nonce nonce_ptr:i64 out_ptr:i64 -> i64
     i += 1
   _mem_write out_ptr out
 
-def _b64_char idx:i64 -> i64
+pub def _b64_char idx:i64 -> i64
   if idx < 26
     return 65 + idx
   if idx < 52
@@ -537,7 +537,7 @@ def _b64_char idx:i64 -> i64
     return 43
   47
 
-def _b64_val c:i64 -> i64
+pub def _b64_val c:i64 -> i64
   if c >= 65 and c <= 90
     return c - 65
   elif c >= 97 and c <= 122
@@ -551,7 +551,7 @@ def _b64_val c:i64 -> i64
   else
     return -1
 
-def ext_base64_encode in_ptr:i64 in_len:i64 out_ptr:i64 -> i64
+pub def ext_base64_encode in_ptr:i64 in_len:i64 out_ptr:i64 -> i64
   data = _mem_read in_ptr in_len
   mut out: Array[i64] = []
   mut i: i64 = 0
@@ -579,7 +579,7 @@ def ext_base64_encode in_ptr:i64 in_len:i64 out_ptr:i64 -> i64
     i += 3
   _mem_write out_ptr out
 
-def ext_base64_decode in_ptr:i64 in_len:i64 out_ptr:i64 -> i64
+pub def ext_base64_decode in_ptr:i64 in_len:i64 out_ptr:i64 -> i64
   data = _mem_read in_ptr in_len
   mut out: Array[i64] = []
   mut buf: i64 = 0
@@ -599,7 +599,7 @@ def ext_base64_decode in_ptr:i64 in_len:i64 out_ptr:i64 -> i64
     i += 1
   _mem_write out_ptr out
 
-def ext_host_from_url url_ptr:i64 url_len:i64 out_ptr:i64 -> i64
+pub def ext_host_from_url url_ptr:i64 url_len:i64 out_ptr:i64 -> i64
   data = _mem_read url_ptr url_len
   ## Find "://"
   mut scheme_end: i64 = -1
@@ -645,7 +645,7 @@ def ext_host_from_url url_ptr:i64 url_len:i64 out_ptr:i64 -> i64
     j += 1
   _mem_write out_ptr out
 
-def ext_is_check_trigger url_ptr:i64 url_len:i64 -> i64
+pub def ext_is_check_trigger url_ptr:i64 url_len:i64 -> i64
   ## Check prefix "http://latch-login-check.invalid/" (33 bytes)
   if url_len < 33
     return 0
@@ -665,7 +665,7 @@ def ext_is_check_trigger url_ptr:i64 url_len:i64 -> i64
     i += 1
   1
 
-def ext_password_strength pw_ptr:i64 pw_len:i64 -> i64
+pub def ext_password_strength pw_ptr:i64 pw_len:i64 -> i64
   if pw_len <= 0
     return 0
   data = _mem_read pw_ptr pw_len

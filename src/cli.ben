@@ -18,10 +18,10 @@ import core_services
 import core_dbus
 import core_crypto
 
-def cli_usage -> String
+pub def cli_usage -> String
   "Latch — KeePass-compatible password manager with native cloud sync\n\nGUI Usage:\n  latch [OPTIONS] [VAULT.kdbx]\n    --background          Start hidden in the system tray\n    --autotype [QUERY]    Open the Quick Auto-Type picker\n    --type login|user|pass\n                          Open Quick Auto-Type picker in a preset typing mode\n    --lock                Lock the open vault immediately\n    --restart             Restart the running Latch as this binary\n    --sample              Open with built-in sample vault\n    --screenshot FILE     Render window off-screen and save PNG/PPM\n\nCLI Commands:\n  latch init <VAULT.kdbx> [--name NAME] [--keyfile FILE]\n                        Create a new KDBX 4 (Argon2id + ChaCha20) vault\n  latch ls [--group NAME] [--dates] [--json]\n                        List entries in your vault\n  latch find <QUERY> [--json]\n                        Search entries by title, username, URL, or tag\n  latch show <QUERY> [--reveal] [--json]\n                        Show entry details (and live 2FA code if present)\n  latch get <QUERY> [--field password|username|url|totp|notes]\n                        Print a single field (defaults to password)\n  latch copy <QUERY> [--field password|username|totp]\n                        Copy a secret to the clipboard safely\n  latch totp <QUERY>    Print live 2FA TOTP code & seconds remaining\n  latch code [SITE] [MINUTES]\n                        Print the newest sign-in code emailed or texted\n  latch add <TITLE> [--user U] [--url URL] [--notes N] [--totp URI]\n                    [--group G] [--tags a,b] [--generate] [--password P]\n                        Add a new entry\n  latch rm <QUERY> [--permanent]\n                        Move an entry to Recycle Bin (or delete permanently)\n  latch gen [--style random|passphrase|pronounceable|pin|hex|pattern]\n            [--length 24] [--no-symbols] [--no-lookalikes]\n            [--words 6] [--sep -] [--pattern 'W-W-dddd-s'] [--json]\n                        Generate a custom password in any style\n  latch history <QUERY> [--reveal] [--json]\n                        Show saved old version history of an entry\n  latch sync            Sync linked vault with Hearth Hub / rclone cloud\n  latch remotes         List configured Hearth Hub / rclone cloud drives\n  latch autotype [Q]    Trigger Quick Auto-Type picker\n  latch browser-install [brave|chrome|firefox|…]\n                        Install Latch and KeePassXC-Browser desktop connections\n  latch lock            Lock running Latch GUI vault\n\nGlobal CLI Flags:\n  -v, --vault PATH      Vault .kdbx path (default: \$LATCH_VAULT or last opened)\n  -k, --keyfile PATH    Keyfile path (default: \$LATCH_KEYFILE or saved recent)\n  --json                Machine-readable JSON output\n"
 
-def is_cli_subcommand cmd:String -> bool
+pub def is_cli_subcommand cmd:String -> bool
   cmds = [
     "ls", "list", "find", "search", "show", "get", "copy", "cp",
     "totp", "otp", "code", "add", "rm", "delete", "gen", "generate",
@@ -33,38 +33,38 @@ def is_cli_subcommand cmd:String -> bool
       return true
   false
 
-struct CliFlags
-  vault_path: String
-  keyfile: String
-  group: String
-  field: String
-  user: String
-  url: String
-  notes: String
-  totp: String
-  tags: String
-  name: String
-  password: String
-  sep: String
-  style: String
-  custom_symbols: String
-  exclude: String
-  pattern: String
-  opt_len: i64
-  words: i64
-  json_out: bool
-  dates: bool
-  reveal: bool
-  permanent: bool
-  generate: bool
-  auto_submit: bool
-  passphrase: bool
-  no_symbols: bool
-  no_lookalikes: bool
-  help_req: bool
-  pos: Array[String]
+pub struct CliFlags
+  pub vault_path: String
+  pub keyfile: String
+  pub group: String
+  pub field: String
+  pub user: String
+  pub url: String
+  pub notes: String
+  pub totp: String
+  pub tags: String
+  pub name: String
+  pub password: String
+  pub sep: String
+  pub style: String
+  pub custom_symbols: String
+  pub exclude: String
+  pub pattern: String
+  pub opt_len: i64
+  pub words: i64
+  pub json_out: bool
+  pub dates: bool
+  pub reveal: bool
+  pub permanent: bool
+  pub generate: bool
+  pub auto_submit: bool
+  pub passphrase: bool
+  pub no_symbols: bool
+  pub no_lookalikes: bool
+  pub help_req: bool
+  pub pos: Array[String]
 
-def parse_cli_flags args:Array[String] -> CliFlags
+pub def parse_cli_flags args:Array[String] -> CliFlags
   mut f = CliFlags {
     vault_path: "",
     keyfile: "",
@@ -179,7 +179,7 @@ def parse_cli_flags args:Array[String] -> CliFlags
     i += 1
   f
 
-def _read_secret_prompt prompt:String -> String
+pub def _read_secret_prompt prompt:String -> String
   env_pw = env.get_env_or "LATCH_PASSWORD" ""
   if not env_pw.is_empty
     return env_pw
@@ -213,7 +213,7 @@ def _read_secret_prompt prompt:String -> String
         ffi.free buf
   line
 
-def _open_or_sample_vault f:CliFlags -> Option[core_vault.Vault]
+pub def _open_or_sample_vault f:CliFlags -> Option[core_vault.Vault]
   if f.vault_path.is_empty and ((env.get_env_or "LATCH_SAMPLE" "") == "1")
     return Some core_vault.vault_sample
   mut vp = f.vault_path
@@ -242,7 +242,7 @@ def _open_or_sample_vault f:CliFlags -> Option[core_vault.Vault]
     return None
   Some res.unwrap
 
-def _entry_to_json e:core_vault.Entry reveal:bool -> String
+pub def _entry_to_json e:core_vault.Entry reveal:bool -> String
   mut pw_s = "••••••••"
   if reveal
     pw_s = e.password
@@ -258,7 +258,7 @@ def _entry_to_json e:core_vault.Entry reveal:bool -> String
   ]
   json.obj fields
 
-def _entry_detail_to_json e:core_vault.Entry reveal:bool -> String
+pub def _entry_detail_to_json e:core_vault.Entry reveal:bool -> String
   mut pw_s = "••••••••"
   if reveal
     pw_s = e.password
@@ -288,7 +288,7 @@ def _entry_detail_to_json e:core_vault.Entry reveal:bool -> String
     fields.push "\"totp\":$t_json"
   json.obj fields
 
-def _run_gen f:CliFlags -> i64
+pub def _run_gen f:CliFlags -> i64
   mut style = f.style.trim.to_lower
   if style.is_empty
     if f.passphrase
@@ -363,7 +363,7 @@ def _run_gen f:CliFlags -> i64
     print pw
   0
 
-def run_cli cmd:String args:Array[String] -> i64
+pub def run_cli cmd:String args:Array[String] -> i64
   f = parse_cli_flags args
   if f.help_req or cmd == "help"
     print cli_usage

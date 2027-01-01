@@ -4,19 +4,19 @@ import error
 from error import ParseError
 import core_crypto
 
-struct TotpConfig
-  secret: Array[i64]
-  digits: i64
-  period: i64
-  algorithm: String
-  steam: bool
+pub struct TotpConfig
+  pub secret: Array[i64]
+  pub digits: i64
+  pub period: i64
+  pub algorithm: String
+  pub steam: bool
 
-struct TotpCode
-  code: String
-  remaining: i64
-  period: i64
+pub struct TotpCode
+  pub code: String
+  pub remaining: i64
+  pub period: i64
 
-def _b32_val c:i64 -> i64
+pub def _b32_val c:i64 -> i64
   if c >= 65 and c <= 90
     return c - 65
   if c >= 97 and c <= 122
@@ -25,7 +25,7 @@ def _b32_val c:i64 -> i64
     return c - 50 + 26
   return -1
 
-def decode_base32_secret raw:String -> Array[i64] ! ParseError
+pub def decode_base32_secret raw:String -> Array[i64] ! ParseError
   mut out: Array[i64] = []
   mut acc: i64 = 0
   mut bits: i64 = 0
@@ -49,7 +49,7 @@ def decode_base32_secret raw:String -> Array[i64] ! ParseError
     fail "empty TOTP secret"
   out
 
-def _url_decode s:String -> String
+pub def _url_decode s:String -> String
   mut out = ""
   mut i: i64 = 0
   n = s.length
@@ -71,7 +71,7 @@ def _url_decode s:String -> String
       i += 1
   out
 
-def parse_totp_uri raw_in:String -> TotpConfig ! ParseError
+pub def parse_totp_uri raw_in:String -> TotpConfig ! ParseError
   trimmed = raw_in.trim
   low = trimmed.to_lower
   if not (low.starts_with "otpauth://")
@@ -119,7 +119,7 @@ def parse_totp_uri raw_in:String -> TotpConfig ! ParseError
   sec = (decode_base32_secret sec_str)?
   TotpConfig { secret: sec, digits, period, algorithm: algo, steam }
 
-def parse_keepassxc_legacy seed:String settings:String -> TotpConfig ! ParseError
+pub def parse_keepassxc_legacy seed:String settings:String -> TotpConfig ! ParseError
   sec = (decode_base32_secret seed)?
   mut period: i64 = 30
   mut digits: i64 = 6
@@ -141,7 +141,7 @@ def parse_keepassxc_legacy seed:String settings:String -> TotpConfig ! ParseErro
           digits = d
   TotpConfig { secret: sec, digits, period, algorithm: "SHA1", steam }
 
-def generate_at cfg:TotpConfig unix_secs:i64 -> TotpCode
+pub def generate_at cfg:TotpConfig unix_secs:i64 -> TotpCode
   mut period = cfg.period
   if period <= 0
     period = 30
@@ -191,5 +191,5 @@ def generate_at cfg:TotpConfig unix_secs:i64 -> TotpCode
     s = "0$s"
   TotpCode { code: s, remaining, period }
 
-def generate_now cfg:TotpConfig -> TotpCode
+pub def generate_now cfg:TotpConfig -> TotpCode
   generate_at cfg time_unix_secs

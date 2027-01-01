@@ -6,53 +6,53 @@ import core_paths
 import core_security
 import core_json
 
-struct RecentVault
-  path: String
-  keyfile: String
-  name: String
-  last_opened: String
+pub struct RecentVault
+  pub path: String
+  pub keyfile: String
+  pub name: String
+  pub last_opened: String
 
-struct CloudSyncLink
-  vault_path: String
-  remote: String
-  display_name: String
-  remote_path: String
-  interval_secs: i64
-  sync_on_save: bool
-  last_synced: String
-  last_remote_hash: String
+pub struct CloudSyncLink
+  pub vault_path: String
+  pub remote: String
+  pub display_name: String
+  pub remote_path: String
+  pub interval_secs: i64
+  pub sync_on_save: bool
+  pub last_synced: String
+  pub last_remote_hash: String
 
-struct AppSettings
-  quick_unlock: bool = false
-  save_password_in_keyring: bool = false
-  appearance: String = "auto"
-  auto_lock_secs: i64 = 600
-  lock_on_screen_lock: bool = true
-  lock_on_sleep: bool = true
-  clipboard_clear_secs: i64 = 20
-  close_to_tray: bool = true
-  lock_on_close: bool = true
-  minimize_to_tray: bool = true
-  start_minimized: bool = false
-  browser_integration: bool = true
-  keepassxc_compat_socket: bool = true
-  browser_confirm_access: bool = true
-  default_autotype_sequence: String = "{USERNAME}{TAB}{PASSWORD}{ENTER}"
-  global_autotype_hotkey: String = "Super+P"
-  global_lock_hotkey: String = "Super+K"
-  sidebar_shown: bool = true
-  sidebar_width: i64 = 0
-  recent_vaults: Array[RecentVault] = []
-  cloud_links: Array[CloudSyncLink] = []
+pub struct AppSettings
+  pub quick_unlock: bool = false
+  pub save_password_in_keyring: bool = false
+  pub appearance: String = "auto"
+  pub auto_lock_secs: i64 = 600
+  pub lock_on_screen_lock: bool = true
+  pub lock_on_sleep: bool = true
+  pub clipboard_clear_secs: i64 = 20
+  pub close_to_tray: bool = true
+  pub lock_on_close: bool = true
+  pub minimize_to_tray: bool = true
+  pub start_minimized: bool = false
+  pub browser_integration: bool = true
+  pub keepassxc_compat_socket: bool = true
+  pub browser_confirm_access: bool = true
+  pub default_autotype_sequence: String = "{USERNAME}{TAB}{PASSWORD}{ENTER}"
+  pub global_autotype_hotkey: String = "Super+P"
+  pub global_lock_hotkey: String = "Super+K"
+  pub sidebar_shown: bool = true
+  pub sidebar_width: i64 = 0
+  pub recent_vaults: Array[RecentVault] = []
+  pub cloud_links: Array[CloudSyncLink] = []
 
-struct HearthAppearance
-  mode: String
-  accent_r: i64
-  accent_g: i64
-  accent_b: i64
-  available: bool
+pub struct HearthAppearance
+  pub mode: String
+  pub accent_r: i64
+  pub accent_g: i64
+  pub accent_b: i64
+  pub available: bool
 
-def settings_default -> AppSettings
+pub def settings_default -> AppSettings
   AppSettings {
     quick_unlock: false,
     save_password_in_keyring: false,
@@ -77,7 +77,7 @@ def settings_default -> AppSettings
     cloud_links: []
   }
 
-def settings_load -> AppSettings
+pub def settings_load -> AppSettings
   mut st = settings_default
   p = core_paths.settings_path
   if not (fs.path_exists p)
@@ -138,7 +138,7 @@ def settings_load -> AppSettings
         })
   st
 
-def settings_save st:AppSettings -> ()
+pub def settings_save st:AppSettings -> ()
   p = core_paths.settings_path
   core_security.ensure_private_dir (fs.parent_dir p)
 
@@ -195,7 +195,7 @@ def settings_save st:AppSettings -> ()
   _ = core_security.write_text_atomic_private p out_json
   ()
 
-def settings_record_recent inout st:AppSettings path:String keyfile:String name:String -> ()
+pub def settings_record_recent inout st:AppSettings path:String keyfile:String name:String -> ()
   mut next: Array[RecentVault] = [
     RecentVault { path, keyfile, name, last_opened: "${time_unix_secs}" }
   ]
@@ -205,13 +205,13 @@ def settings_record_recent inout st:AppSettings path:String keyfile:String name:
   st.recent_vaults = next
   ()
 
-def settings_get_cloud_link st:AppSettings vault_path:String -> Option[CloudSyncLink]
+pub def settings_get_cloud_link st:AppSettings vault_path:String -> Option[CloudSyncLink]
   for c in st.cloud_links
     if c.vault_path == vault_path
       return Some c
   None
 
-def settings_set_cloud_link inout st:AppSettings link:CloudSyncLink -> ()
+pub def settings_set_cloud_link inout st:AppSettings link:CloudSyncLink -> ()
   mut next: Array[CloudSyncLink] = [link]
   for c in st.cloud_links
     if c.vault_path != link.vault_path
@@ -219,7 +219,7 @@ def settings_set_cloud_link inout st:AppSettings link:CloudSyncLink -> ()
   st.cloud_links = next
   ()
 
-def settings_remove_cloud_link inout st:AppSettings vault_path:String -> ()
+pub def settings_remove_cloud_link inout st:AppSettings vault_path:String -> ()
   mut next: Array[CloudSyncLink] = []
   for c in st.cloud_links
     if c.vault_path != vault_path
@@ -227,7 +227,7 @@ def settings_remove_cloud_link inout st:AppSettings vault_path:String -> ()
   st.cloud_links = next
   ()
 
-def _hex_byte_val h:String -> i64
+pub def _hex_byte_val h:String -> i64
   if h.length < 2
     return 0
   mut v: i64 = 0
@@ -245,7 +245,7 @@ def _hex_byte_val h:String -> i64
     i += 1
   v
 
-def hearth_appearance -> HearthAppearance
+pub def hearth_appearance -> HearthAppearance
   mut mode = "dark"
   mut ar: i64 = 10
   mut ag: i64 = 132

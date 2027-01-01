@@ -14,21 +14,21 @@ import core_totp
 import core_json
 import core_dbus
 
-struct AutoTypeStep
-  kind: String
-  val: String
-  delay_ms: i64
+pub struct AutoTypeStep
+  pub kind: String
+  pub val: String
+  pub delay_ms: i64
 
-struct ShortcutInfo
-  id: String
-  description: String
-  trigger: String
+pub struct ShortcutInfo
+  pub id: String
+  pub description: String
+  pub trigger: String
 
-struct KeyMapping
-  code: i64
-  shift: bool
+pub struct KeyMapping
+  pub code: i64
+  pub shift: bool
 
-def parse_sequence seq:String e:core_vault.Entry -> Array[AutoTypeStep]
+pub def parse_sequence seq:String e:core_vault.Entry -> Array[AutoTypeStep]
   mut steps: Array[AutoTypeStep] = []
   mut literal = ""
   n = seq.length
@@ -88,14 +88,14 @@ def parse_sequence seq:String e:core_vault.Entry -> Array[AutoTypeStep]
     steps.push (AutoTypeStep { kind: "text", val: literal, delay_ms: 0 })
   steps
 
-def has_portal_restore_token -> bool
+pub def has_portal_restore_token -> bool
   p = core_paths.portal_restore_token_path
   if not (fs.path_exists p)
     return false
   raw = (fs.read_text p) ?? ""
   not raw.trim.is_empty
 
-def authorize_portal -> bool
+pub def authorize_portal -> bool
   ## Call org.freedesktop.portal.RemoteDesktop.CreateSession via native libdbus-1.so.3 FFI
   tok = "latch_at_${time_unix_secs}"
   stok = "latch_rd_${time_unix_secs}"
@@ -106,7 +106,7 @@ def authorize_portal -> bool
   _ = core_security.write_text_atomic_private p out
   true
 
-def record_autotype_history window_title:String entry_uuid:String -> ()
+pub def record_autotype_history window_title:String entry_uuid:String -> ()
   p = core_paths.autotype_history_path
   core_security.ensure_private_dir (fs.parent_dir p)
   mut lines: Array[String] = []
@@ -123,13 +123,13 @@ def record_autotype_history window_title:String entry_uuid:String -> ()
   _ = core_security.write_text_atomic_private p "{${lines.join ","}}"
   ()
 
-def _sleep_ms ms:i64 -> ()
+pub def _sleep_ms ms:i64 -> ()
   process.sleep_ms ms
   ()
 
 ## ── US QWERTY ASCII & Special Key -> Linux Evdev Keycode Mapping ──
 
-def evdev_for_ascii ch:i64 -> KeyMapping
+pub def evdev_for_ascii ch:i64 -> KeyMapping
   ## Lowercase a-z
   if ch == 97
     return KeyMapping { code: 30, shift: false }
@@ -266,7 +266,7 @@ def evdev_for_ascii ch:i64 -> KeyMapping
     return KeyMapping { code: 11, shift: true }
   KeyMapping { code: 0, shift: false }
 
-def evdev_for_key name:String -> i64
+pub def evdev_for_key name:String -> i64
   if name == "Tab"
     return 15
   if name == "Return" or name == "Enter"
@@ -293,7 +293,7 @@ def evdev_for_key name:String -> i64
     return 107
   0
 
-def _at_sext32 v:i64 -> i64
+pub def _at_sext32 v:i64 -> i64
   u = v & 4294967295
   if u >= 2147483648
     return u - 4294967296
@@ -301,7 +301,7 @@ def _at_sext32 v:i64 -> i64
 
 ## ── Native Wayland `zwp_virtual_keyboard_manager_v1` Wire Protocol FFI ──
 
-def _vk_send_words fd:i64 words:Array[i64] -> bool
+pub def _vk_send_words fd:i64 words:Array[i64] -> bool
   n = words.length
   if n < 2
     return false
@@ -324,7 +324,7 @@ def _vk_send_words fd:i64 words:Array[i64] -> bool
         ffi.free buf
   ok
 
-def _vk_push_str inout words:Array[i64] s:String -> ()
+pub def _vk_push_str inout words:Array[i64] s:String -> ()
   len = s.length + 1
   words.push len
   mut i: i64 = 0
@@ -342,7 +342,7 @@ def _vk_push_str inout words:Array[i64] s:String -> ()
     i += 4
   ()
 
-def _vk_send_keymap fd:i64 vk_id:i64 -> bool
+pub def _vk_send_keymap fd:i64 vk_id:i64 -> bool
   ## Minimal standard XKB US keymap for evdev keycodes
   xkb = "xkb_keymap {\n  xkb_keycodes { include \"evdev\" };\n  xkb_types { include \"complete\" };\n  xkb_compat { include \"complete\" };\n  xkb_symbols { include \"pc+us+inet(evdev)\" };\n};\n"
   mut ok = false
@@ -389,7 +389,7 @@ def _vk_send_keymap fd:i64 vk_id:i64 -> bool
         _ = ffi.call1 fn_close mfd
   ok
 
-def _autotype_wayland_vk steps:Array[AutoTypeStep] -> bool
+pub def _autotype_wayland_vk steps:Array[AutoTypeStep] -> bool
   wdisp = env.get_env_or "WAYLAND_DISPLAY" ""
   rdir = env.get_env_or "XDG_RUNTIME_DIR" ""
   if wdisp.is_empty
@@ -526,7 +526,7 @@ def _autotype_wayland_vk steps:Array[AutoTypeStep] -> bool
 
 ## ── Native Linux `/dev/uinput` ioctl FFI Fallback ──
 
-def _uinput_emit fn_write:i64 fd:i64 ev_type:i64 code:i64 val:i64 -> ()
+pub def _uinput_emit fn_write:i64 fd:i64 ev_type:i64 code:i64 val:i64 -> ()
   unsafe
     ev = ffi.alloc 24
     ffi.memset ev 0 24
@@ -539,14 +539,14 @@ def _uinput_emit fn_write:i64 fd:i64 ev_type:i64 code:i64 val:i64 -> ()
     ffi.free ev
   ()
 
-def _uinput_tap fn_write:i64 fd:i64 code:i64 -> ()
+pub def _uinput_tap fn_write:i64 fd:i64 code:i64 -> ()
   _uinput_emit fn_write fd 1 code 1
   _uinput_emit fn_write fd 0 0 0
   _uinput_emit fn_write fd 1 code 0
   _uinput_emit fn_write fd 0 0 0
   ()
 
-def _autotype_uinput steps:Array[AutoTypeStep] -> bool
+pub def _autotype_uinput steps:Array[AutoTypeStep] -> bool
   mut used = false
   unsafe
     h = ffi.dlopen ""
@@ -615,7 +615,7 @@ def _autotype_uinput steps:Array[AutoTypeStep] -> bool
         used = true
   used
 
-def perform_autotype e:core_vault.Entry mode:String default_seq:String delay_ms:i64 -> String
+pub def perform_autotype e:core_vault.Entry mode:String default_seq:String delay_ms:i64 -> String
   mut seq = default_seq
   if not e.autotype_sequence.is_empty
     seq = e.autotype_sequence
@@ -642,7 +642,7 @@ def perform_autotype e:core_vault.Entry mode:String default_seq:String delay_ms:
   record_autotype_history e.title e.uuid
   "Typed ${steps.length} Auto-Type step(s) for ${e.title}."
 
-def list_global_shortcuts settings:core_config.AppSettings -> Array[ShortcutInfo]
+pub def list_global_shortcuts settings:core_config.AppSettings -> Array[ShortcutInfo]
   mut at_trig = settings.global_autotype_hotkey.trim
   if at_trig.is_empty
     at_trig = "Not set"

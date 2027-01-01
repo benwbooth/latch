@@ -9,111 +9,111 @@ import core_totp
 import core_generator
 import core_json
 
-struct CustomField
-  key: String
-  value: String
-  is_protected: bool
+pub struct CustomField
+  pub key: String
+  pub value: String
+  pub is_protected: bool
 
-struct HistoryItem
-  modified: String
-  modified_secs: i64
-  title: String
-  username: String
-  password: String
-  url: String
-  notes: String
-  totp_uri: String
-  tags: Array[String]
-  custom_fields: Array[CustomField]
+pub struct HistoryItem
+  pub modified: String
+  pub modified_secs: i64
+  pub title: String
+  pub username: String
+  pub password: String
+  pub url: String
+  pub notes: String
+  pub totp_uri: String
+  pub tags: Array[String]
+  pub custom_fields: Array[CustomField]
 
-struct Entry
-  uuid: String
-  group_uuid: String
-  group_name: String
-  title: String
-  username: String
-  password: String
-  url: String
-  notes: String
-  tags: Array[String]
-  icon_id: i64
-  favorite: bool
-  totp_uri: String
-  autotype_enabled: bool
-  autotype_sequence: String
-  autotype_window: String
-  auto_submit: bool
-  custom_fields: Array[CustomField]
-  created_secs: i64
-  modified_secs: i64
-  location_changed_secs: i64
-  expires: bool
-  expiry_secs: i64
-  in_recycle_bin: bool
-  prev_parent_uuid: String
-  history: Array[HistoryItem]
+pub struct Entry
+  pub uuid: String
+  pub group_uuid: String
+  pub group_name: String
+  pub title: String
+  pub username: String
+  pub password: String
+  pub url: String
+  pub notes: String
+  pub tags: Array[String]
+  pub icon_id: i64
+  pub favorite: bool
+  pub totp_uri: String
+  pub autotype_enabled: bool
+  pub autotype_sequence: String
+  pub autotype_window: String
+  pub auto_submit: bool
+  pub custom_fields: Array[CustomField]
+  pub created_secs: i64
+  pub modified_secs: i64
+  pub location_changed_secs: i64
+  pub expires: bool
+  pub expiry_secs: i64
+  pub in_recycle_bin: bool
+  pub prev_parent_uuid: String
+  pub history: Array[HistoryItem]
 
-struct Group
-  uuid: String
-  parent_uuid: String
-  name: String
-  icon_id: i64
-  is_recycle_bin: bool
-  modified_secs: i64
+pub struct Group
+  pub uuid: String
+  pub parent_uuid: String
+  pub name: String
+  pub icon_id: i64
+  pub is_recycle_bin: bool
+  pub modified_secs: i64
 
-struct DeletedObject
-  uuid: String
-  deletion_secs: i64
+pub struct DeletedObject
+  pub uuid: String
+  pub deletion_secs: i64
 
-struct BrowserAssociation
-  id: String
-  key: String
-  created_at: String
+pub struct BrowserAssociation
+  pub id: String
+  pub key: String
+  pub created_at: String
 
-struct MergeSummary
-  added_entries: i64
-  updated_entries: i64
-  deleted_entries: i64
-  added_groups: i64
-  changed: bool
+pub struct MergeSummary
+  pub added_entries: i64
+  pub updated_entries: i64
+  pub deleted_entries: i64
+  pub added_groups: i64
+  pub changed: bool
 
-struct Vault
-  path: String
-  password: String
-  keyfile_path: String
-  keyfile_bytes: Array[i64]
-  name: String
-  description: String
-  root_uuid: String
-  recyclebin_uuid: String
-  recyclebin_enabled: bool
-  groups: Array[Group]
-  entries: Array[Entry]
-  deleted_objects: Array[DeletedObject]
-  associations: Array[BrowserAssociation]
-  dirty: bool
-  sample_mode: bool
+pub struct Vault
+  pub path: String
+  pub password: String
+  pub keyfile_path: String
+  pub keyfile_bytes: Array[i64]
+  pub name: String
+  pub description: String
+  pub root_uuid: String
+  pub recyclebin_uuid: String
+  pub recyclebin_enabled: bool
+  pub groups: Array[Group]
+  pub entries: Array[Entry]
+  pub deleted_objects: Array[DeletedObject]
+  pub associations: Array[BrowserAssociation]
+  pub dirty: bool
+  pub sample_mode: bool
 
 ## Constants: KDBX signatures & UUIDs
-def _kdbx_epoch_offset -> i64
+pub def _kdbx_epoch_offset -> i64
   62135596800
 
-def _chacha20_cipher_uuid -> Array[i64]
+pub def _chacha20_cipher_uuid -> Array[i64]
   [0xd6, 0x03, 0x8a, 0x2b, 0x8b, 0x6f, 0x4c, 0xb5, 0xa5, 0x24, 0x33, 0x9a, 0x31, 0xdb, 0xb5, 0x9a]
 
-def _aes_cipher_uuid -> Array[i64]
+pub def _aes_cipher_uuid -> Array[i64]
   [0x31, 0xc1, 0xf2, 0xe6, 0xbf, 0x71, 0x43, 0x50, 0xbe, 0x58, 0x05, 0x21, 0x6a, 0xfc, 0x5a, 0xff]
 
-def _argon2d_kdf_uuid -> Array[i64]
+pub def _argon2d_kdf_uuid -> Array[i64]
   [0xef, 0x63, 0x6d, 0xdf, 0x8c, 0x29, 0x44, 0x4b, 0x91, 0xf7, 0xa9, 0xa4, 0x03, 0xe3, 0x0a, 0x0c]
 
-def _argon2id_kdf_uuid -> Array[i64]
+pub def _argon2id_kdf_uuid -> Array[i64]
   [0x9e, 0x29, 0x8b, 0x19, 0x56, 0xdb, 0x47, 0x73, 0xb2, 0x3d, 0xfc, 0x3e, 0xc6, 0xf0, 0xa1, 0xe6]
 
-def _aes_kdf_uuid -> Array[i64]
+pub def _aes_kdf_uuid -> Array[i64]
   [0xc9, 0xd9, 0xf3, 0x9a, 0x62, 0x8a, 0x44, 0x60, 0xbf, 0x74, 0x0d, 0x08, 0xc1, 0x8a, 0x4f, 0xea]
 
-def _bytes_eq a:Array[i64] b:Array[i64] -> bool
+pub def _bytes_eq a:Array[i64] b:Array[i64] -> bool
   if a.length != b.length
     return false
   mut i: i64 = 0
@@ -123,12 +123,12 @@ def _bytes_eq a:Array[i64] b:Array[i64] -> bool
     i += 1
   true
 
-def _two_digits n:i64 -> String
+pub def _two_digits n:i64 -> String
   if n < 10
     return "0$n"
   "$n"
 
-def format_utc_time secs:i64 -> String
+pub def format_utc_time secs:i64 -> String
   if secs <= 0
     return ""
   days = secs / 86400
@@ -150,10 +150,10 @@ def format_utc_time secs:i64 -> String
     y += 1
   "${y}-${_two_digits m}-${_two_digits d} ${_two_digits hh}:${_two_digits mm} UTC"
 
-def _fmt_iso secs:i64 -> String
+pub def _fmt_iso secs:i64 -> String
   format_utc_time secs
 
-def _xml_escape s:String -> String
+pub def _xml_escape s:String -> String
   mut out = ""
   n = s.length
   mut i: i64 = 0
@@ -174,18 +174,18 @@ def _xml_escape s:String -> String
     i += 1
   out
 
-def _xml_unescape s:String -> String
+pub def _xml_unescape s:String -> String
   if not (s.contains "&")
     return s
   ((((s.replace "&lt;" "<").replace "&gt;" ">").replace "&quot;" "\"").replace "&apos;" "'").replace "&amp;" "&"
 
-def _encode_kdbx4_time unix_secs:i64 -> String
+pub def _encode_kdbx4_time unix_secs:i64 -> String
   kdbx_secs = unix_secs + _kdbx_epoch_offset
   mut b: Array[i64] = []
   core_crypto.push_u64_le b kdbx_secs
   core_crypto.base64_encode_bytes b
 
-def _decode_kdbx_time raw:String -> i64
+pub def _decode_kdbx_time raw:String -> i64
   t = raw.trim
   if t.is_empty
     return 0
@@ -199,17 +199,17 @@ def _decode_kdbx_time raw:String -> i64
       return us
   0
 
-def _uuid_to_b64 u:String -> String
+pub def _uuid_to_b64 u:String -> String
   core_crypto.base64_encode_bytes (core_crypto.str_to_uuid_bytes u)
 
-def _b64_to_uuid s:String -> String
+pub def _b64_to_uuid s:String -> String
   b = core_crypto.base64_decode_bytes s.trim
   if b.length >= 16
     return core_crypto.uuid_bytes_to_str b
   core_crypto.new_uuid
 
 ## Keyfile resolution (raw 32-byte, hex 64-char, XML <KeyFile>, or arbitrary file SHA-256).
-def _keyfile_hash kf_bytes:Array[i64] -> Array[i64]
+pub def _keyfile_hash kf_bytes:Array[i64] -> Array[i64]
   if kf_bytes.length == 32
     return kf_bytes
   if kf_bytes.length == 64
@@ -231,7 +231,7 @@ def _keyfile_hash kf_bytes:Array[i64] -> Array[i64]
         return core_crypto.sha256_bytes dec
   core_crypto.sha256_bytes kf_bytes
 
-def _composite_key password:String kf_bytes:Array[i64] has_pw:bool -> Array[i64]
+pub def _composite_key password:String kf_bytes:Array[i64] has_pw:bool -> Array[i64]
   mut combined: Array[i64] = []
   if has_pw
     pw_hash = core_crypto.sha256_bytes (core_crypto.bytes_from_str password)
@@ -242,20 +242,20 @@ def _composite_key password:String kf_bytes:Array[i64] has_pw:bool -> Array[i64]
   core_crypto.sha256_bytes combined
 
 ## Arena-backed XML reader for KDBX inner XML tree.
-struct XmlNode
-  tag: String
-  attrs: String
-  text: String
-  children: Array[i64]
+pub struct XmlNode
+  pub tag: String
+  pub attrs: String
+  pub text: String
+  pub children: Array[i64]
 
-struct XmlDoc
-  nodes: Array[XmlNode]
+pub struct XmlDoc
+  pub nodes: Array[XmlNode]
 
-struct XmlParseRes
-  id: i64
-  pos: i64
+pub struct XmlParseRes
+  pub id: i64
+  pub pos: i64
 
-def _xml_find_byte s:String start:i64 target:i64 -> i64
+pub def _xml_find_byte s:String start:i64 target:i64 -> i64
   n = s.length
   mut i = start
   while i < n
@@ -264,7 +264,7 @@ def _xml_find_byte s:String start:i64 target:i64 -> i64
     i += 1
   -1
 
-def _xml_find_2 s:String start:i64 b0:i64 b1:i64 -> i64
+pub def _xml_find_2 s:String start:i64 b0:i64 b1:i64 -> i64
   n = s.length
   mut i = start
   while i + 1 < n
@@ -273,7 +273,7 @@ def _xml_find_2 s:String start:i64 b0:i64 b1:i64 -> i64
     i += 1
   -1
 
-def _xml_find_3 s:String start:i64 b0:i64 b1:i64 b2:i64 -> i64
+pub def _xml_find_3 s:String start:i64 b0:i64 b1:i64 b2:i64 -> i64
   n = s.length
   mut i = start
   while i + 2 < n
@@ -282,7 +282,7 @@ def _xml_find_3 s:String start:i64 b0:i64 b1:i64 b2:i64 -> i64
     i += 1
   -1
 
-def _xml_skip_prolog s:String pos_in:i64 -> i64
+pub def _xml_skip_prolog s:String pos_in:i64 -> i64
   mut pos = pos_in
   n = s.length
   while pos < n
@@ -303,7 +303,7 @@ def _xml_skip_prolog s:String pos_in:i64 -> i64
       break
   pos
 
-def _xml_parse_elem inout nodes:Array[XmlNode] s:String pos_in:i64 -> XmlParseRes
+pub def _xml_parse_elem inout nodes:Array[XmlNode] s:String pos_in:i64 -> XmlParseRes
   n = s.length
   mut pos = _xml_skip_prolog s pos_in
   if pos >= n or (str_byte_at s pos) != 60
@@ -377,7 +377,7 @@ def _xml_parse_elem inout nodes:Array[XmlNode] s:String pos_in:i64 -> XmlParseRe
   nodes[id] = nd
   XmlParseRes { id, pos }
 
-def _xml_child doc:XmlDoc nid:i64 name:String -> i64
+pub def _xml_child doc:XmlDoc nid:i64 name:String -> i64
   if nid < 0 or nid >= doc.nodes.length
     return -1
   for cid in doc.nodes[nid].children
@@ -385,13 +385,13 @@ def _xml_child doc:XmlDoc nid:i64 name:String -> i64
       return cid
   return -1
 
-def _xml_child_text doc:XmlDoc nid:i64 name:String -> String
+pub def _xml_child_text doc:XmlDoc nid:i64 name:String -> String
   cid = _xml_child doc nid name
   if cid < 0
     return ""
   doc.nodes[cid].text
 
-def _decrypt_field_val inout sc:core_crypto.StreamCipher doc:XmlDoc val_id:i64 -> String
+pub def _decrypt_field_val inout sc:core_crypto.StreamCipher doc:XmlDoc val_id:i64 -> String
   val_node = doc.nodes[val_id]
   if (val_node.attrs.contains "Protected=\"True\"") or (val_node.attrs.contains "Protected='True'")
     raw = core_crypto.base64_decode_bytes val_node.text.trim
@@ -401,7 +401,7 @@ def _decrypt_field_val inout sc:core_crypto.StreamCipher doc:XmlDoc val_id:i64 -
     return core_crypto.str_from_bytes plain
   val_node.text
 
-def _parse_entry_xml inout sc:core_crypto.StreamCipher doc:XmlDoc eid:i64 grp_uuid:String grp_name:String in_rb:bool parse_hist:bool -> Entry
+pub def _parse_entry_xml inout sc:core_crypto.StreamCipher doc:XmlDoc eid:i64 grp_uuid:String grp_name:String in_rb:bool parse_hist:bool -> Entry
   en = doc.nodes[eid]
   mut e = Entry {
     uuid: core_crypto.new_uuid,
@@ -542,7 +542,7 @@ def _parse_entry_xml inout sc:core_crypto.StreamCipher doc:XmlDoc eid:i64 grp_uu
           })
   e
 
-def _add_assoc_dedup inout v:Vault aid:String akey:String acat:String -> ()
+pub def _add_assoc_dedup inout v:Vault aid:String akey:String acat:String -> ()
   if aid.is_empty or akey.is_empty
     return ()
   for existing in v.associations
@@ -551,7 +551,7 @@ def _add_assoc_dedup inout v:Vault aid:String akey:String acat:String -> ()
   v.associations.push (BrowserAssociation { id: aid, key: akey, created_at: acat })
   ()
 
-def _parse_custom_data_associations inout v:Vault doc:XmlDoc cd_id:i64 -> ()
+pub def _parse_custom_data_associations inout v:Vault doc:XmlDoc cd_id:i64 -> ()
   if cd_id < 0
     return ()
   for item_id in doc.nodes[cd_id].children
@@ -568,7 +568,7 @@ def _parse_custom_data_associations inout v:Vault doc:XmlDoc cd_id:i64 -> ()
             _add_assoc_dedup v aid akey acat
   ()
 
-def _walk_group_xml inout v:Vault inout sc:core_crypto.StreamCipher doc:XmlDoc gid:i64 parent_uuid:String in_rb_parent:bool -> ()
+pub def _walk_group_xml inout v:Vault inout sc:core_crypto.StreamCipher doc:XmlDoc gid:i64 parent_uuid:String in_rb_parent:bool -> ()
   gn = doc.nodes[gid]
   mut g_uuid = core_crypto.new_uuid
   raw_u = _xml_child_text doc gid "UUID"
@@ -610,7 +610,7 @@ def _walk_group_xml inout v:Vault inout sc:core_crypto.StreamCipher doc:XmlDoc g
       _walk_group_xml v sc doc cid g_uuid is_rb
   ()
 
-def _parse_inner_xml inout v:Vault xml_str:String is_chacha_stream:bool stream_key:Array[i64] -> ()
+pub def _parse_inner_xml inout v:Vault xml_str:String is_chacha_stream:bool stream_key:Array[i64] -> ()
   mut sc = core_crypto.stream_cipher_new is_chacha_stream stream_key
   mut nodes: Array[XmlNode] = []
   root_res = _xml_parse_elem nodes xml_str 0
@@ -655,7 +655,7 @@ def _parse_inner_xml inout v:Vault xml_str:String is_chacha_stream:bool stream_k
             v.deleted_objects.push (DeletedObject { uuid: _b64_to_uuid du, deletion_secs: dt })
   ()
 
-def _parse_variant_dict data:Array[i64] -> Array[Array[i64]]
+pub def _parse_variant_dict data:Array[i64] -> Array[Array[i64]]
   ## Returns [kdf_type (0=aes,1=argon2d,2=argon2id), rounds/iters, mem_kib, lanes, salt...]
   mut kdf_type: i64 = 2
   mut iters: i64 = 3
@@ -704,7 +704,7 @@ def _parse_variant_dict data:Array[i64] -> Array[Array[i64]]
   [ [kdf_type, iters, mem_kib, lanes], salt ]
 
 ## Open an existing `.kdbx` vault (KDBX 4.x and KDBX 3.1).
-def vault_open path:String password:String keyfile_path:String -> Vault ! AppError
+pub def vault_open path:String password:String keyfile_path:String -> Vault ! AppError
   mut empty_b: Array[i64] = []
   data = (core_security.read_file_bytes path) ?? empty_b
   if data.length < 16
@@ -962,7 +962,7 @@ def vault_open path:String password:String keyfile_path:String -> Vault ! AppErr
       v.name = base
   v
 
-def _serialize_entry_xml inout sc:core_crypto.StreamCipher e:Entry include_hist:bool -> String
+pub def _serialize_entry_xml inout sc:core_crypto.StreamCipher e:Entry include_hist:bool -> String
   mut out = "<Entry>\n"
   out += "<UUID>${_uuid_to_b64 e.uuid}</UUID>\n"
   out += "<IconID>${e.icon_id}</IconID>\n"
@@ -1055,7 +1055,7 @@ def _serialize_entry_xml inout sc:core_crypto.StreamCipher e:Entry include_hist:
   out += "</Entry>\n"
   out
 
-def _serialize_group_xml inout sc:core_crypto.StreamCipher v:Vault grp_uuid:String -> String
+pub def _serialize_group_xml inout sc:core_crypto.StreamCipher v:Vault grp_uuid:String -> String
   mut out = ""
   for e in v.entries
     if e.group_uuid == grp_uuid
@@ -1071,7 +1071,7 @@ def _serialize_group_xml inout sc:core_crypto.StreamCipher v:Vault grp_uuid:Stri
       out += "</Group>\n"
   out
 
-def _serialize_vault_xml inout sc:core_crypto.StreamCipher v:Vault -> String
+pub def _serialize_vault_xml inout sc:core_crypto.StreamCipher v:Vault -> String
   mut out = "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n<KeePassFile>\n<Meta>\n"
   out += "<Generator>Latch-Ben</Generator>\n"
   out += "<DatabaseName>${_xml_escape v.name}</DatabaseName>\n"
@@ -1101,13 +1101,13 @@ def _serialize_vault_xml inout sc:core_crypto.StreamCipher v:Vault -> String
   out += "</Root>\n</KeePassFile>\n"
   out
 
-def _push_tlv4 inout out:Array[i64] id:i64 val:Array[i64] -> ()
+pub def _push_tlv4 inout out:Array[i64] id:i64 val:Array[i64] -> ()
   out.push (id & 255)
   core_crypto.push_u32_le out val.length
   core_crypto.append_bytes out val
   ()
 
-def _push_vd_entry inout vd:Array[i64] vtype:i64 key:String val:Array[i64] -> ()
+pub def _push_vd_entry inout vd:Array[i64] vtype:i64 key:String val:Array[i64] -> ()
   vd.push (vtype & 255)
   kb = core_crypto.bytes_from_str key
   core_crypto.push_u32_le vd kb.length
@@ -1117,7 +1117,7 @@ def _push_vd_entry inout vd:Array[i64] vtype:i64 key:String val:Array[i64] -> ()
   ()
 
 ## Save vault atomically in KDBX 4.0 format (Argon2id + ChaCha20 + GZip + HMAC-SHA256).
-def vault_save inout v:Vault -> () ! AppError
+pub def vault_save inout v:Vault -> () ! AppError
   if v.sample_mode
     v.dirty = false
     return ()
@@ -1235,7 +1235,7 @@ def vault_save inout v:Vault -> () ! AppError
   ()
 
 ## Create a brand-new KDBX 4.0 vault.
-def vault_create path:String name:String password:String keyfile_path:String -> Vault ! AppError
+pub def vault_create path:String name:String password:String keyfile_path:String -> Vault ! AppError
   mut kf_bytes: Array[i64] = []
   if not keyfile_path.trim.is_empty
     mut empty_b: Array[i64] = []
@@ -1283,7 +1283,7 @@ def vault_create path:String name:String password:String keyfile_path:String -> 
     fail sv.error.message
   v
 
-def _mk_sample_entry title:String user:String pw:String url:String notes:String otp:String tags:Array[String] icon:i64 grp_u:String grp_n:String fav:bool -> Entry
+pub def _mk_sample_entry title:String user:String pw:String url:String notes:String otp:String tags:Array[String] icon:i64 grp_u:String grp_n:String fav:bool -> Entry
   now_s = time_unix_secs
   Entry {
     uuid: core_crypto.new_uuid,
@@ -1313,7 +1313,7 @@ def _mk_sample_entry title:String user:String pw:String url:String notes:String 
     history: []
   }
 
-def vault_sample -> Vault
+pub def vault_sample -> Vault
   root_u = core_crypto.new_uuid
   g_dev_u = core_crypto.new_uuid
   g_mail_u = core_crypto.new_uuid
@@ -1372,10 +1372,10 @@ def vault_sample -> Vault
     sample_mode: true
   }
 
-def vault_database_hash v:Vault -> String
+pub def vault_database_hash v:Vault -> String
   core_crypto.bytes_to_hex (core_crypto.sha256_bytes (core_crypto.str_to_uuid_bytes v.root_uuid))
 
-def vault_group_name v:Vault grp_uuid:String -> String
+pub def vault_group_name v:Vault grp_uuid:String -> String
   if grp_uuid == v.root_uuid or grp_uuid.is_empty
     return v.name
   for g in v.groups
@@ -1383,14 +1383,14 @@ def vault_group_name v:Vault grp_uuid:String -> String
       return g.name
   "Vault"
 
-def vault_group_entry_count v:Vault grp_uuid:String -> i64
+pub def vault_group_entry_count v:Vault grp_uuid:String -> i64
   mut n: i64 = 0
   for e in v.entries
     if e.group_uuid == grp_uuid
       n += 1
   n
 
-def vault_find_entry v:Vault query:String -> Option[Entry]
+pub def vault_find_entry v:Vault query:String -> Option[Entry]
   q = query.trim
   if q.is_empty
     return None
@@ -1408,7 +1408,7 @@ def vault_find_entry v:Vault query:String -> Option[Entry]
         return Some e
   None
 
-def vault_search v:Vault query:String -> Array[Entry]
+pub def vault_search v:Vault query:String -> Array[Entry]
   q = query.trim.to_lower
   mut out: Array[Entry] = []
   toks = q.split " "
@@ -1429,7 +1429,7 @@ def vault_search v:Vault query:String -> Array[Entry]
       out.push e
   out
 
-def vault_entry_totp e:Entry -> Option[core_totp.TotpCode]
+pub def vault_entry_totp e:Entry -> Option[core_totp.TotpCode]
   if e.totp_uri.trim.is_empty
     return None
   res = core_totp.parse_totp_uri e.totp_uri
@@ -1437,7 +1437,7 @@ def vault_entry_totp e:Entry -> Option[core_totp.TotpCode]
     return Some (core_totp.generate_now res.unwrap)
   None
 
-def vault_create_group inout v:Vault name:String parent_uuid:String -> Group ! AppError
+pub def vault_create_group inout v:Vault name:String parent_uuid:String -> Group ! AppError
   trimmed = name.trim
   if trimmed.is_empty
     fail "Group name cannot be empty."
@@ -1456,7 +1456,7 @@ def vault_create_group inout v:Vault name:String parent_uuid:String -> Group ! A
   v.dirty = true
   g
 
-def vault_add_entry inout v:Vault e_in:Entry -> Entry
+pub def vault_add_entry inout v:Vault e_in:Entry -> Entry
   mut e = e_in
   if e.uuid.is_empty
     e.uuid = core_crypto.new_uuid
@@ -1471,7 +1471,7 @@ def vault_add_entry inout v:Vault e_in:Entry -> Entry
   v.dirty = true
   e
 
-def vault_update_entry inout v:Vault updated:Entry -> Entry ! AppError
+pub def vault_update_entry inout v:Vault updated:Entry -> Entry ! AppError
   mut idx: i64 = -1
   mut i: i64 = 0
   while i < v.entries.length
@@ -1521,7 +1521,7 @@ def vault_update_entry inout v:Vault updated:Entry -> Entry ! AppError
   v.dirty = true
   e
 
-def vault_delete_entry inout v:Vault uuid:String permanent:bool -> () ! AppError
+pub def vault_delete_entry inout v:Vault uuid:String permanent:bool -> () ! AppError
   mut idx: i64 = -1
   mut i: i64 = 0
   while i < v.entries.length
@@ -1551,7 +1551,7 @@ def vault_delete_entry inout v:Vault uuid:String permanent:bool -> () ! AppError
   v.dirty = true
   ()
 
-def vault_restore_entry inout v:Vault uuid:String -> () ! AppError
+pub def vault_restore_entry inout v:Vault uuid:String -> () ! AppError
   mut idx: i64 = -1
   mut i: i64 = 0
   while i < v.entries.length
@@ -1574,7 +1574,7 @@ def vault_restore_entry inout v:Vault uuid:String -> () ! AppError
   v.dirty = true
   ()
 
-def vault_restore_history inout v:Vault uuid:String hist_idx:i64 -> Entry ! AppError
+pub def vault_restore_history inout v:Vault uuid:String hist_idx:i64 -> Entry ! AppError
   mut idx: i64 = -1
   mut i: i64 = 0
   while i < v.entries.length
@@ -1613,7 +1613,7 @@ def vault_restore_history inout v:Vault uuid:String hist_idx:i64 -> Entry ! AppE
   v.dirty = true
   e
 
-def vault_enable_autotype_everywhere inout v:Vault -> i64
+pub def vault_enable_autotype_everywhere inout v:Vault -> i64
   mut changed: i64 = 0
   mut i: i64 = 0
   while i < v.entries.length
@@ -1629,7 +1629,7 @@ def vault_enable_autotype_everywhere inout v:Vault -> i64
   changed
 
 ## Two-way UUID + LastModificationTime merge with remote vault.
-def vault_merge inout local:Vault remote:Vault -> MergeSummary
+pub def vault_merge inout local:Vault remote:Vault -> MergeSummary
   mut added_e: i64 = 0
   mut updated_e: i64 = 0
   mut deleted_e: i64 = 0

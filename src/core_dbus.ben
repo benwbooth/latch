@@ -7,14 +7,14 @@ import fs
 import dbus
 import string
 
-def _dbus_open_lib -> i64
+pub def _dbus_open_lib -> i64
   unsafe
     h1 = ffi.dlopen "libdbus-1.so.3"
     if h1 != 0
       return h1
     ffi.dlopen "libdbus-1.so"
 
-def ensure_system_bus_env -> ()
+pub def ensure_system_bus_env -> ()
   ## Nix/benOS libdbus embeds a package-store socket path and caches ALL bus addresses
   ## on the very first dbus_bus_get() call (even DBUS_BUS_SESSION). Always set
   ## DBUS_SYSTEM_BUS_ADDRESS before any libdbus bus connection is opened.
@@ -26,7 +26,7 @@ def ensure_system_bus_env -> ()
       env.set_env "DBUS_SYSTEM_BUS_ADDRESS" "unix:path=/var/run/dbus/system_bus_socket"
   ()
 
-def _dbus_get_bus h:i64 system_bus:bool -> i64
+pub def _dbus_get_bus h:i64 system_bus:bool -> i64
   if h == 0
     return 0
   ensure_system_bus_env
@@ -80,7 +80,7 @@ def _dbus_get_bus h:i64 system_bus:bool -> i64
       ffi.free err
   conn
 
-def _dbus_send_block h:i64 conn:i64 msg:i64 timeout_ms:i64 -> i64
+pub def _dbus_send_block h:i64 conn:i64 msg:i64 timeout_ms:i64 -> i64
   if h == 0 or conn == 0 or msg == 0
     return 0
   mut reply: i64 = 0
@@ -99,7 +99,7 @@ def _dbus_send_block h:i64 conn:i64 msg:i64 timeout_ms:i64 -> i64
       ffi.free err
   reply
 
-def _dbus_is_return h:i64 reply:i64 -> bool
+pub def _dbus_is_return h:i64 reply:i64 -> bool
   if h == 0 or reply == 0
     return false
   mut ok = false
@@ -112,7 +112,7 @@ def _dbus_is_return h:i64 reply:i64 -> bool
       ok = true
   ok
 
-def _dbus_unref h:i64 msg:i64 -> ()
+pub def _dbus_unref h:i64 msg:i64 -> ()
   if h == 0 or msg == 0
     return ()
   unsafe
@@ -121,7 +121,7 @@ def _dbus_unref h:i64 msg:i64 -> ()
       _ = ffi.call1 fn_unref msg
   ()
 
-def _dbus_read_str_from_iter h:i64 iter:i64 -> String
+pub def _dbus_read_str_from_iter h:i64 iter:i64 -> String
   mut out = ""
   unsafe
     fn_type = ffi.dlsym h "dbus_message_iter_get_arg_type"
@@ -139,7 +139,7 @@ def _dbus_read_str_from_iter h:i64 iter:i64 -> String
         ffi.free box
   out
 
-def _dbus_read_bool_from_iter h:i64 iter:i64 -> bool
+pub def _dbus_read_bool_from_iter h:i64 iter:i64 -> bool
   mut out = false
   unsafe
     fn_type = ffi.dlsym h "dbus_message_iter_get_arg_type"
@@ -156,12 +156,12 @@ def _dbus_read_bool_from_iter h:i64 iter:i64 -> bool
         ffi.free box
   out
 
-def dbus_session_available -> bool
+pub def dbus_session_available -> bool
   ensure_system_bus_env
   info = dbus.dbus_probe
   info.session_connected
 
-def dbus_ping system_bus:bool bus_name:String obj_path:String -> bool
+pub def dbus_ping system_bus:bool bus_name:String obj_path:String -> bool
   ensure_system_bus_env
   if not system_bus
     return dbus.dbus_ping_session bus_name obj_path
@@ -187,7 +187,7 @@ def dbus_ping system_bus:bool bus_name:String obj_path:String -> bool
   ok
 
 ## Call a D-Bus method taking a single `s` argument and return true if METHOD_RETURN.
-def dbus_call_str_ok system_bus:bool dest:String path:String iface:String method:String arg_s:String timeout_ms:i64 -> bool
+pub def dbus_call_str_ok system_bus:bool dest:String path:String iface:String method:String arg_s:String timeout_ms:i64 -> bool
   h = _dbus_open_lib
   if h == 0
     return false
@@ -217,7 +217,7 @@ def dbus_call_str_ok system_bus:bool dest:String path:String iface:String method
   ok
 
 ## Call a D-Bus method taking no arguments and returning a single `b` boolean.
-def dbus_call_noargs_bool system_bus:bool dest:String path:String iface:String method:String timeout_ms:i64 -> bool
+pub def dbus_call_noargs_bool system_bus:bool dest:String path:String iface:String method:String timeout_ms:i64 -> bool
   h = _dbus_open_lib
   if h == 0
     return false
@@ -244,7 +244,7 @@ def dbus_call_noargs_bool system_bus:bool dest:String path:String iface:String m
   out
 
 ## Call a D-Bus method taking `(s, x)` (string + int64) and returning `s`.
-def dbus_call_sx_str system_bus:bool dest:String path:String iface:String method:String arg_s:String arg_x:i64 timeout_ms:i64 -> String
+pub def dbus_call_sx_str system_bus:bool dest:String path:String iface:String method:String arg_s:String arg_x:i64 timeout_ms:i64 -> String
   h = _dbus_open_lib
   if h == 0
     return ""
@@ -284,7 +284,7 @@ def dbus_call_sx_str system_bus:bool dest:String path:String iface:String method
   out
 
 ## Call a D-Bus method taking `(s, s)` (two strings) and returning `s`.
-def dbus_call_ss_str system_bus:bool dest:String path:String iface:String method:String arg_s1:String arg_s2:String timeout_ms:i64 -> String
+pub def dbus_call_ss_str system_bus:bool dest:String path:String iface:String method:String arg_s1:String arg_s2:String timeout_ms:i64 -> String
   h = _dbus_open_lib
   if h == 0
     return ""
@@ -322,7 +322,7 @@ def dbus_call_ss_str system_bus:bool dest:String path:String iface:String method
   out
 
 ## Call a D-Bus method taking `(s, b)` (string + bool) and returning `s`.
-def dbus_call_sb_str system_bus:bool dest:String path:String iface:String method:String arg_s:String arg_b:bool timeout_ms:i64 -> String
+pub def dbus_call_sb_str system_bus:bool dest:String path:String iface:String method:String arg_s:String arg_b:bool timeout_ms:i64 -> String
   h = _dbus_open_lib
   if h == 0
     return ""
@@ -365,7 +365,7 @@ def dbus_call_sb_str system_bus:bool dest:String path:String iface:String method
   out
 
 ## Helper to append a `{s: variant(s)}` entry into an open `a{sv}` container.
-def _append_sv_str h:i64 dict_it:i64 key:String val:String -> ()
+pub def _append_sv_str h:i64 dict_it:i64 key:String val:String -> ()
   unsafe
     fn_open = ffi.dlsym h "dbus_message_iter_open_container"
     fn_close = ffi.dlsym h "dbus_message_iter_close_container"
@@ -391,7 +391,7 @@ def _append_sv_str h:i64 dict_it:i64 key:String val:String -> ()
   ()
 
 ## Helper to append a `{s: s}` entry into an open `a{ss}` container.
-def _append_ss h:i64 dict_it:i64 key:String val:String -> ()
+pub def _append_ss h:i64 dict_it:i64 key:String val:String -> ()
   unsafe
     fn_open = ffi.dlsym h "dbus_message_iter_open_container"
     fn_close = ffi.dlsym h "dbus_message_iter_close_container"
@@ -413,7 +413,7 @@ def _append_ss h:i64 dict_it:i64 key:String val:String -> ()
   ()
 
 ## Call `org.freedesktop.portal.RemoteDesktop.CreateSession` via `libdbus-1.so.3` and return request handle path.
-def portal_remote_desktop_create_session handle_token:String session_token:String -> String
+pub def portal_remote_desktop_create_session handle_token:String session_token:String -> String
   h = _dbus_open_lib
   if h == 0
     return ""
@@ -453,7 +453,7 @@ def portal_remote_desktop_create_session handle_token:String session_token:Strin
 
 ## ── Native Freedesktop Secret Service (`org.freedesktop.secrets`) over `libdbus-1.so.3` ──
 
-def _secret_open_session h:i64 conn:i64 -> String
+pub def _secret_open_session h:i64 conn:i64 -> String
   mut sess_path = ""
   unsafe
     fn_new = ffi.dlsym h "dbus_message_new_method_call"
@@ -494,7 +494,7 @@ def _secret_open_session h:i64 conn:i64 -> String
         _dbus_unref h msg
   sess_path
 
-def _secret_close_session h:i64 conn:i64 sess_path:String -> ()
+pub def _secret_close_session h:i64 conn:i64 sess_path:String -> ()
   if sess_path.is_empty
     return ()
   unsafe
@@ -508,7 +508,7 @@ def _secret_close_session h:i64 conn:i64 sess_path:String -> ()
         _dbus_unref h msg
   ()
 
-def _secret_search_items_for h:i64 conn:i64 app_id:String kind_val:String vault_path:String include_locked:bool -> Array[String]
+pub def _secret_search_items_for h:i64 conn:i64 app_id:String kind_val:String vault_path:String include_locked:bool -> Array[String]
   mut paths: Array[String] = []
   unsafe
     fn_new = ffi.dlsym h "dbus_message_new_method_call"
@@ -564,13 +564,13 @@ def _secret_search_items_for h:i64 conn:i64 app_id:String kind_val:String vault_
         _dbus_unref h msg
   paths
 
-def _secret_search_items h:i64 conn:i64 vault_path:String include_locked:bool -> Array[String]
+pub def _secret_search_items h:i64 conn:i64 vault_path:String include_locked:bool -> Array[String]
   primary = _secret_search_items_for h conn "io.github.benwbooth.latch" "vault-password" vault_path include_locked
   if not primary.is_empty
     return primary
   _secret_search_items_for h conn "latch" "" vault_path include_locked
 
-def secret_service_has_item vault_path:String -> bool
+pub def secret_service_has_item vault_path:String -> bool
   if vault_path.is_empty
     return false
   h = _dbus_open_lib
@@ -582,10 +582,10 @@ def secret_service_has_item vault_path:String -> bool
   items = _secret_search_items h conn vault_path false
   not items.is_empty
 
-def secret_service_available -> bool
+pub def secret_service_available -> bool
   dbus.dbus_ping_session "org.freedesktop.secrets" "/org/freedesktop/secrets"
 
-def secret_service_store label:String vault_path:String pw:String -> bool
+pub def secret_service_store label:String vault_path:String pw:String -> bool
   if vault_path.is_empty or pw.is_empty
     return false
   h = _dbus_open_lib
@@ -679,7 +679,7 @@ def secret_service_store label:String vault_path:String pw:String -> bool
   _secret_close_session h conn sess
   ok
 
-def secret_service_lookup vault_path:String -> String
+pub def secret_service_lookup vault_path:String -> String
   if vault_path.is_empty
     return ""
   h = _dbus_open_lib
@@ -765,7 +765,7 @@ def secret_service_lookup vault_path:String -> String
   _secret_close_session h conn sess
   out
 
-def secret_service_clear -> bool
+pub def secret_service_clear -> bool
   h = _dbus_open_lib
   if h == 0
     return false
@@ -796,7 +796,7 @@ def secret_service_clear -> bool
 
 ## ── Native PolicyKit1 (`org.freedesktop.PolicyKit1`) over `libdbus-1.so.3` (system bus) ──
 
-def polkit_check_authorization action_id:String timeout_ms:i64 -> bool
+pub def polkit_check_authorization action_id:String timeout_ms:i64 -> bool
   h = _dbus_open_lib
   if h == 0
     return false
@@ -879,7 +879,7 @@ def polkit_check_authorization action_id:String timeout_ms:i64 -> bool
 ## ── Native fprintd (`net.reactivated.Fprint`) over `libdbus-1.so.3` (system bus) ──
 
 ## True only when fprintd has a default fingerprint device available.
-def fprintd_available -> bool
+pub def fprintd_available -> bool
   h = _dbus_open_lib
   if h == 0
     return false
@@ -905,7 +905,7 @@ def fprintd_available -> bool
         _dbus_unref h m_get
   ok
 
-def fprintd_verify timeout_ms:i64 -> bool
+pub def fprintd_verify timeout_ms:i64 -> bool
   h = _dbus_open_lib
   if h == 0
     return false

@@ -17,7 +17,7 @@ import ui_core
 import ui_js
 import ui_scene
 
-def run_latch -> i64
+pub def run_latch -> i64
   core_dbus.ensure_system_bus_env
   raw_args = env.args
   if raw_args.length > 0

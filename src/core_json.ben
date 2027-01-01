@@ -2,32 +2,32 @@
 import string
 import json
 
-struct JsonNode
-  kind: String
-  str_v: String
-  int_v: i64
-  bool_v: bool
-  items: Array[i64]
-  keys: Array[String]
-  vals: Array[i64]
+pub struct JsonNode
+  pub kind: String
+  pub str_v: String
+  pub int_v: i64
+  pub bool_v: bool
+  pub items: Array[i64]
+  pub keys: Array[String]
+  pub vals: Array[i64]
 
-struct JsonDoc
-  nodes: Array[JsonNode]
+pub struct JsonDoc
+  pub nodes: Array[JsonNode]
 
-struct JsonVal
-  doc: JsonDoc
-  id: i64
+pub struct JsonVal
+  pub doc: JsonDoc
+  pub id: i64
 
-struct JsonParseRes
-  id: i64
-  pos: i64
+pub struct JsonParseRes
+  pub id: i64
+  pub pos: i64
 
-def _add_node inout nodes:Array[JsonNode] kind:String str_v:String int_v:i64 bool_v:bool -> i64
+pub def _add_node inout nodes:Array[JsonNode] kind:String str_v:String int_v:i64 bool_v:bool -> i64
   id = nodes.length
   nodes.push (JsonNode { kind, str_v, int_v, bool_v, items: [], keys: [], vals: [] })
   id
 
-def _skip_ws s:String pos_in:i64 -> i64
+pub def _skip_ws s:String pos_in:i64 -> i64
   mut pos = pos_in
   n = s.length
   while pos < n
@@ -38,7 +38,7 @@ def _skip_ws s:String pos_in:i64 -> i64
       break
   pos
 
-def _parse_str s:String pos_in:i64 -> Array[String]
+pub def _parse_str s:String pos_in:i64 -> Array[String]
   n = s.length
   mut pos = pos_in + 1
   mut out = ""
@@ -63,7 +63,7 @@ def _parse_str s:String pos_in:i64 -> Array[String]
       pos += 1
   [out, "$pos"]
 
-def _parse_val inout nodes:Array[JsonNode] s:String pos_in:i64 -> JsonParseRes
+pub def _parse_val inout nodes:Array[JsonNode] s:String pos_in:i64 -> JsonParseRes
   n = s.length
   mut pos = _skip_ws s pos_in
   if pos >= n
@@ -148,17 +148,17 @@ def _parse_val inout nodes:Array[JsonNode] s:String pos_in:i64 -> JsonParseRes
     iv = string.parse_i64 raw_num 0
   JsonParseRes { id: _add_node nodes "int" raw_num iv false, pos }
 
-def parse_json s:String -> JsonVal
+pub def parse_json s:String -> JsonVal
   mut nodes: Array[JsonNode] = []
   res = _parse_val nodes s 0
   JsonVal { doc: JsonDoc { nodes }, id: res.id }
 
-def j_kind v:JsonVal -> String
+pub def j_kind v:JsonVal -> String
   if v.id < 0 or v.id >= v.doc.nodes.length
     return "null"
   v.doc.nodes[v.id].kind
 
-def j_get v:JsonVal key:String -> JsonVal
+pub def j_get v:JsonVal key:String -> JsonVal
   if v.id < 0 or v.id >= v.doc.nodes.length
     return JsonVal { doc: v.doc, id: -1 }
   nd = v.doc.nodes[v.id]
@@ -171,7 +171,7 @@ def j_get v:JsonVal key:String -> JsonVal
     i += 1
   JsonVal { doc: v.doc, id: -1 }
 
-def j_items v:JsonVal -> Array[JsonVal]
+pub def j_items v:JsonVal -> Array[JsonVal]
   mut out: Array[JsonVal] = []
   if v.id < 0 or v.id >= v.doc.nodes.length
     return out
@@ -180,12 +180,12 @@ def j_items v:JsonVal -> Array[JsonVal]
     out.push (JsonVal { doc: v.doc, id: cid })
   out
 
-def j_keys v:JsonVal -> Array[String]
+pub def j_keys v:JsonVal -> Array[String]
   if v.id < 0 or v.id >= v.doc.nodes.length
     return []
   v.doc.nodes[v.id].keys
 
-def j_str_or v:JsonVal fallback:String -> String
+pub def j_str_or v:JsonVal fallback:String -> String
   if v.id < 0 or v.id >= v.doc.nodes.length
     return fallback
   nd = v.doc.nodes[v.id]
@@ -193,7 +193,7 @@ def j_str_or v:JsonVal fallback:String -> String
     return nd.str_v
   fallback
 
-def j_int_or v:JsonVal fallback:i64 -> i64
+pub def j_int_or v:JsonVal fallback:i64 -> i64
   if v.id < 0 or v.id >= v.doc.nodes.length
     return fallback
   nd = v.doc.nodes[v.id]
@@ -201,7 +201,7 @@ def j_int_or v:JsonVal fallback:i64 -> i64
     return nd.int_v
   fallback
 
-def j_bool_or v:JsonVal fallback:bool -> bool
+pub def j_bool_or v:JsonVal fallback:bool -> bool
   if v.id < 0 or v.id >= v.doc.nodes.length
     return fallback
   nd = v.doc.nodes[v.id]
@@ -209,5 +209,5 @@ def j_bool_or v:JsonVal fallback:bool -> bool
     return nd.bool_v
   fallback
 
-def q_str s:String -> String
+pub def q_str s:String -> String
   json.quote s

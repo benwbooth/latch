@@ -2,62 +2,62 @@
 import string
 import core_crypto
 
-struct PasswordOptions
-  pw_len: i64 = 20
-  lowercase: bool = true
-  uppercase: bool = true
-  digits: bool = true
-  symbols: bool = true
-  exclude_lookalikes: bool = false
-  ensure_every_group: bool = true
-  custom_symbols: String = ""
-  exclude_chars: String = ""
+pub struct PasswordOptions
+  pub pw_len: i64 = 20
+  pub lowercase: bool = true
+  pub uppercase: bool = true
+  pub digits: bool = true
+  pub symbols: bool = true
+  pub exclude_lookalikes: bool = false
+  pub ensure_every_group: bool = true
+  pub custom_symbols: String = ""
+  pub exclude_chars: String = ""
 
-struct PassphraseOptions
-  words: i64 = 6
-  separator: String = "-"
-  capitalize: bool = true
-  word_case: String = "title"
-  include_number: bool = true
-  include_symbol: bool = false
+pub struct PassphraseOptions
+  pub words: i64 = 6
+  pub separator: String = "-"
+  pub capitalize: bool = true
+  pub word_case: String = "title"
+  pub include_number: bool = true
+  pub include_symbol: bool = false
 
-struct PronounceableOptions
-  groups: i64 = 3
-  group_length: i64 = 6
-  separator: String = "-"
-  capitalize: bool = true
-  include_digit: bool = true
+pub struct PronounceableOptions
+  pub groups: i64 = 3
+  pub group_length: i64 = 6
+  pub separator: String = "-"
+  pub capitalize: bool = true
+  pub include_digit: bool = true
 
-struct StrengthInfo
-  entropy_bits: i64
-  score: i64
-  label: String
+pub struct StrengthInfo
+  pub entropy_bits: i64
+  pub score: i64
+  pub label: String
 
-def _lower -> String
+pub def _lower -> String
   "abcdefghijklmnopqrstuvwxyz"
 
-def _upper -> String
+pub def _upper -> String
   "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-def _digits -> String
+pub def _digits -> String
   "0123456789"
 
-def _symbols -> String
+pub def _symbols -> String
   "!@#\$%^&*()-_=+[]{}|;:,.<>?"
 
-def _safe_symbols -> String
+pub def _safe_symbols -> String
   "!@#\$%^&*_-+="
 
-def _lookalikes -> String
+pub def _lookalikes -> String
   "Il1O0oB8S5Z2"
 
-def _hex_lower -> String
+pub def _hex_lower -> String
   "0123456789abcdef"
 
-def _hex_upper -> String
+pub def _hex_upper -> String
   "0123456789ABCDEF"
 
-def _words -> Array[String]
+pub def _words -> Array[String]
   [
     "acorn", "alder", "amber", "anchor", "anise", "anvil", "apple", "apron",
     "arbor", "arrow", "aspen", "atlas", "attic", "autumn", "badge", "baker",
@@ -92,19 +92,19 @@ def _words -> Array[String]
     "parsley", "pasture", "pebble", "pelican", "pepper", "perch", "petal", "pewter"
   ]
 
-def _rand_index n:i64 -> i64
+pub def _rand_index n:i64 -> i64
   if n <= 1
     return 0
   r = core_crypto.random_u64
   r % n
 
-def _pick_char s:String -> String
+pub def _pick_char s:String -> String
   if s.is_empty
     return ""
   idx = _rand_index s.length
   str_from_byte (str_byte_at s idx)
 
-def _str_has_byte s:String b:i64 -> bool
+pub def _str_has_byte s:String b:i64 -> bool
   mut i: i64 = 0
   n = s.length
   while i < n
@@ -113,7 +113,7 @@ def _str_has_byte s:String b:i64 -> bool
     i += 1
   false
 
-def _filter_chars src:String excl_lookalikes:bool excl_chars:String -> String
+pub def _filter_chars src:String excl_lookalikes:bool excl_chars:String -> String
   lk = _lookalikes
   mut out = ""
   mut i: i64 = 0
@@ -130,7 +130,7 @@ def _filter_chars src:String excl_lookalikes:bool excl_chars:String -> String
     i += 1
   out
 
-def _shuffle_chars arr:Array[String] -> Array[String]
+pub def _shuffle_chars arr:Array[String] -> Array[String]
   mut out: Array[String] = []
   for x in arr
     out.push x
@@ -143,7 +143,7 @@ def _shuffle_chars arr:Array[String] -> Array[String]
     i -= 1
   out
 
-def _capitalize_word w:String -> String
+pub def _capitalize_word w:String -> String
   if w.is_empty
     return w
   first = (str_from_byte (str_byte_at w 0)).to_upper
@@ -151,7 +151,7 @@ def _capitalize_word w:String -> String
     return first
   "$first${w[1:]}"
 
-def generate_password opts:PasswordOptions -> String
+pub def generate_password opts:PasswordOptions -> String
   mut length = opts.pw_len
   if length < 4
     length = 4
@@ -196,7 +196,7 @@ def generate_password opts:PasswordOptions -> String
   shuffled = _shuffle_chars chars
   shuffled.join ""
 
-def generate_passphrase opts:PassphraseOptions -> String
+pub def generate_passphrase opts:PassphraseOptions -> String
   words = _words
   mut count = opts.words
   if count < 3
@@ -242,7 +242,7 @@ def generate_passphrase opts:PassphraseOptions -> String
 
   chosen.join sep
 
-def generate_pronounceable opts:PronounceableOptions -> String
+pub def generate_pronounceable opts:PronounceableOptions -> String
   cons = "bcdfghjkmnpqrstvwxz"
   vow = "aeiou"
   mut groups = opts.groups
@@ -286,7 +286,7 @@ def generate_pronounceable opts:PronounceableOptions -> String
     gi += 1
   parts.join sep
 
-def generate_pin length:i64 -> String
+pub def generate_pin length:i64 -> String
   mut len_v = length
   if len_v < 4
     len_v = 4
@@ -299,7 +299,7 @@ def generate_pin length:i64 -> String
     i += 1
   out
 
-def generate_hex length:i64 uppercase:bool -> String
+pub def generate_hex length:i64 uppercase:bool -> String
   mut len_v = length
   if len_v < 8
     len_v = 8
@@ -315,7 +315,7 @@ def generate_hex length:i64 uppercase:bool -> String
     i += 1
   out
 
-def generate_pattern pattern:String -> String
+pub def generate_pattern pattern:String -> String
   cons = "bcdfghjkmnpqrstvwxz"
   vow = "aeiou"
   letters = "${_lower}${_upper}"
@@ -361,7 +361,7 @@ def generate_pattern pattern:String -> String
     i += 1
   out
 
-def _log2_x1000 pool:i64 -> i64
+pub def _log2_x1000 pool:i64 -> i64
   if pool <= 10
     return 3322
   if pool <= 26
@@ -380,7 +380,7 @@ def _log2_x1000 pool:i64 -> i64
     return 6392
   6555
 
-def evaluate_strength pw:String -> StrengthInfo
+pub def evaluate_strength pw:String -> StrengthInfo
   if pw.is_empty
     return StrengthInfo { entropy_bits: 0, score: 0, label: "Empty" }
   mut has_low = false

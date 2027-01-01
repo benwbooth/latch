@@ -13,28 +13,28 @@ import core_crypto
 import core_totp
 import core_generator
 
-struct BrowserInfo
-  id: String
-  name: String
-  detected: bool
-  installed: bool
-  keepassxc_compat_installed: bool
+pub struct BrowserInfo
+  pub id: String
+  pub name: String
+  pub detected: bool
+  pub installed: bool
+  pub keepassxc_compat_installed: bool
 
-struct BrowserSession
-  client_id: String
-  host_sk: Array[i64]
-  client_pk: Array[i64]
+pub struct BrowserSession
+  pub client_id: String
+  pub host_sk: Array[i64]
+  pub client_pk: Array[i64]
 
-struct BrowserServer
-  socket_path: String
-  compat_socket_path: String
-  listen_fd: i64
-  compat_fd: i64
-  client_fds: Array[i64]
-  sessions: Array[BrowserSession]
-  running: bool
+pub struct BrowserServer
+  pub socket_path: String
+  pub compat_socket_path: String
+  pub listen_fd: i64
+  pub compat_fd: i64
+  pub client_fds: Array[i64]
+  pub sessions: Array[BrowserSession]
+  pub running: bool
 
-def browser_server_new -> BrowserServer
+pub def browser_server_new -> BrowserServer
   BrowserServer {
     socket_path: core_paths.browser_socket_path,
     compat_socket_path: core_paths.keepassxc_compat_socket_path,
@@ -45,7 +45,7 @@ def browser_server_new -> BrowserServer
     running: false
   }
 
-def browser_server_at path:String -> BrowserServer
+pub def browser_server_at path:String -> BrowserServer
   BrowserServer {
     socket_path: path,
     compat_socket_path: path,
@@ -56,7 +56,7 @@ def browser_server_at path:String -> BrowserServer
     running: false
   }
 
-def _unix_bind_listen sock_path:String -> i64
+pub def _unix_bind_listen sock_path:String -> i64
   if sock_path.is_empty or sock_path.length >= 104
     return -1
   _ = fs.mkdir_p (fs.parent_dir sock_path)
@@ -118,7 +118,7 @@ def _unix_bind_listen sock_path:String -> i64
     return -1
   fd
 
-def browser_server_start inout srv:BrowserServer enable_compat:bool -> bool
+pub def browser_server_start inout srv:BrowserServer enable_compat:bool -> bool
   if srv.running
     return true
   fd1 = _unix_bind_listen srv.socket_path
@@ -130,7 +130,7 @@ def browser_server_start inout srv:BrowserServer enable_compat:bool -> bool
   srv.running = true
   true
 
-def browser_server_stop inout srv:BrowserServer -> ()
+pub def browser_server_stop inout srv:BrowserServer -> ()
   h = unsafe
     ffi.dlopen "libc.so.6"
   if h != 0
@@ -158,7 +158,7 @@ def browser_server_stop inout srv:BrowserServer -> ()
   srv.running = false
   ()
 
-def _session_set inout srv:BrowserServer cid:String host_sk:Array[i64] client_pk:Array[i64] -> ()
+pub def _session_set inout srv:BrowserServer cid:String host_sk:Array[i64] client_pk:Array[i64] -> ()
   mut updated: Array[BrowserSession] = []
   for s in srv.sessions
     if s.client_id != cid
@@ -167,13 +167,13 @@ def _session_set inout srv:BrowserServer cid:String host_sk:Array[i64] client_pk
   srv.sessions = updated
   ()
 
-def _session_find srv:BrowserServer cid:String -> Option[BrowserSession]
+pub def _session_find srv:BrowserServer cid:String -> Option[BrowserSession]
   for s in srv.sessions
     if s.client_id == cid
       return Some s
   None
 
-def _error_reply act:String code:String msg:String req_id:String -> String
+pub def _error_reply act:String code:String msg:String req_id:String -> String
   mut fields: Array[String] = [
     json.kv "action" act,
     json.kv "errorCode" code,
@@ -183,7 +183,7 @@ def _error_reply act:String code:String msg:String req_id:String -> String
     fields.push (json.kv "requestID" req_id)
   json.obj fields
 
-def _encrypt_reply act:String sess:BrowserSession nonce_out:Array[i64] inner_json:String req_id:String -> String
+pub def _encrypt_reply act:String sess:BrowserSession nonce_out:Array[i64] inner_json:String req_id:String -> String
   pt = core_crypto.bytes_from_str inner_json
   ct = core_crypto.nacl_box pt nonce_out sess.client_pk sess.host_sk
   mut fields: Array[String] = [
@@ -195,7 +195,7 @@ def _encrypt_reply act:String sess:BrowserSession nonce_out:Array[i64] inner_jso
     fields.push (json.kv "requestID" req_id)
   json.obj fields
 
-def _verify_association v:core_vault.Vault cid:String ckey:String -> bool
+pub def _verify_association v:core_vault.Vault cid:String ckey:String -> bool
   if cid.is_empty or ckey.is_empty
     return false
   for a in v.associations
@@ -203,7 +203,7 @@ def _verify_association v:core_vault.Vault cid:String ckey:String -> bool
       return true
   false
 
-def _handle_browser_json inout srv:BrowserServer req:String inout v:core_vault.Vault unlocked:bool -> String
+pub def _handle_browser_json inout srv:BrowserServer req:String inout v:core_vault.Vault unlocked:bool -> String
   jv = core_json.parse_json req
   act = core_json.j_str_or (core_json.j_get jv "action") ""
   client_id = core_json.j_str_or (core_json.j_get jv "clientID") ""
@@ -524,7 +524,7 @@ def _handle_browser_json inout srv:BrowserServer req:String inout v:core_vault.V
 
   _error_reply act "12" "Incorrect action" req_id
 
-def _verify_peer_uid h:i64 cfd:i64 -> bool
+pub def _verify_peer_uid h:i64 cfd:i64 -> bool
   fn_getsockopt = unsafe
     ffi.dlsym h "getsockopt"
   fn_getuid = unsafe
@@ -561,7 +561,7 @@ def _verify_peer_uid h:i64 cfd:i64 -> bool
     ffi.call0 fn_getuid
   peer_uid == my_uid
 
-def _accept_clients h:i64 lfd:i64 inout srv:BrowserServer -> ()
+pub def _accept_clients h:i64 lfd:i64 inout srv:BrowserServer -> ()
   if lfd < 0
     return ()
   fn_accept4 = unsafe
@@ -598,7 +598,7 @@ def _accept_clients h:i64 lfd:i64 inout srv:BrowserServer -> ()
     iter += 1
   ()
 
-def browser_server_poll inout srv:BrowserServer inout v:core_vault.Vault unlocked:bool -> String
+pub def browser_server_poll inout srv:BrowserServer inout v:core_vault.Vault unlocked:bool -> String
   if not srv.running
     return ""
   h = unsafe
@@ -680,10 +680,10 @@ def browser_server_poll inout srv:BrowserServer inout v:core_vault.Vault unlocke
   srv.client_fds = kept
   sig
 
-def _home_dir -> String
+pub def _home_dir -> String
   env.get_env_or "HOME" "."
 
-def _native_messaging_dirs browser_id:String -> String
+pub def _native_messaging_dirs browser_id:String -> String
   home = _home_dir
   if browser_id == "brave"
     return "$home/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts"
@@ -701,7 +701,7 @@ def _native_messaging_dirs browser_id:String -> String
     return "$home/.librewolf/native-messaging-hosts"
   "$home/.config/google-chrome/NativeMessagingHosts"
 
-def _browser_binary_exists browser_id:String -> bool
+pub def _browser_binary_exists browser_id:String -> bool
   home = _home_dir
   if browser_id == "brave"
     return (not (process.which "brave").is_empty) or (not (process.which "brave-browser").is_empty) or (fs.path_exists "$home/.config/BraveSoftware")
@@ -719,7 +719,7 @@ def _browser_binary_exists browser_id:String -> bool
     return not (process.which "microsoft-edge").is_empty
   false
 
-def detect_browsers -> Array[BrowserInfo]
+pub def detect_browsers -> Array[BrowserInfo]
   ids = ["brave", "chrome", "chromium", "firefox", "librewolf", "vivaldi", "edge"]
   names = ["Brave", "Google Chrome", "Chromium", "Firefox", "LibreWolf", "Vivaldi", "Microsoft Edge"]
   mut out: Array[BrowserInfo] = []
@@ -740,7 +740,7 @@ def detect_browsers -> Array[BrowserInfo]
     i += 1
   out
 
-def proxy_binary_path -> String
+pub def proxy_binary_path -> String
   p1 = process.which "latch-proxy"
   if not p1.is_empty
     return p1
@@ -749,7 +749,7 @@ def proxy_binary_path -> String
     return ep
   "latch-proxy"
 
-def install_browser_manifest browser_id:String enable_latch:bool enable_kpxc:bool -> bool
+pub def install_browser_manifest browser_id:String enable_latch:bool enable_kpxc:bool -> bool
   dir = _native_messaging_dirs browser_id
   _ = fs.mkdir_p dir
   px = proxy_binary_path
@@ -788,7 +788,7 @@ def install_browser_manifest browser_id:String enable_latch:bool enable_kpxc:boo
     _ = fs.remove_file kpxc_file
   true
 
-def find_entries_by_url v:core_vault.Vault raw_url:String -> Array[core_vault.Entry]
+pub def find_entries_by_url v:core_vault.Vault raw_url:String -> Array[core_vault.Entry]
   mut host = raw_url.trim.to_lower
   if host.starts_with "https://"
     host = host[8:]

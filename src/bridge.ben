@@ -23,27 +23,27 @@ import ui_items
 import ui_js
 import ui_scene
 
-struct LatchState
-  mut unlocked: bool
-  mut vault: core_vault.Vault
-  mut settings: core_config.AppSettings
-  mut sync_status: String
-  mut sync_message: String
-  mut bsrv: core_browser.BrowserServer
-  mut last_activity_secs: i64
-  mut started: bool
-  mut quick_unlock_path: String
-  mut quick_unlock_pw: String
-  mut quick_unlock_kf: String
-  async_tx: Channel[String]
-  async_rx: Channel[String]
+pub struct LatchState
+  pub mut unlocked: bool
+  pub mut vault: core_vault.Vault
+  pub mut settings: core_config.AppSettings
+  pub mut sync_status: String
+  pub mut sync_message: String
+  pub mut bsrv: core_browser.BrowserServer
+  pub mut last_activity_secs: i64
+  pub mut started: bool
+  pub mut quick_unlock_path: String
+  pub mut quick_unlock_pw: String
+  pub mut quick_unlock_kf: String
+  pub async_tx: Channel[String]
+  pub async_rx: Channel[String]
 
-static mut L_STATES: Array[LatchState] = []
-static mut L_OBJS: Array[i64] = []
-static mut L_OBJ_TO_IDX: Dict[i64, i64] = Dict.new
-static mut L_REGISTERED: bool = false
+pub static mut L_STATES: Array[LatchState] = []
+pub static mut L_OBJS: Array[i64] = []
+pub static mut L_OBJ_TO_IDX: Dict[i64, i64] = Dict.new
+pub static mut L_REGISTERED: bool = false
 
-def _empty_vault -> core_vault.Vault
+pub def _empty_vault -> core_vault.Vault
   core_vault.Vault {
     path: "",
     password: "",
@@ -62,7 +62,7 @@ def _empty_vault -> core_vault.Vault
     sample_mode: false
   }
 
-def ensure_state obj:i64 -> i64
+pub def ensure_state obj:i64 -> i64
   if L_OBJ_TO_IDX.contains obj
     return L_OBJ_TO_IDX[obj]
   idx = L_STATES.length
@@ -86,13 +86,13 @@ def ensure_state obj:i64 -> i64
   L_OBJ_TO_IDX[obj] = idx
   idx
 
-def _json_str_arr arr:Array[String] -> json.Json
+pub def _json_str_arr arr:Array[String] -> json.Json
   mut out: Array[json.Json] = []
   for s in arr
     out.push (json.from_str s)
   json.from_array out
 
-def _cloud_link_json l:core_config.CloudSyncLink -> json.Json
+pub def _cloud_link_json l:core_config.CloudSyncLink -> json.Json
   mut entries: Array[(String, json.Json)] = [
     ("remote", json.from_str l.remote),
     ("display_name", json.from_str l.display_name),
@@ -104,7 +104,7 @@ def _cloud_link_json l:core_config.CloudSyncLink -> json.Json
   ]
   json.from_entries entries
 
-def _settings_json s:core_config.AppSettings -> json.Json
+pub def _settings_json s:core_config.AppSettings -> json.Json
   mut rec_arr: Array[json.Json] = []
   for rv in s.recent_vaults
     rec_arr.push (json.from_entries [
@@ -140,7 +140,7 @@ def _settings_json s:core_config.AppSettings -> json.Json
     ("cloud_links", json.from_entries cl_entries)
   ]
 
-def _group_node_json v:core_vault.Vault g:core_vault.Group depth:i64 -> json.Json
+pub def _group_node_json v:core_vault.Vault g:core_vault.Group depth:i64 -> json.Json
   mut kids: Array[json.Json] = []
   if depth < 8
     for cg in v.groups
@@ -156,7 +156,7 @@ def _group_node_json v:core_vault.Vault g:core_vault.Group depth:i64 -> json.Jso
     ("children", json.from_array kids)
   ]
 
-def _groups_tree_json v:core_vault.Vault -> json.Json
+pub def _groups_tree_json v:core_vault.Vault -> json.Json
   mut root_idx: i64 = -1
   mut i: i64 = 0
   while i < v.groups.length
@@ -179,7 +179,7 @@ def _groups_tree_json v:core_vault.Vault -> json.Json
     ("children", json.from_array kids)
   ]
 
-def _custom_fields_json cfs:Array[core_vault.CustomField] -> json.Json
+pub def _custom_fields_json cfs:Array[core_vault.CustomField] -> json.Json
   mut out: Array[json.Json] = []
   for cf in cfs
     out.push (json.from_entries [
@@ -189,21 +189,21 @@ def _custom_fields_json cfs:Array[core_vault.CustomField] -> json.Json
     ])
   json.from_array out
 
-def _strength_json si:core_generator.StrengthInfo -> json.Json
+pub def _strength_json si:core_generator.StrengthInfo -> json.Json
   json.from_entries [
     ("entropy_bits", json.from_i64 si.entropy_bits),
     ("score", json.from_i64 si.score),
     ("label", json.from_str si.label)
   ]
 
-def _totp_json tc:core_totp.TotpCode -> json.Json
+pub def _totp_json tc:core_totp.TotpCode -> json.Json
   json.from_entries [
     ("code", json.from_str tc.code),
     ("remaining", json.from_i64 tc.remaining),
     ("period", json.from_i64 tc.period)
   ]
 
-def _entry_json e:core_vault.Entry -> json.Json
+pub def _entry_json e:core_vault.Entry -> json.Json
   has_totp = not e.totp_uri.trim.is_empty
   mut totp_j = json.null_val
   if has_totp
@@ -272,7 +272,7 @@ def _entry_json e:core_vault.Entry -> json.Json
     ("history", json.from_array hist_arr)
   ]
 
-def _push_state obj:i64 idx:i64 -> ()
+pub def _push_state obj:i64 idx:i64 -> ()
   hearth_avail = fs.path_exists core_paths.hearth_settings_path
   rclone_avail = core_cloud_sync.rclone_available
   portal_auth = core_autotype.has_portal_restore_token
@@ -345,7 +345,7 @@ def _push_state obj:i64 idx:i64 -> ()
     ui_core.write_raw obj "syncStatus" (ui_js.str "locked")
     ui_core.write_raw obj "stateJson" (ui_js.str (json.stringify snap))
 
-def _emit_reply obj:i64 key:String ok:bool payload:json.Json err_msg:String -> ()
+pub def _emit_reply obj:i64 key:String ok:bool payload:json.Json err_msg:String -> ()
   mut resp = json.null_val
   if ok
     resp = json.from_entries [("ok", json.from_bool true), ("result", payload)]
@@ -353,10 +353,10 @@ def _emit_reply obj:i64 key:String ok:bool payload:json.Json err_msg:String -> (
     resp = json.from_entries [("ok", json.from_bool false), ("error", json.from_str err_msg)]
   ui_core.emit obj "asyncReply" [(ui_js.str key), (ui_js.str (json.stringify resp))]
 
-def _emit_event obj:i64 payload:json.Json -> ()
+pub def _emit_event obj:i64 payload:json.Json -> ()
   ui_core.emit obj "event" [(ui_js.str (json.stringify payload))]
 
-def _send_async_reply tx:Channel[String] key:String ok:bool payload:json.Json err_msg:String -> ()
+pub def _send_async_reply tx:Channel[String] key:String ok:bool payload:json.Json err_msg:String -> ()
   mut resp = json.null_val
   if ok
     resp = json.from_entries [("ok", json.from_bool true), ("result", payload)]
@@ -369,11 +369,11 @@ def _send_async_reply tx:Channel[String] key:String ok:bool payload:json.Json er
   ])
   _ = tx.send msg
 
-def _save_vault_if_needed idx:i64 -> ()
+pub def _save_vault_if_needed idx:i64 -> ()
   if L_STATES[idx].unlocked and (not L_STATES[idx].vault.sample_mode) and L_STATES[idx].vault.dirty
     _ = core_vault.vault_save L_STATES[idx].vault
 
-def _parse_entry_input args:json.Json existing:Option[core_vault.Entry] -> core_vault.Entry
+pub def _parse_entry_input args:json.Json existing:Option[core_vault.Entry] -> core_vault.Entry
   mut base = match existing
     Some(e) -> e
     None -> core_vault.Entry {
@@ -451,13 +451,13 @@ def _parse_entry_input args:json.Json existing:Option[core_vault.Entry] -> core_
     base.custom_fields = cfs
   base
 
-def _find_entry_by_uuid v:core_vault.Vault uuid:String -> Option[core_vault.Entry]
+pub def _find_entry_by_uuid v:core_vault.Vault uuid:String -> Option[core_vault.Entry]
   for e in v.entries
     if e.uuid == uuid
       return Some e
   None
 
-def _lock_vault obj:i64 idx:i64 reason:String -> ()
+pub def _lock_vault obj:i64 idx:i64 reason:String -> ()
   if not L_STATES[idx].unlocked
     return ()
   _save_vault_if_needed idx
@@ -467,7 +467,7 @@ def _lock_vault obj:i64 idx:i64 reason:String -> ()
   _push_state obj idx
   _emit_event obj (json.from_entries [("type", json.from_str "locked"), ("reason", json.from_str reason)])
 
-def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
+pub def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
   L_STATES[idx].last_activity_secs = time_unix_secs
 
   if cmd == "open_sample"
@@ -1140,7 +1140,7 @@ def _dispatch_cmd obj:i64 idx:i64 key:String cmd:String args:json.Json -> ()
 
   _emit_reply obj key false json.null_val "unknown command: $cmd"
 
-def init_latch obj:i64 -> ()
+pub def init_latch obj:i64 -> ()
   idx = ensure_state obj
   ui_core.write_raw obj "stateJson" (ui_js.str "{}")
   ui_core.write_raw obj "unlocked" (ui_js.bool false)
@@ -1149,7 +1149,7 @@ def init_latch obj:i64 -> ()
   ui_core.write_raw obj "savedSidebarShown" (ui_js.bool L_STATES[idx].settings.sidebar_shown)
   ui_core.write_raw obj "savedSidebarWidth" (ui_js.num (L_STATES[idx].settings.sidebar_width as f64))
 
-def l_save_sidebar_state r:ui_js.HostReq -> ui_js.Val
+pub def l_save_sidebar_state r:ui_js.HostReq -> ui_js.Val
   idx = ensure_state r.h
   shown = ui_js.truthy (ui_js.arg r.args 0)
   wf = ui_js.to_num (ui_js.arg r.args 1)
@@ -1161,7 +1161,7 @@ def l_save_sidebar_state r:ui_js.HostReq -> ui_js.Val
   core_config.settings_save L_STATES[idx].settings
   ui_js.Val.Undef
 
-def l_start r:ui_js.HostReq -> ui_js.Val
+pub def l_start r:ui_js.HostReq -> ui_js.Val
   idx = ensure_state r.h
   if L_STATES[idx].started
     return ui_js.Val.Undef
@@ -1178,7 +1178,7 @@ def l_start r:ui_js.HostReq -> ui_js.Val
   _push_state r.h idx
   ui_js.Val.Undef
 
-def l_call r:ui_js.HostReq -> ui_js.Val
+pub def l_call r:ui_js.HostReq -> ui_js.Val
   idx = ensure_state r.h
   key = ui_js.to_str (ui_js.arg r.args 0)
   cmd = ui_js.to_str (ui_js.arg r.args 1)
@@ -1189,7 +1189,7 @@ def l_call r:ui_js.HostReq -> ui_js.Val
   _dispatch_cmd r.h idx key cmd args
   ui_js.Val.Undef
 
-def l_copy_secret r:ui_js.HostReq -> ui_js.Val
+pub def l_copy_secret r:ui_js.HostReq -> ui_js.Val
   idx = ensure_state r.h
   text = ui_js.to_str (ui_js.arg r.args 0)
   is_secret = ui_js.truthy (ui_js.arg r.args 1)
@@ -1197,18 +1197,18 @@ def l_copy_secret r:ui_js.HostReq -> ui_js.Val
   _ = core_services.copy_to_clipboard text is_secret clear_secs
   ui_js.Val.Undef
 
-def l_touch_activity r:ui_js.HostReq -> ui_js.Val
+pub def l_touch_activity r:ui_js.HostReq -> ui_js.Val
   idx = ensure_state r.h
   L_STATES[idx].last_activity_secs = time_unix_secs
   ui_js.Val.Undef
 
-def l_open_url r:ui_js.HostReq -> ui_js.Val
+pub def l_open_url r:ui_js.HostReq -> ui_js.Val
   url = ui_js.to_str (ui_js.arg r.args 0)
   if not url.is_empty
     core_services.open_external_url url
   ui_js.Val.Undef
 
-def l_choose_file r:ui_js.HostReq -> ui_js.Val
+pub def l_choose_file r:ui_js.HostReq -> ui_js.Val
   idx = ensure_state r.h
   key = ui_js.to_str (ui_js.arg r.args 0)
   title = ui_js.to_str (ui_js.arg r.args 1)
@@ -1233,14 +1233,14 @@ def l_choose_file r:ui_js.HostReq -> ui_js.Val
     _send_async_reply tx key true (json.from_entries [("path", json.from_str chosen)]) ""
   ui_js.Val.Undef
 
-def l_env r:ui_js.HostReq -> ui_js.Val
+pub def l_env r:ui_js.HostReq -> ui_js.Val
   name = ui_js.to_str (ui_js.arg r.args 0)
   v = (env.get name) ?? ""
   if v.is_empty and name == "LATCH_SCREENSHOT"
     return ui_js.str ((env.get "BENUI_SCREENSHOT") ?? "")
   ui_js.str v
 
-def l_set_icon_theme r:ui_js.HostReq -> ui_js.Val
+pub def l_set_icon_theme r:ui_js.HostReq -> ui_js.Val
   arg0 = ui_js.arg r.args 0
   is_dark = match arg0
     ui_js.Val.Str s ->
@@ -1251,7 +1251,7 @@ def l_set_icon_theme r:ui_js.HostReq -> ui_js.Val
     ui_core.mark_dirty
   ui_js.Val.Undef
 
-def l_grab_windows r:ui_js.HostReq -> ui_js.Val
+pub def l_grab_windows r:ui_js.HostReq -> ui_js.Val
   out_path = ui_js.to_str (ui_js.arg r.args 0)
   if out_path.is_empty
     return ui_js.Val.Undef
@@ -1273,7 +1273,7 @@ def l_grab_windows r:ui_js.HostReq -> ui_js.Val
   ui_canvas.canvas_free cid
   ui_js.Val.Undef
 
-def l_quit_app _r:ui_js.HostReq -> ui_js.Val
+pub def l_quit_app _r:ui_js.HostReq -> ui_js.Val
   shutdown
   process.exit 0
   ui_js.Val.Undef

@@ -5,3 +5,6 @@ out/
 check
 
 /out/
+
+/tests/features
+/tests/validate

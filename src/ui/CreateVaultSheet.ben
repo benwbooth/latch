@@ -1,203 +1,186 @@
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, truthy, lnot, call_method, lookup, assign, str
+from ui_values import undefined, get, sne, bool, new_obj, obj_put, Call, childScope
+from ui_values import set, arg, object, fun, Object, invoke, sub, num
+from ui_values import mul
 
 
-pub def create context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  if dataValue.truthy (dataValue.lnot (dataValue.call_method (dataValue.lookup context scopeObject locals "vaultPath") "trim" []))
-    _ = (dataValue.assign context scopeObject locals "error" (dataValue.str "Choose where to save the .kdbx file."))
-    return dataValue.undefined
-  mut _q_t0 = (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject locals "pw1") "text"))
-  if dataValue.truthy _q_t0
-    _q_t0 = (dataValue.lnot (dataValue.call_method (dataValue.lookup context scopeObject locals "keyfilePath") "trim" []))
-  if dataValue.truthy _q_t0
-    _ = (dataValue.assign context scopeObject locals "error" (dataValue.str "Enter a master password (or select a keyfile)."))
-    return dataValue.undefined
-  if dataValue.truthy (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "pw1") "text") (dataValue.get (dataValue.lookup context scopeObject locals "pw2") "text"))
-    _ = (dataValue.assign context scopeObject locals "error" (dataValue.str "Master passwords do not match."))
-    return dataValue.undefined
-  _ = (dataValue.assign context scopeObject locals "busy" (dataValue.bool true))
-  _ = (dataValue.assign context scopeObject locals "error" (dataValue.str ""))
-  _q_t1 = dataValue.new_obj
-  mut _q_t2 = (dataValue.call_method (dataValue.lookup context scopeObject locals "vaultName") "trim" [])
-  if not (dataValue.truthy _q_t2)
-    _q_t2 = (dataValue.str "Personal Vault")
-  dataValue.obj_put _q_t1 "name" _q_t2
-  dataValue.obj_put _q_t1 "path" (dataValue.call_method (dataValue.lookup context scopeObject locals "vaultPath") "trim" [])
-  dataValue.obj_put _q_t1 "password" (dataValue.get (dataValue.lookup context scopeObject locals "pw1") "text")
-  dataValue.obj_put _q_t1 "keyfile" (dataValue.call_method (dataValue.lookup context scopeObject locals "keyfilePath") "trim" [])
-  onResult1 = fn (inputs1:dataValue.Call) -> dataValue.Value
-    callbackScope1 = dataValue.childScope locals
-    _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope1 "cvs") "busy" (dataValue.bool false))
-    _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope1 "pw1") "text" (dataValue.str ""))
-    _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope1 "pw2") "text" (dataValue.str ""))
-    _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "win") "toast") "show" [(dataValue.str "Created KDBX 4 vault.")])
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject callbackScope1 "cvs") "close" [])
-    dataValue.undefined
-  onResult2 = fn (inputs2:dataValue.Call) -> dataValue.Value
-    callbackScope2 = dataValue.childScope locals
-    dataValue.obj_put callbackScope2 "e" (dataValue.arg inputs2.args 0)
-    _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope2 "cvs") "busy" (dataValue.bool false))
-    _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope2 "cvs") "error" (dataValue.lookup context scopeObject callbackScope2 "e"))
-    dataValue.undefined
-  _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "create_vault"), (dataValue.object _q_t1), (dataValue.fun "" onResult1), (dataValue.fun "" onResult2)])
-  dataValue.undefined
+pub def create context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  if truthy (lnot (call_method (lookup context scopeObject locals "vaultPath") "trim" []))
+    assign context scopeObject locals "error" (str "Choose where to save the .kdbx file.")
+    return undefined
+  mut value0 = (lnot (get (lookup context scopeObject locals "pw1") "text"))
+  if truthy value0
+    value0 = (lnot (call_method (lookup context scopeObject locals "keyfilePath") "trim" []))
+  if truthy value0
+    assign context scopeObject locals "error" (str "Enter a master password (or select a keyfile).")
+    return undefined
+  if truthy (sne (get (lookup context scopeObject locals "pw1") "text") (get (lookup context scopeObject locals "pw2") "text"))
+    assign context scopeObject locals "error" (str "Master passwords do not match.")
+    return undefined
+  assign context scopeObject locals "busy" (bool true)
+  assign context scopeObject locals "error" (str "")
+  value1 = new_obj
+  value2 = orDefault (call_method (lookup context scopeObject locals "vaultName") "trim" []) (str "Personal Vault")
+  obj_put value1 "name" value2
+  obj_put value1 "path" (call_method (lookup context scopeObject locals "vaultPath") "trim" [])
+  obj_put value1 "password" (get (lookup context scopeObject locals "pw1") "text")
+  obj_put value1 "keyfile" (call_method (lookup context scopeObject locals "keyfilePath") "trim" [])
+  onResult1 = fn (inputs1:Call) -> Value
+    callbackScope1 = childScope locals
+    set (lookup context scopeObject callbackScope1 "cvs") "busy" (bool false)
+    set (lookup context scopeObject callbackScope1 "pw1") "text" (str "")
+    set (lookup context scopeObject callbackScope1 "pw2") "text" (str "")
+    call_method (get (lookup context scopeObject callbackScope1 "win") "toast") "show" [(str "Created KDBX 4 vault.")]
+    call_method (lookup context scopeObject callbackScope1 "cvs") "close" []
+    undefined
+  onResult2 = fn (inputs2:Call) -> Value
+    callbackScope2 = childScope locals
+    obj_put callbackScope2 "e" (arg inputs2.args 0)
+    set (lookup context scopeObject callbackScope2 "cvs") "busy" (bool false)
+    set (lookup context scopeObject callbackScope2 "cvs") "error" (lookup context scopeObject callbackScope2 "e")
+    undefined
+  call_method (lookup context scopeObject locals "win") "api" [(str "create_vault"), (object value1), (fun "" onResult1), (fun "" onResult2)]
+  undefined
 
-pub def pickBtn_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "k" (dataValue.arg arguments 0)
-  (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "lt") "chooseFile" [(dataValue.lookup context scopeObject locals "k"), (dataValue.str "Create KeePass Vault"), (dataValue.bool true), (dataValue.bool true)])
+pub def pickBtn_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "k" (arg arguments 0)
+  (call_method (get (lookup context scopeObject locals "win") "lt") "chooseFile" [(lookup context scopeObject locals "k"), (str "Create KeePass Vault"), (bool true), (bool true)])
 
-pub def pickBtn_clickedCallback2 context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "r" (dataValue.arg arguments 0)
-  mut _q_t7 = (dataValue.lookup context scopeObject locals "r")
-  if dataValue.truthy _q_t7
-    _q_t7 = (dataValue.get (dataValue.lookup context scopeObject locals "r") "ok")
-  mut _q_t6 = _q_t7
-  if dataValue.truthy _q_t6
-    _q_t6 = (dataValue.get (dataValue.lookup context scopeObject locals "r") "result")
-  mut _q_t5 = _q_t6
-  if dataValue.truthy _q_t5
-    _q_t5 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "r") "result") "path")
-  if dataValue.truthy _q_t5
-    _ = (dataValue.set (dataValue.lookup context scopeObject locals "cvs") "vaultPath" (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "r") "result") "path"))
-  dataValue.undefined
+pub def pickBtn_clickedCallback2 context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "r" (arg arguments 0)
+  mut value7 = (lookup context scopeObject locals "r")
+  if truthy value7
+    value7 = (get (lookup context scopeObject locals "r") "ok")
+  mut value6 = value7
+  if truthy value6
+    value6 = (get (lookup context scopeObject locals "r") "result")
+  mut value5 = value6
+  if truthy value5
+    value5 = (get (get (lookup context scopeObject locals "r") "result") "path")
+  if truthy value5
+    set (lookup context scopeObject locals "cvs") "vaultPath" (get (get (lookup context scopeObject locals "r") "result") "path")
+  undefined
 
 pub def build_CreateVaultSheet buildRequest:ui_core.BuildReq -> i64
   ui.mount "CreateVaultSheet" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Sheet"
-    ui.id "cvs"
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "vaultName" "string" (dataValue.str "")
-    ui.property "vaultPath" "string" (dataValue.str "")
-    ui.property "keyfilePath" "string" (dataValue.str "")
-    ui.property "busy" "bool" (dataValue.bool false)
-    ui.property "error" "string" (dataValue.str "")
+  Sheet
+    @id cvs
+    @property win: var = (undefined)
+    @property vaultName: string = (str "")
+    @property vaultPath: string = (str "")
+    @property keyfilePath: string = (str "")
+    @property busy: bool = (bool false)
+    @property error: string = (str "")
     ui.method "openFresh" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      _ = (dataValue.assign context scopeObject locals "vaultName" (dataValue.str "Personal Vault"))
-      _ = (dataValue.assign context scopeObject locals "vaultPath" (dataValue.str ""))
-      _ = (dataValue.assign context scopeObject locals "keyfilePath" (dataValue.str ""))
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "pw1") "text" (dataValue.str ""))
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "pw2") "text" (dataValue.str ""))
-      _ = (dataValue.assign context scopeObject locals "error" (dataValue.str ""))
-      _ = (dataValue.assign context scopeObject locals "busy" (dataValue.bool false))
-      _ = (dataValue.invoke context scopeObject locals "open" [])
-      dataValue.undefined
+      locals = rootScope
+      assign context scopeObject locals "vaultName" (str "Personal Vault")
+      assign context scopeObject locals "vaultPath" (str "")
+      assign context scopeObject locals "keyfilePath" (str "")
+      set (lookup context scopeObject locals "pw1") "text" (str "")
+      set (lookup context scopeObject locals "pw2") "text" (str "")
+      assign context scopeObject locals "error" (str "")
+      assign context scopeObject locals "busy" (bool false)
+      invoke context scopeObject locals "open" []
+      undefined
     ui.method "create" create
-    ui.text "vaultName" "Personal Vault"
-    ui.text "vaultPath" ""
-    ui.text "keyfilePath" ""
-    ui.flag "busy" false
-    ui.text "error" ""
-    ui.text "title" "Create New Vault"
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      mut _q_t3 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "parent")
-        _q_t3 = (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 40.0))
-      else
-        _q_t3 = (dataValue.num 500.0)
-      (dataValue.call_method (ui.lookup s "Math") "min" [_q_t3, (dataValue.call_method (ui.lookup s "Math") "round" [(dataValue.mul (dataValue.num 480.0) (dataValue.get (ui.lookup s "Theme") "pt"))])])
+    vaultName: "Personal Vault"
+    vaultPath: ""
+    keyfilePath: ""
+    busy: false
+    error: ""
+    title: "Create New Vault"
+    width:
+      value3 = if truthy (ui.lookup s "parent") then (sub (get (ui.lookup s "parent") "width") (num 40.0)) else (num 500.0)
+      (call_method (ui.lookup s "Math") "min" [value3, (call_method (ui.lookup s "Math") "round" [(mul (num 480.0) (get (ui.lookup s "Theme") "pt"))])])
     ui.references "buttons" [1, 2]
-    ui.Widget "PushButton"
-      ui.text "text" "Cancel"
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "cvs") "close" []))
-    ui.Widget "PushButton"
-      ui.live "text" fn (s:ui.Scope) -> ui.Value
-        mut _q_t4 = dataValue.undefined
-        if dataValue.truthy (dataValue.get (ui.lookup s "cvs") "busy")
-          _q_t4 = (dataValue.str "Creating…")
-        else
-          _q_t4 = (dataValue.str "Create Vault")
-        _q_t4
-      ui.flag "primary" true
-      ui.live "enabled" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "cvs") "busy"))
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "cvs") "create" []))
-    ui.Widget "Column"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 4.0
-      ui.Widget "GLabel"
-        ui.text "text" "Vault Name"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-      ui.Widget "GField"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "cvs") "vaultName")
-        ui.action "textChanged" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "cvs") "vaultName" (ui.lookup s "text")))
-    ui.Widget "Column"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 4.0
-      ui.Widget "GLabel"
-        ui.text "text" "Save Location (.kdbx)"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-      ui.Widget "Row"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 6.0
-        ui.Widget "GField"
-          ui.explicit "width"
-          ui.live "width" fn (s:ui.Scope) -> ui.Value
-            (dataValue.sub (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.get (ui.lookup s "pickBtn") "width")) (dataValue.num 6.0))
-          ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "cvs") "vaultPath")
-          ui.text "placeholderText" "/home/you/Documents/Passwords.kdbx"
-          ui.action "textChanged" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "cvs") "vaultPath" (ui.lookup s "text")))
-        ui.Widget "GButton"
-          ui.id "pickBtn"
-          ui.flag "flat" false
-          ui.text "text" "Choose…"
+    PushButton
+      text: "Cancel"
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "cvs") "close" []))
+    PushButton
+      text:
+        value4 = if truthy (get (ui.lookup s "cvs") "busy") then (str "Creating…") else (str "Create Vault")
+        value4
+      primary: true
+      enabled: lnot (get (ui.lookup s "cvs") "busy")
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "cvs") "create" []))
+    Column
+      width: get (ui.lookup s "parent") "width"
+      spacing: 4.0
+      GLabel
+        text: "Vault Name"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+      GField
+        width: get (ui.lookup s "parent") "width"
+        text: get (ui.lookup s "cvs") "vaultName"
+        ui.action "textChanged" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "cvs") "vaultName" (ui.lookup s "text")))
+    Column
+      width: get (ui.lookup s "parent") "width"
+      spacing: 4.0
+      GLabel
+        text: "Save Location (.kdbx)"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+      Row
+        width: get (ui.lookup s "parent") "width"
+        spacing: 6.0
+        GField
+          width:
+            (sub (sub (get (ui.lookup s "parent") "width") (get (ui.lookup s "pickBtn") "width")) (num 6.0))
+          text: get (ui.lookup s "cvs") "vaultPath"
+          placeholderText: "/home/you/Documents/Passwords.kdbx"
+          ui.action "textChanged" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "cvs") "vaultPath" (ui.lookup s "text")))
+        GButton
+          @id pickBtn
+          flat: false
+          text: "Choose…"
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "Async") "call" [(dataValue.get (dataValue.lookup context scopeObject locals "win") "lt"), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = pickBtn_clickedCallback context scopeObject locals invocation.args)), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = pickBtn_clickedCallback2 context scopeObject locals invocation.args))])
-            dataValue.undefined
-    ui.Widget "Column"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 4.0
-      ui.Widget "GLabel"
-        ui.text "text" "Master Password"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-      ui.Widget "GField"
-        ui.id "pw1"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.live "echoMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "TextInput") "Password")
-        ui.text "placeholderText" "Strong master password"
-    ui.Widget "Column"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 4.0
-      ui.Widget "GLabel"
-        ui.text "text" "Confirm Master Password"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-      ui.Widget "GField"
-        ui.id "pw2"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.live "echoMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "TextInput") "Password")
-        ui.text "placeholderText" "Re-enter master password"
-        ui.Attached "Keys"
-          ui.action "returnPressed" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "cvs") "create" []))
-    ui.Widget "GLabel"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.sne (dataValue.get (ui.lookup s "cvs") "error") (dataValue.str ""))
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "cvs") "error")
-      ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "danger")
-      ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-      ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-      ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
+            locals = rootScope
+            call_method (lookup context scopeObject locals "Async") "call" [(get (lookup context scopeObject locals "win") "lt"), (fun "" (fn (invocation:Call) -> Value = pickBtn_clickedCallback context scopeObject locals invocation.args)), (fun "" (fn (invocation:Call) -> Value = pickBtn_clickedCallback2 context scopeObject locals invocation.args))]
+            undefined
+    Column
+      width: get (ui.lookup s "parent") "width"
+      spacing: 4.0
+      GLabel
+        text: "Master Password"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+      GField
+        @id pw1
+        width: get (ui.lookup s "parent") "width"
+        echoMode: get (ui.lookup s "TextInput") "Password"
+        placeholderText: "Strong master password"
+    Column
+      width: get (ui.lookup s "parent") "width"
+      spacing: 4.0
+      GLabel
+        text: "Confirm Master Password"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+      GField
+        @id pw2
+        width: get (ui.lookup s "parent") "width"
+        echoMode: get (ui.lookup s "TextInput") "Password"
+        placeholderText: "Re-enter master password"
+        @attached Keys
+          ui.action "returnPressed" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "cvs") "create" []))
+    GLabel
+      visible: sne (get (ui.lookup s "cvs") "error") (str "")
+      width: get (ui.lookup s "parent") "width"
+      text: get (ui.lookup s "cvs") "error"
+      color: get (ui.lookup s "Theme") "danger"
+      wrapMode: get (ui.lookup s "Text") "Wrap"
+      elide: get (ui.lookup s "Text") "ElideNone"
+      font.pixelSize: get (ui.lookup s "Theme") "small"
 
 pub def register -> ()
   ui_items.init

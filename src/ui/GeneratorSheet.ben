@@ -1,873 +1,760 @@
+from ui_values import objectOrEmpty
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, obj_put, arg, truthy, seq, lookup, str
+from ui_values import assign, num, bool, invoke, undefined, new_obj, Call, childScope
+from ui_values import get, set, object, call_method, fun, nullValue, sub, mul
+from ui_values import lnot, arr, add, div, ge
 
 
-pub def applyPreset context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  dataValue.obj_put locals "name" (dataValue.arg arguments 0)
-  if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "name") (dataValue.str "strong"))
-    _ = (dataValue.assign context scopeObject locals "mode" (dataValue.num 0.0))
-    _ = (dataValue.assign context scopeObject locals "pwLength" (dataValue.num 24.0))
-    _ = (dataValue.assign context scopeObject locals "useLower" (dataValue.bool true))
-    _ = (dataValue.assign context scopeObject locals "useUpper" (dataValue.bool true))
-    _ = (dataValue.assign context scopeObject locals "useDigits" (dataValue.bool true))
-    _ = (dataValue.assign context scopeObject locals "useSymbols" (dataValue.bool true))
-    _ = (dataValue.assign context scopeObject locals "excludeLookalikes" (dataValue.bool false))
-    _ = (dataValue.assign context scopeObject locals "customSymbols" (dataValue.str ""))
-    _ = (dataValue.assign context scopeObject locals "excludeChars" (dataValue.str ""))
+pub def applyPreset context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  obj_put locals "name" (arg arguments 0)
+  if truthy (seq (lookup context scopeObject locals "name") (str "strong"))
+    assign context scopeObject locals "mode" (num 0.0)
+    assign context scopeObject locals "pwLength" (num 24.0)
+    assign context scopeObject locals "useLower" (bool true)
+    assign context scopeObject locals "useUpper" (bool true)
+    assign context scopeObject locals "useDigits" (bool true)
+    assign context scopeObject locals "useSymbols" (bool true)
+    assign context scopeObject locals "excludeLookalikes" (bool false)
+    assign context scopeObject locals "customSymbols" (str "")
+    assign context scopeObject locals "excludeChars" (str "")
   else
-    if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "name") (dataValue.str "legacy"))
-      _ = (dataValue.assign context scopeObject locals "mode" (dataValue.num 0.0))
-      _ = (dataValue.assign context scopeObject locals "pwLength" (dataValue.num 16.0))
-      _ = (dataValue.assign context scopeObject locals "useLower" (dataValue.bool true))
-      _ = (dataValue.assign context scopeObject locals "useUpper" (dataValue.bool true))
-      _ = (dataValue.assign context scopeObject locals "useDigits" (dataValue.bool true))
-      _ = (dataValue.assign context scopeObject locals "useSymbols" (dataValue.bool true))
-      _ = (dataValue.assign context scopeObject locals "excludeLookalikes" (dataValue.bool true))
-      _ = (dataValue.assign context scopeObject locals "customSymbols" (dataValue.str "!@#\$%"))
-      _ = (dataValue.assign context scopeObject locals "excludeChars" (dataValue.str ""))
+    if truthy (seq (lookup context scopeObject locals "name") (str "legacy"))
+      assign context scopeObject locals "mode" (num 0.0)
+      assign context scopeObject locals "pwLength" (num 16.0)
+      assign context scopeObject locals "useLower" (bool true)
+      assign context scopeObject locals "useUpper" (bool true)
+      assign context scopeObject locals "useDigits" (bool true)
+      assign context scopeObject locals "useSymbols" (bool true)
+      assign context scopeObject locals "excludeLookalikes" (bool true)
+      assign context scopeObject locals "customSymbols" (str "!@#\$%")
+      assign context scopeObject locals "excludeChars" (str "")
     else
-      if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "name") (dataValue.str "phrase"))
-        _ = (dataValue.assign context scopeObject locals "mode" (dataValue.num 1.0))
-        _ = (dataValue.assign context scopeObject locals "ppWords" (dataValue.num 5.0))
-        _ = (dataValue.assign context scopeObject locals "ppSep" (dataValue.str "-"))
-        _ = (dataValue.assign context scopeObject locals "ppCase" (dataValue.str "title"))
-        _ = (dataValue.assign context scopeObject locals "ppNum" (dataValue.bool true))
-        _ = (dataValue.assign context scopeObject locals "ppSym" (dataValue.bool false))
+      if truthy (seq (lookup context scopeObject locals "name") (str "phrase"))
+        assign context scopeObject locals "mode" (num 1.0)
+        assign context scopeObject locals "ppWords" (num 5.0)
+        assign context scopeObject locals "ppSep" (str "-")
+        assign context scopeObject locals "ppCase" (str "title")
+        assign context scopeObject locals "ppNum" (bool true)
+        assign context scopeObject locals "ppSym" (bool false)
       else
-        if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "name") (dataValue.str "apple"))
-          _ = (dataValue.assign context scopeObject locals "mode" (dataValue.num 2.0))
-          _ = (dataValue.assign context scopeObject locals "prGroups" (dataValue.num 3.0))
-          _ = (dataValue.assign context scopeObject locals "prGroupLen" (dataValue.num 6.0))
-          _ = (dataValue.assign context scopeObject locals "prCap" (dataValue.bool true))
-          _ = (dataValue.assign context scopeObject locals "prDigit" (dataValue.bool true))
+        if truthy (seq (lookup context scopeObject locals "name") (str "apple"))
+          assign context scopeObject locals "mode" (num 2.0)
+          assign context scopeObject locals "prGroups" (num 3.0)
+          assign context scopeObject locals "prGroupLen" (num 6.0)
+          assign context scopeObject locals "prCap" (bool true)
+          assign context scopeObject locals "prDigit" (bool true)
         else
-          if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "name") (dataValue.str "pin"))
-            _ = (dataValue.assign context scopeObject locals "mode" (dataValue.num 3.0))
-            _ = (dataValue.assign context scopeObject locals "isHex" (dataValue.bool false))
-            _ = (dataValue.assign context scopeObject locals "pinHexLen" (dataValue.num 6.0))
+          if truthy (seq (lookup context scopeObject locals "name") (str "pin"))
+            assign context scopeObject locals "mode" (num 3.0)
+            assign context scopeObject locals "isHex" (bool false)
+            assign context scopeObject locals "pinHexLen" (num 6.0)
           else
-            if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "name") (dataValue.str "hex256"))
-              _ = (dataValue.assign context scopeObject locals "mode" (dataValue.num 3.0))
-              _ = (dataValue.assign context scopeObject locals "isHex" (dataValue.bool true))
-              _ = (dataValue.assign context scopeObject locals "pinHexLen" (dataValue.num 64.0))
-  _ = (dataValue.invoke context scopeObject locals "regenerate" [])
-  dataValue.undefined
+            if truthy (seq (lookup context scopeObject locals "name") (str "hex256"))
+              assign context scopeObject locals "mode" (num 3.0)
+              assign context scopeObject locals "isHex" (bool true)
+              assign context scopeObject locals "pinHexLen" (num 64.0)
+  invoke context scopeObject locals "regenerate" []
+  undefined
 
-pub def regenerate context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "mode") (dataValue.num 0.0))
-    _q_t0 = dataValue.new_obj
-    dataValue.obj_put _q_t0 "length" (dataValue.lookup context scopeObject locals "pwLength")
-    dataValue.obj_put _q_t0 "lowercase" (dataValue.lookup context scopeObject locals "useLower")
-    dataValue.obj_put _q_t0 "uppercase" (dataValue.lookup context scopeObject locals "useUpper")
-    dataValue.obj_put _q_t0 "digits" (dataValue.lookup context scopeObject locals "useDigits")
-    dataValue.obj_put _q_t0 "symbols" (dataValue.lookup context scopeObject locals "useSymbols")
-    dataValue.obj_put _q_t0 "exclude_lookalikes" (dataValue.lookup context scopeObject locals "excludeLookalikes")
-    dataValue.obj_put _q_t0 "ensure_every_group" (dataValue.bool true)
-    dataValue.obj_put _q_t0 "custom_symbols" (dataValue.lookup context scopeObject locals "customSymbols")
-    dataValue.obj_put _q_t0 "exclude_chars" (dataValue.lookup context scopeObject locals "excludeChars")
-    onResult1 = fn (inputs1:dataValue.Call) -> dataValue.Value
-      callbackScope1 = dataValue.childScope locals
-      dataValue.obj_put callbackScope1 "r" (dataValue.arg inputs1.args 0)
-      mut _q_t1 = (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "r") "password")
-      if not (dataValue.truthy _q_t1)
-        _q_t1 = (dataValue.str "")
-      _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope1 "gs") "generated" _q_t1)
-      mut _q_t2 = (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "r") "strength")
-      if not (dataValue.truthy _q_t2)
-        _q_t3 = dataValue.new_obj
-        _q_t2 = (dataValue.object _q_t3)
-      _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope1 "gs") "strength" _q_t2)
-      dataValue.undefined
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "generate_password"), (dataValue.object _q_t0), (dataValue.fun "" onResult1)])
+pub def regenerate context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  if truthy (seq (lookup context scopeObject locals "mode") (num 0.0))
+    value0 = new_obj
+    obj_put value0 "length" (lookup context scopeObject locals "pwLength")
+    obj_put value0 "lowercase" (lookup context scopeObject locals "useLower")
+    obj_put value0 "uppercase" (lookup context scopeObject locals "useUpper")
+    obj_put value0 "digits" (lookup context scopeObject locals "useDigits")
+    obj_put value0 "symbols" (lookup context scopeObject locals "useSymbols")
+    obj_put value0 "exclude_lookalikes" (lookup context scopeObject locals "excludeLookalikes")
+    obj_put value0 "ensure_every_group" (bool true)
+    obj_put value0 "custom_symbols" (lookup context scopeObject locals "customSymbols")
+    obj_put value0 "exclude_chars" (lookup context scopeObject locals "excludeChars")
+    onResult1 = fn (inputs1:Call) -> Value
+      callbackScope1 = childScope locals
+      obj_put callbackScope1 "r" (arg inputs1.args 0)
+      value1 = orDefault (get (lookup context scopeObject callbackScope1 "r") "password") (str "")
+      set (lookup context scopeObject callbackScope1 "gs") "generated" value1
+      value2 = objectOrEmpty (get (lookup context scopeObject callbackScope1 "r") "strength")
+      set (lookup context scopeObject callbackScope1 "gs") "strength" value2
+      undefined
+    call_method (lookup context scopeObject locals "win") "api" [(str "generate_password"), (object value0), (fun "" onResult1)]
   else
-    if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "mode") (dataValue.num 1.0))
-      _q_t4 = dataValue.new_obj
-      dataValue.obj_put _q_t4 "words" (dataValue.lookup context scopeObject locals "ppWords")
-      mut _q_t5 = (dataValue.lookup context scopeObject locals "ppSep")
-      if not (dataValue.truthy _q_t5)
-        _q_t5 = (dataValue.str "-")
-      dataValue.obj_put _q_t4 "separator" _q_t5
-      dataValue.obj_put _q_t4 "capitalize" (dataValue.seq (dataValue.lookup context scopeObject locals "ppCase") (dataValue.str "title"))
-      dataValue.obj_put _q_t4 "word_case" (dataValue.lookup context scopeObject locals "ppCase")
-      dataValue.obj_put _q_t4 "include_number" (dataValue.lookup context scopeObject locals "ppNum")
-      dataValue.obj_put _q_t4 "include_symbol" (dataValue.lookup context scopeObject locals "ppSym")
-      onResult2 = fn (inputs2:dataValue.Call) -> dataValue.Value
-        callbackScope2 = dataValue.childScope locals
-        dataValue.obj_put callbackScope2 "r" (dataValue.arg inputs2.args 0)
-        mut _q_t6 = (dataValue.get (dataValue.lookup context scopeObject callbackScope2 "r") "password")
-        if not (dataValue.truthy _q_t6)
-          _q_t6 = (dataValue.str "")
-        _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope2 "gs") "generated" _q_t6)
-        mut _q_t7 = (dataValue.get (dataValue.lookup context scopeObject callbackScope2 "r") "strength")
-        if not (dataValue.truthy _q_t7)
-          _q_t8 = dataValue.new_obj
-          _q_t7 = (dataValue.object _q_t8)
-        _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope2 "gs") "strength" _q_t7)
-        dataValue.undefined
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "generate_passphrase"), (dataValue.object _q_t4), (dataValue.fun "" onResult2)])
+    if truthy (seq (lookup context scopeObject locals "mode") (num 1.0))
+      value4 = new_obj
+      obj_put value4 "words" (lookup context scopeObject locals "ppWords")
+      value5 = orDefault (lookup context scopeObject locals "ppSep") (str "-")
+      obj_put value4 "separator" value5
+      obj_put value4 "capitalize" (seq (lookup context scopeObject locals "ppCase") (str "title"))
+      obj_put value4 "word_case" (lookup context scopeObject locals "ppCase")
+      obj_put value4 "include_number" (lookup context scopeObject locals "ppNum")
+      obj_put value4 "include_symbol" (lookup context scopeObject locals "ppSym")
+      onResult2 = fn (inputs2:Call) -> Value
+        callbackScope2 = childScope locals
+        obj_put callbackScope2 "r" (arg inputs2.args 0)
+        value6 = orDefault (get (lookup context scopeObject callbackScope2 "r") "password") (str "")
+        set (lookup context scopeObject callbackScope2 "gs") "generated" value6
+        value7 = objectOrEmpty (get (lookup context scopeObject callbackScope2 "r") "strength")
+        set (lookup context scopeObject callbackScope2 "gs") "strength" value7
+        undefined
+      call_method (lookup context scopeObject locals "win") "api" [(str "generate_passphrase"), (object value4), (fun "" onResult2)]
     else
-      if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "mode") (dataValue.num 2.0))
-        _q_t9 = dataValue.new_obj
-        dataValue.obj_put _q_t9 "groups" (dataValue.lookup context scopeObject locals "prGroups")
-        dataValue.obj_put _q_t9 "group_length" (dataValue.lookup context scopeObject locals "prGroupLen")
-        dataValue.obj_put _q_t9 "separator" (dataValue.str "-")
-        dataValue.obj_put _q_t9 "capitalize" (dataValue.lookup context scopeObject locals "prCap")
-        dataValue.obj_put _q_t9 "include_digit" (dataValue.lookup context scopeObject locals "prDigit")
-        onResult3 = fn (inputs3:dataValue.Call) -> dataValue.Value
-          callbackScope3 = dataValue.childScope locals
-          dataValue.obj_put callbackScope3 "r" (dataValue.arg inputs3.args 0)
-          mut _q_t10 = (dataValue.get (dataValue.lookup context scopeObject callbackScope3 "r") "password")
-          if not (dataValue.truthy _q_t10)
-            _q_t10 = (dataValue.str "")
-          _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope3 "gs") "generated" _q_t10)
-          mut _q_t11 = (dataValue.get (dataValue.lookup context scopeObject callbackScope3 "r") "strength")
-          if not (dataValue.truthy _q_t11)
-            _q_t12 = dataValue.new_obj
-            _q_t11 = (dataValue.object _q_t12)
-          _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope3 "gs") "strength" _q_t11)
-          dataValue.undefined
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "generate_pronounceable"), (dataValue.object _q_t9), (dataValue.fun "" onResult3)])
+      if truthy (seq (lookup context scopeObject locals "mode") (num 2.0))
+        value9 = new_obj
+        obj_put value9 "groups" (lookup context scopeObject locals "prGroups")
+        obj_put value9 "group_length" (lookup context scopeObject locals "prGroupLen")
+        obj_put value9 "separator" (str "-")
+        obj_put value9 "capitalize" (lookup context scopeObject locals "prCap")
+        obj_put value9 "include_digit" (lookup context scopeObject locals "prDigit")
+        onResult3 = fn (inputs3:Call) -> Value
+          callbackScope3 = childScope locals
+          obj_put callbackScope3 "r" (arg inputs3.args 0)
+          value10 = orDefault (get (lookup context scopeObject callbackScope3 "r") "password") (str "")
+          set (lookup context scopeObject callbackScope3 "gs") "generated" value10
+          value11 = objectOrEmpty (get (lookup context scopeObject callbackScope3 "r") "strength")
+          set (lookup context scopeObject callbackScope3 "gs") "strength" value11
+          undefined
+        call_method (lookup context scopeObject locals "win") "api" [(str "generate_pronounceable"), (object value9), (fun "" onResult3)]
       else
-        if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "mode") (dataValue.num 3.0))
-          if dataValue.truthy (dataValue.lookup context scopeObject locals "isHex")
-            _q_t13 = dataValue.new_obj
-            dataValue.obj_put _q_t13 "length" (dataValue.lookup context scopeObject locals "pinHexLen")
-            dataValue.obj_put _q_t13 "uppercase" (dataValue.bool false)
-            onResult4 = fn (inputs4:dataValue.Call) -> dataValue.Value
-              callbackScope4 = dataValue.childScope locals
-              dataValue.obj_put callbackScope4 "r" (dataValue.arg inputs4.args 0)
-              mut _q_t14 = (dataValue.get (dataValue.lookup context scopeObject callbackScope4 "r") "password")
-              if not (dataValue.truthy _q_t14)
-                _q_t14 = (dataValue.str "")
-              _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope4 "gs") "generated" _q_t14)
-              mut _q_t15 = (dataValue.get (dataValue.lookup context scopeObject callbackScope4 "r") "strength")
-              if not (dataValue.truthy _q_t15)
-                _q_t16 = dataValue.new_obj
-                _q_t15 = (dataValue.object _q_t16)
-              _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope4 "gs") "strength" _q_t15)
-              dataValue.undefined
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "generate_hex"), (dataValue.object _q_t13), (dataValue.fun "" onResult4)])
+        if truthy (seq (lookup context scopeObject locals "mode") (num 3.0))
+          if truthy (lookup context scopeObject locals "isHex")
+            value13 = new_obj
+            obj_put value13 "length" (lookup context scopeObject locals "pinHexLen")
+            obj_put value13 "uppercase" (bool false)
+            onResult4 = fn (inputs4:Call) -> Value
+              callbackScope4 = childScope locals
+              obj_put callbackScope4 "r" (arg inputs4.args 0)
+              value14 = orDefault (get (lookup context scopeObject callbackScope4 "r") "password") (str "")
+              set (lookup context scopeObject callbackScope4 "gs") "generated" value14
+              value15 = objectOrEmpty (get (lookup context scopeObject callbackScope4 "r") "strength")
+              set (lookup context scopeObject callbackScope4 "gs") "strength" value15
+              undefined
+            call_method (lookup context scopeObject locals "win") "api" [(str "generate_hex"), (object value13), (fun "" onResult4)]
           else
-            _q_t17 = dataValue.new_obj
-            dataValue.obj_put _q_t17 "length" (dataValue.lookup context scopeObject locals "pinHexLen")
-            onResult5 = fn (inputs5:dataValue.Call) -> dataValue.Value
-              callbackScope5 = dataValue.childScope locals
-              dataValue.obj_put callbackScope5 "r" (dataValue.arg inputs5.args 0)
-              mut _q_t18 = (dataValue.get (dataValue.lookup context scopeObject callbackScope5 "r") "password")
-              if not (dataValue.truthy _q_t18)
-                _q_t18 = (dataValue.str "")
-              _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope5 "gs") "generated" _q_t18)
-              mut _q_t19 = (dataValue.get (dataValue.lookup context scopeObject callbackScope5 "r") "strength")
-              if not (dataValue.truthy _q_t19)
-                _q_t20 = dataValue.new_obj
-                _q_t19 = (dataValue.object _q_t20)
-              _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope5 "gs") "strength" _q_t19)
-              dataValue.undefined
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "generate_pin"), (dataValue.object _q_t17), (dataValue.fun "" onResult5)])
+            value17 = new_obj
+            obj_put value17 "length" (lookup context scopeObject locals "pinHexLen")
+            onResult5 = fn (inputs5:Call) -> Value
+              callbackScope5 = childScope locals
+              obj_put callbackScope5 "r" (arg inputs5.args 0)
+              value18 = orDefault (get (lookup context scopeObject callbackScope5 "r") "password") (str "")
+              set (lookup context scopeObject callbackScope5 "gs") "generated" value18
+              value19 = objectOrEmpty (get (lookup context scopeObject callbackScope5 "r") "strength")
+              set (lookup context scopeObject callbackScope5 "gs") "strength" value19
+              undefined
+            call_method (lookup context scopeObject locals "win") "api" [(str "generate_pin"), (object value17), (fun "" onResult5)]
         else
-          _q_t21 = dataValue.new_obj
-          mut _q_t22 = (dataValue.lookup context scopeObject locals "patternText")
-          if not (dataValue.truthy _q_t22)
-            _q_t22 = (dataValue.str "W-W-dddd-s")
-          dataValue.obj_put _q_t21 "pattern" _q_t22
-          onResult6 = fn (inputs6:dataValue.Call) -> dataValue.Value
-            callbackScope6 = dataValue.childScope locals
-            dataValue.obj_put callbackScope6 "r" (dataValue.arg inputs6.args 0)
-            mut _q_t23 = (dataValue.get (dataValue.lookup context scopeObject callbackScope6 "r") "password")
-            if not (dataValue.truthy _q_t23)
-              _q_t23 = (dataValue.str "")
-            _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope6 "gs") "generated" _q_t23)
-            mut _q_t24 = (dataValue.get (dataValue.lookup context scopeObject callbackScope6 "r") "strength")
-            if not (dataValue.truthy _q_t24)
-              _q_t25 = dataValue.new_obj
-              _q_t24 = (dataValue.object _q_t25)
-            _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope6 "gs") "strength" _q_t24)
-            dataValue.undefined
-          _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "generate_pattern"), (dataValue.object _q_t21), (dataValue.fun "" onResult6)])
-  dataValue.undefined
+          value21 = new_obj
+          value22 = orDefault (lookup context scopeObject locals "patternText") (str "W-W-dddd-s")
+          obj_put value21 "pattern" value22
+          onResult6 = fn (inputs6:Call) -> Value
+            callbackScope6 = childScope locals
+            obj_put callbackScope6 "r" (arg inputs6.args 0)
+            value23 = orDefault (get (lookup context scopeObject callbackScope6 "r") "password") (str "")
+            set (lookup context scopeObject callbackScope6 "gs") "generated" value23
+            value24 = objectOrEmpty (get (lookup context scopeObject callbackScope6 "r") "strength")
+            set (lookup context scopeObject callbackScope6 "gs") "strength" value24
+            undefined
+          call_method (lookup context scopeObject locals "win") "api" [(str "generate_pattern"), (object value21), (fun "" onResult6)]
+  undefined
 
 pub def build_GeneratorSheet buildRequest:ui_core.BuildReq -> i64
   ui.mount "GeneratorSheet" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Sheet"
-    ui.id "gs"
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "mode" "int" (dataValue.num 0.0)
-    ui.property "generated" "string" (dataValue.str "")
-    ui.property "strength" "var" (dataValue.undefined)
-    ui.property "applyCallback" "var" (dataValue.undefined)
-    ui.property "pwLength" "int" (dataValue.num 0.0)
-    ui.property "useLower" "bool" (dataValue.bool false)
-    ui.property "useUpper" "bool" (dataValue.bool false)
-    ui.property "useDigits" "bool" (dataValue.bool false)
-    ui.property "useSymbols" "bool" (dataValue.bool false)
-    ui.property "excludeLookalikes" "bool" (dataValue.bool false)
-    ui.property "customSymbols" "string" (dataValue.str "")
-    ui.property "excludeChars" "string" (dataValue.str "")
-    ui.property "ppWords" "int" (dataValue.num 0.0)
-    ui.property "ppSep" "string" (dataValue.str "")
-    ui.property "ppCase" "string" (dataValue.str "")
-    ui.property "ppNum" "bool" (dataValue.bool false)
-    ui.property "ppSym" "bool" (dataValue.bool false)
-    ui.property "prGroups" "int" (dataValue.num 0.0)
-    ui.property "prGroupLen" "int" (dataValue.num 0.0)
-    ui.property "prCap" "bool" (dataValue.bool false)
-    ui.property "prDigit" "bool" (dataValue.bool false)
-    ui.property "isHex" "bool" (dataValue.bool false)
-    ui.property "pinHexLen" "int" (dataValue.num 0.0)
-    ui.property "patternText" "string" (dataValue.str "")
+  Sheet
+    @id gs
+    @property win: var = (undefined)
+    @property mode: int = (num 0.0)
+    @property generated: string = (str "")
+    @property strength: var = (undefined)
+    @property applyCallback: var = (undefined)
+    @property pwLength: int = (num 0.0)
+    @property useLower: bool = (bool false)
+    @property useUpper: bool = (bool false)
+    @property useDigits: bool = (bool false)
+    @property useSymbols: bool = (bool false)
+    @property excludeLookalikes: bool = (bool false)
+    @property customSymbols: string = (str "")
+    @property excludeChars: string = (str "")
+    @property ppWords: int = (num 0.0)
+    @property ppSep: string = (str "")
+    @property ppCase: string = (str "")
+    @property ppNum: bool = (bool false)
+    @property ppSym: bool = (bool false)
+    @property prGroups: int = (num 0.0)
+    @property prGroupLen: int = (num 0.0)
+    @property prCap: bool = (bool false)
+    @property prDigit: bool = (bool false)
+    @property isHex: bool = (bool false)
+    @property pinHexLen: int = (num 0.0)
+    @property patternText: string = (str "")
     ui.method "openStandalone" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      _ = (dataValue.assign context scopeObject locals "applyCallback" dataValue.nullValue)
-      _ = (dataValue.invoke context scopeObject locals "open" [])
-      _ = (dataValue.invoke context scopeObject locals "regenerate" [])
-      dataValue.undefined
+      locals = rootScope
+      assign context scopeObject locals "applyCallback" nullValue
+      invoke context scopeObject locals "open" []
+      invoke context scopeObject locals "regenerate" []
+      undefined
     ui.method "openForApply" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      dataValue.obj_put locals "cb" (dataValue.arg arguments 0)
-      _ = (dataValue.assign context scopeObject locals "applyCallback" (dataValue.lookup context scopeObject locals "cb"))
-      _ = (dataValue.invoke context scopeObject locals "open" [])
-      _ = (dataValue.invoke context scopeObject locals "regenerate" [])
-      dataValue.undefined
+      locals = rootScope
+      obj_put locals "cb" (arg arguments 0)
+      assign context scopeObject locals "applyCallback" (lookup context scopeObject locals "cb")
+      invoke context scopeObject locals "open" []
+      invoke context scopeObject locals "regenerate" []
+      undefined
     ui.method "applyPreset" applyPreset
     ui.method "regenerate" regenerate
-    ui.num "mode" 0.0
-    ui.text "generated" ""
-    ui.live "strength" fn (s:ui.Scope) -> ui.Value
-      _q_t26 = dataValue.new_obj
-      dataValue.obj_put _q_t26 "entropy_bits" (dataValue.num 0.0)
-      dataValue.obj_put _q_t26 "score" (dataValue.num 0.0)
-      dataValue.obj_put _q_t26 "label" (dataValue.str "")
-      (dataValue.object _q_t26)
-    ui.value "applyCallback" (dataValue.nullValue)
-    ui.num "pwLength" 20.0
-    ui.flag "useLower" true
-    ui.flag "useUpper" true
-    ui.flag "useDigits" true
-    ui.flag "useSymbols" true
-    ui.flag "excludeLookalikes" false
-    ui.text "customSymbols" ""
-    ui.text "excludeChars" ""
-    ui.num "ppWords" 6.0
-    ui.text "ppSep" "-"
-    ui.text "ppCase" "title"
-    ui.flag "ppNum" true
-    ui.flag "ppSym" false
-    ui.num "prGroups" 3.0
-    ui.num "prGroupLen" 6.0
-    ui.flag "prCap" true
-    ui.flag "prDigit" true
-    ui.flag "isHex" false
-    ui.num "pinHexLen" 6.0
-    ui.text "patternText" "W-W-dddd-s"
-    ui.text "title" "Password Generator"
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      mut _q_t27 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "parent")
-        _q_t27 = (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 40.0))
-      else
-        _q_t27 = (dataValue.num 580.0)
-      (dataValue.call_method (ui.lookup s "Math") "min" [_q_t27, (dataValue.call_method (ui.lookup s "Math") "round" [(dataValue.mul (dataValue.num 540.0) (dataValue.get (ui.lookup s "Theme") "pt"))])])
+    mode: 0.0
+    generated: ""
+    strength:
+      value26 = new_obj
+      obj_put value26 "entropy_bits" (num 0.0)
+      obj_put value26 "score" (num 0.0)
+      obj_put value26 "label" (str "")
+      (object value26)
+    ui.value "applyCallback" (nullValue)
+    pwLength: 20.0
+    useLower: true
+    useUpper: true
+    useDigits: true
+    useSymbols: true
+    excludeLookalikes: false
+    customSymbols: ""
+    excludeChars: ""
+    ppWords: 6.0
+    ppSep: "-"
+    ppCase: "title"
+    ppNum: true
+    ppSym: false
+    prGroups: 3.0
+    prGroupLen: 6.0
+    prCap: true
+    prDigit: true
+    isHex: false
+    pinHexLen: 6.0
+    patternText: "W-W-dddd-s"
+    title: "Password Generator"
+    width:
+      value27 = if truthy (ui.lookup s "parent") then (sub (get (ui.lookup s "parent") "width") (num 40.0)) else (num 580.0)
+      (call_method (ui.lookup s "Math") "min" [value27, (call_method (ui.lookup s "Math") "round" [(mul (num 540.0) (get (ui.lookup s "Theme") "pt"))])])
     ui.references "buttons" [1, 2, 3]
-    ui.Widget "PushButton"
-      ui.text "text" "Close"
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "gs") "close" []))
-    ui.Widget "PushButton"
-      ui.text "text" "Copy"
-      ui.live "primary" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "gs") "applyCallback"))
+    PushButton
+      text: "Close"
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "gs") "close" []))
+    PushButton
+      text: "Copy"
+      primary: lnot (get (ui.lookup s "gs") "applyCallback")
       ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "lt") "copySecret" [(dataValue.get (dataValue.lookup context scopeObject locals "gs") "generated"), (dataValue.bool true)])
-        _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "toast") "show" [(dataValue.str "Generated password copied.")])
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "close" [])
-        dataValue.undefined
-    ui.Widget "PushButton"
-      ui.live "visible" fn (s:ui.Scope) -> ui.Value
-        (dataValue.lnot (dataValue.lnot (dataValue.get (ui.lookup s "gs") "applyCallback")))
-      ui.text "text" "Use Password"
-      ui.flag "primary" true
+        locals = rootScope
+        call_method (get (lookup context scopeObject locals "win") "lt") "copySecret" [(get (lookup context scopeObject locals "gs") "generated"), (bool true)]
+        call_method (get (lookup context scopeObject locals "win") "toast") "show" [(str "Generated password copied.")]
+        call_method (lookup context scopeObject locals "gs") "close" []
+        undefined
+    PushButton
+      visible:
+        (lnot (lnot (get (ui.lookup s "gs") "applyCallback")))
+      text: "Use Password"
+      primary: true
       ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "gs") "applyCallback")
-          _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "applyCallback" [(dataValue.get (dataValue.lookup context scopeObject locals "gs") "generated")])
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "close" [])
-        dataValue.undefined
-    ui.Widget "Row"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 6.0
-      ui.Widget "GLabel"
-        ui.text "text" "Presets:"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-      ui.Widget "GButton"
-        ui.flag "flat" false
-        ui.explicit "height"
-        ui.num "height" 22.0
-        ui.text "text" "Strong 24"
-        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "gs") "applyPreset" [(dataValue.str "strong")]))
-      ui.Widget "GButton"
-        ui.flag "flat" false
-        ui.explicit "height"
-        ui.num "height" 22.0
-        ui.text "text" "Safe Web"
-        ui.text "tip" "16 chars, no lookalikes, only !@#\$%"
-        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "gs") "applyPreset" [(dataValue.str "legacy")]))
-      ui.Widget "GButton"
-        ui.flag "flat" false
-        ui.explicit "height"
-        ui.num "height" 22.0
-        ui.text "text" "Passphrase"
-        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "gs") "applyPreset" [(dataValue.str "phrase")]))
-      ui.Widget "GButton"
-        ui.flag "flat" false
-        ui.explicit "height"
-        ui.num "height" 22.0
-        ui.text "text" "Readable"
-        ui.text "tip" "Apple-style syllable groups"
-        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "gs") "applyPreset" [(dataValue.str "apple")]))
-      ui.Widget "GButton"
-        ui.flag "flat" false
-        ui.explicit "height"
-        ui.num "height" 22.0
-        ui.text "text" "6-PIN"
-        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "gs") "applyPreset" [(dataValue.str "pin")]))
-      ui.Widget "GButton"
-        ui.flag "flat" false
-        ui.explicit "height"
-        ui.num "height" 22.0
-        ui.text "text" "256-bit Hex"
-        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "gs") "applyPreset" [(dataValue.str "hex256")]))
-    ui.Widget "Segmented"
-      ui.live "model" fn (s:ui.Scope) -> ui.Value
-        _q_t28 = dataValue.new_obj
-        dataValue.obj_put _q_t28 "text" (dataValue.str "Random")
-        dataValue.obj_put _q_t28 "tip" (dataValue.str "Custom character sets")
-        _q_t29 = dataValue.new_obj
-        dataValue.obj_put _q_t29 "text" (dataValue.str "Passphrase")
-        dataValue.obj_put _q_t29 "tip" (dataValue.str "Diceware memorable words")
-        _q_t30 = dataValue.new_obj
-        dataValue.obj_put _q_t30 "text" (dataValue.str "Readable")
-        dataValue.obj_put _q_t30 "tip" (dataValue.str "Pronounceable syllable groups")
-        _q_t31 = dataValue.new_obj
-        dataValue.obj_put _q_t31 "text" (dataValue.str "PIN / Hex")
-        dataValue.obj_put _q_t31 "tip" (dataValue.str "Numeric PIN or cryptographic hex token")
-        _q_t32 = dataValue.new_obj
-        dataValue.obj_put _q_t32 "text" (dataValue.str "Pattern")
-        dataValue.obj_put _q_t32 "tip" (dataValue.str "Custom template (e.g. W-W-dddd-s)")
-        (dataValue.arr [(dataValue.object _q_t28), (dataValue.object _q_t29), (dataValue.object _q_t30), (dataValue.object _q_t31), (dataValue.object _q_t32)])
-      ui.live "current" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "mode")
+        locals = rootScope
+        if truthy (get (lookup context scopeObject locals "gs") "applyCallback")
+          call_method (lookup context scopeObject locals "gs") "applyCallback" [(get (lookup context scopeObject locals "gs") "generated")]
+        call_method (lookup context scopeObject locals "gs") "close" []
+        undefined
+    Row
+      width: get (ui.lookup s "parent") "width"
+      spacing: 6.0
+      GLabel
+        text: "Presets:"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+      GButton
+        flat: false
+        height: 22.0
+        text: "Strong 24"
+        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "gs") "applyPreset" [(str "strong")]))
+      GButton
+        flat: false
+        height: 22.0
+        text: "Safe Web"
+        tip: "16 chars, no lookalikes, only !@#\$%"
+        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "gs") "applyPreset" [(str "legacy")]))
+      GButton
+        flat: false
+        height: 22.0
+        text: "Passphrase"
+        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "gs") "applyPreset" [(str "phrase")]))
+      GButton
+        flat: false
+        height: 22.0
+        text: "Readable"
+        tip: "Apple-style syllable groups"
+        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "gs") "applyPreset" [(str "apple")]))
+      GButton
+        flat: false
+        height: 22.0
+        text: "6-PIN"
+        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "gs") "applyPreset" [(str "pin")]))
+      GButton
+        flat: false
+        height: 22.0
+        text: "256-bit Hex"
+        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "gs") "applyPreset" [(str "hex256")]))
+    Segmented
+      model:
+        value28 = new_obj
+        obj_put value28 "text" (str "Random")
+        obj_put value28 "tip" (str "Custom character sets")
+        value29 = new_obj
+        obj_put value29 "text" (str "Passphrase")
+        obj_put value29 "tip" (str "Diceware memorable words")
+        value30 = new_obj
+        obj_put value30 "text" (str "Readable")
+        obj_put value30 "tip" (str "Pronounceable syllable groups")
+        value31 = new_obj
+        obj_put value31 "text" (str "PIN / Hex")
+        obj_put value31 "tip" (str "Numeric PIN or cryptographic hex token")
+        value32 = new_obj
+        obj_put value32 "text" (str "Pattern")
+        obj_put value32 "tip" (str "Custom template (e.g. W-W-dddd-s)")
+        (arr [(object value28), (object value29), (object value30), (object value31), (object value32)])
+      current: get (ui.lookup s "gs") "mode"
       ui.on "picked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        dataValue.obj_put locals "i" (dataValue.arg arguments 0)
-        _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "mode" (dataValue.lookup context scopeObject locals "i"))
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-        dataValue.undefined
-    ui.Widget "Rectangle"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        (dataValue.call_method (ui.lookup s "Math") "max" [(dataValue.num 44.0), (dataValue.add (dataValue.get (ui.lookup s "outLbl") "implicitHeight") (dataValue.num 22.0))])
-      ui.live "radius" fn (s:ui.Scope) -> ui.Value
-        (dataValue.sub (dataValue.get (ui.lookup s "Theme") "glassRadius") (dataValue.num 2.0))
-      ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
-      ui.value "width" (dataValue.num 1.0) "border"
-      ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator") "border"
-      ui.Widget "GLabel"
-        ui.id "outLbl"
-        ui.live "left" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "left") "anchors"
-        ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.value "leftMargin" (dataValue.num 12.0) "anchors"
-        ui.value "rightMargin" (dataValue.num 44.0) "anchors"
-        ui.live "family" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "mono") "font"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "title") "font"
-        ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "WrapAnywhere")
-        ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-        ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "generated")
-      ui.Widget "GButton"
-        ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-        ui.value "rightMargin" (dataValue.num 6.0) "anchors"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.text "iconName" "view-refresh"
-        ui.text "tip" "Generate another"
-        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "gs") "regenerate" []))
-    ui.Widget "Row"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 10.0
-      ui.Widget "Rectangle"
-        ui.explicit "width"
-        ui.num "width" 140.0
-        ui.explicit "height"
-        ui.num "height" 6.0
-        ui.num "radius" 3.0
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator")
-        ui.Widget "Rectangle"
-          ui.readonly "sc" "int" (dataValue.num 0.0)
-          ui.live "sc" fn (s:ui.Scope) -> ui.Value
-            mut _q_t34 = (dataValue.get (ui.lookup s "gs") "strength")
-            if not (dataValue.truthy _q_t34)
-              _q_t35 = dataValue.new_obj
-              _q_t34 = (dataValue.object _q_t35)
-            mut _q_t33 = (dataValue.get _q_t34 "score")
-            if not (dataValue.truthy _q_t33)
-              _q_t33 = (dataValue.num 0.0)
-            _q_t33
-          ui.explicit "width"
-          ui.live "width" fn (s:ui.Scope) -> ui.Value
-            (dataValue.mul (dataValue.get (ui.lookup s "parent") "width") (dataValue.call_method (ui.lookup s "Math") "min" [(dataValue.num 1.0), (dataValue.div (dataValue.add (ui.lookup s "sc") (dataValue.num 1.0)) (dataValue.num 5.0))]))
-          ui.explicit "height"
-          ui.live "height" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "height")
-          ui.num "radius" 3.0
-          ui.live "color" fn (s:ui.Scope) -> ui.Value
-            mut _q_t36 = dataValue.undefined
-            if dataValue.truthy (dataValue.ge (ui.lookup s "sc") (dataValue.num 3.0))
-              _q_t36 = (dataValue.get (ui.lookup s "Theme") "good")
+        locals = rootScope
+        obj_put locals "i" (arg arguments 0)
+        set (lookup context scopeObject locals "gs") "mode" (lookup context scopeObject locals "i")
+        call_method (lookup context scopeObject locals "gs") "regenerate" []
+        undefined
+    Rectangle
+      width: get (ui.lookup s "parent") "width"
+      height:
+        (call_method (ui.lookup s "Math") "max" [(num 44.0), (add (get (ui.lookup s "outLbl") "implicitHeight") (num 22.0))])
+      radius:
+        (sub (get (ui.lookup s "Theme") "glassRadius") (num 2.0))
+      color: get (ui.lookup s "Theme") "field"
+      ui.value "width" (num 1.0) "border"
+      border.color: get (ui.lookup s "Theme") "separator"
+      GLabel
+        @id outLbl
+        anchors.left: get (ui.lookup s "parent") "left"
+        anchors.right: get (ui.lookup s "parent") "right"
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        ui.value "leftMargin" (num 12.0) "anchors"
+        ui.value "rightMargin" (num 44.0) "anchors"
+        font.family: get (ui.lookup s "Theme") "mono"
+        font.pixelSize: get (ui.lookup s "Theme") "title"
+        wrapMode: get (ui.lookup s "Text") "WrapAnywhere"
+        elide: get (ui.lookup s "Text") "ElideNone"
+        text: get (ui.lookup s "gs") "generated"
+      GButton
+        anchors.right: get (ui.lookup s "parent") "right"
+        ui.value "rightMargin" (num 6.0) "anchors"
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        iconName: "view-refresh"
+        tip: "Generate another"
+        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "gs") "regenerate" []))
+    Row
+      width: get (ui.lookup s "parent") "width"
+      spacing: 10.0
+      Rectangle
+        width: 140.0
+        height: 6.0
+        radius: 3.0
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        color: get (ui.lookup s "Theme") "separator"
+        Rectangle
+          @readonly sc: int = (num 0.0)
+          sc:
+            value34 = objectOrEmpty (get (ui.lookup s "gs") "strength")
+            value33 = orDefault (get value34 "score") (num 0.0)
+            value33
+          width:
+            (mul (get (ui.lookup s "parent") "width") (call_method (ui.lookup s "Math") "min" [(num 1.0), (div (add (ui.lookup s "sc") (num 1.0)) (num 5.0))]))
+          height: get (ui.lookup s "parent") "height"
+          radius: 3.0
+          color:
+            mut value36 = undefined
+            if truthy (ge (ui.lookup s "sc") (num 3.0))
+              value36 = (get (ui.lookup s "Theme") "good")
             else
-              mut _q_t37 = dataValue.undefined
-              if dataValue.truthy (dataValue.seq (ui.lookup s "sc") (dataValue.num 2.0))
-                _q_t37 = (dataValue.str "#ffd60a")
-              else
-                _q_t37 = (dataValue.get (ui.lookup s "Theme") "danger")
-              _q_t36 = _q_t37
-            _q_t36
-      ui.Widget "GLabel"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-        ui.live "text" fn (s:ui.Scope) -> ui.Value
-          mut _q_t39 = (dataValue.get (ui.lookup s "gs") "strength")
-          if not (dataValue.truthy _q_t39)
-            _q_t40 = dataValue.new_obj
-            _q_t39 = (dataValue.object _q_t40)
-          mut _q_t38 = (dataValue.get _q_t39 "label")
-          if not (dataValue.truthy _q_t38)
-            _q_t38 = (dataValue.str "")
-          mut _q_t42 = (dataValue.get (ui.lookup s "gs") "strength")
-          if not (dataValue.truthy _q_t42)
-            _q_t43 = dataValue.new_obj
-            _q_t42 = (dataValue.object _q_t43)
-          mut _q_t41 = (dataValue.get _q_t42 "entropy_bits")
-          if not (dataValue.truthy _q_t41)
-            _q_t41 = (dataValue.num 0.0)
-          (dataValue.add (dataValue.add (dataValue.add _q_t38 (dataValue.str " · ")) (dataValue.call_method (ui.lookup s "Math") "round" [_q_t41])) (dataValue.str " bits of entropy"))
-    ui.Widget "Column"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.seq (dataValue.get (ui.lookup s "gs") "mode") (dataValue.num 0.0))
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 8.0
-      ui.Widget "Row"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 10.0
-        ui.Widget "GLabel"
-          ui.live "text" fn (s:ui.Scope) -> ui.Value
-            (dataValue.add (dataValue.str "Length: ") (dataValue.get (ui.lookup s "gs") "pwLength"))
-          ui.explicit "width"
-          ui.num "width" 90.0
-          ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Slider"
-          ui.explicit "width"
-          ui.live "width" fn (s:ui.Scope) -> ui.Value
-            (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 100.0))
-          ui.num "from" 6.0
-          ui.num "to" 128.0
-          ui.num "stepSize" 1.0
-          ui.live "value" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "pwLength")
+              value37 = if truthy (seq (ui.lookup s "sc") (num 2.0)) then (str "#ffd60a") else (get (ui.lookup s "Theme") "danger")
+              value36 = value37
+            value36
+      GLabel
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+        text:
+          value39 = objectOrEmpty (get (ui.lookup s "gs") "strength")
+          value38 = orDefault (get value39 "label") (str "")
+          value42 = objectOrEmpty (get (ui.lookup s "gs") "strength")
+          value41 = orDefault (get value42 "entropy_bits") (num 0.0)
+          (add (add (add value38 (str " · ")) (call_method (ui.lookup s "Math") "round" [value41])) (str " bits of entropy"))
+    Column
+      visible: seq (get (ui.lookup s "gs") "mode") (num 0.0)
+      width: get (ui.lookup s "parent") "width"
+      spacing: 8.0
+      Row
+        width: get (ui.lookup s "parent") "width"
+        spacing: 10.0
+        GLabel
+          text:
+            (add (str "Length: ") (get (ui.lookup s "gs") "pwLength"))
+          width: 90.0
+          anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Slider
+          width:
+            (sub (get (ui.lookup s "parent") "width") (num 100.0))
+          from: 6.0
+          to: 128.0
+          stepSize: 1.0
+          value: get (ui.lookup s "gs") "pwLength"
           ui.on "moved" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "pwLength" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "round" [(dataValue.lookup context scopeObject locals "value")]))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-      ui.Widget "Grid"
-        ui.num "columns" 2.0
-        ui.num "columnSpacing" 20.0
-        ui.num "rowSpacing" 8.0
-        ui.Widget "Row"
-          ui.num "spacing" 8.0
-          ui.Widget "GSwitch"
-            ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "useLower")
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "pwLength" (call_method (lookup context scopeObject locals "Math") "round" [(lookup context scopeObject locals "value")])
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+      Grid
+        columns: 2.0
+        columnSpacing: 20.0
+        rowSpacing: 8.0
+        Row
+          spacing: 8.0
+          GSwitch
+            checked: get (ui.lookup s "gs") "useLower"
             ui.on "toggled" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "useLower" (dataValue.lookup context scopeObject locals "checked"))
-              _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-              dataValue.undefined
-          ui.Widget "GLabel"
-            ui.text "text" "a–z Lowercase"
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Row"
-          ui.num "spacing" 8.0
-          ui.Widget "GSwitch"
-            ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "useUpper")
+              locals = rootScope
+              set (lookup context scopeObject locals "gs") "useLower" (lookup context scopeObject locals "checked")
+              call_method (lookup context scopeObject locals "gs") "regenerate" []
+              undefined
+          GLabel
+            text: "a–z Lowercase"
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Row
+          spacing: 8.0
+          GSwitch
+            checked: get (ui.lookup s "gs") "useUpper"
             ui.on "toggled" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "useUpper" (dataValue.lookup context scopeObject locals "checked"))
-              _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-              dataValue.undefined
-          ui.Widget "GLabel"
-            ui.text "text" "A–Z Uppercase"
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Row"
-          ui.num "spacing" 8.0
-          ui.Widget "GSwitch"
-            ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "useDigits")
+              locals = rootScope
+              set (lookup context scopeObject locals "gs") "useUpper" (lookup context scopeObject locals "checked")
+              call_method (lookup context scopeObject locals "gs") "regenerate" []
+              undefined
+          GLabel
+            text: "A–Z Uppercase"
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Row
+          spacing: 8.0
+          GSwitch
+            checked: get (ui.lookup s "gs") "useDigits"
             ui.on "toggled" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "useDigits" (dataValue.lookup context scopeObject locals "checked"))
-              _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-              dataValue.undefined
-          ui.Widget "GLabel"
-            ui.text "text" "0–9 Digits"
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Row"
-          ui.num "spacing" 8.0
-          ui.Widget "GSwitch"
-            ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "useSymbols")
+              locals = rootScope
+              set (lookup context scopeObject locals "gs") "useDigits" (lookup context scopeObject locals "checked")
+              call_method (lookup context scopeObject locals "gs") "regenerate" []
+              undefined
+          GLabel
+            text: "0–9 Digits"
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Row
+          spacing: 8.0
+          GSwitch
+            checked: get (ui.lookup s "gs") "useSymbols"
             ui.on "toggled" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "useSymbols" (dataValue.lookup context scopeObject locals "checked"))
-              _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-              dataValue.undefined
-          ui.Widget "GLabel"
-            ui.text "text" "!@# Symbols"
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Row"
-          ui.num "spacing" 8.0
-          ui.Widget "GSwitch"
-            ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "excludeLookalikes")
+              locals = rootScope
+              set (lookup context scopeObject locals "gs") "useSymbols" (lookup context scopeObject locals "checked")
+              call_method (lookup context scopeObject locals "gs") "regenerate" []
+              undefined
+          GLabel
+            text: "!@# Symbols"
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Row
+          spacing: 8.0
+          GSwitch
+            checked: get (ui.lookup s "gs") "excludeLookalikes"
             ui.on "toggled" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "excludeLookalikes" (dataValue.lookup context scopeObject locals "checked"))
-              _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-              dataValue.undefined
-          ui.Widget "GLabel"
-            ui.text "text" "Avoid lookalikes (0O1lI)"
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-      ui.Widget "Row"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 8.0
-        ui.Widget "GField"
-          ui.explicit "width"
-          ui.live "width" fn (s:ui.Scope) -> ui.Value
-            (dataValue.div (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 8.0)) (dataValue.num 2.0))
-          ui.live "family" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "mono") "font"
-          ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "customSymbols")
-          ui.text "placeholderText" "Custom symbols (blank = all)"
+              locals = rootScope
+              set (lookup context scopeObject locals "gs") "excludeLookalikes" (lookup context scopeObject locals "checked")
+              call_method (lookup context scopeObject locals "gs") "regenerate" []
+              undefined
+          GLabel
+            text: "Avoid lookalikes (0O1lI)"
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+      Row
+        width: get (ui.lookup s "parent") "width"
+        spacing: 8.0
+        GField
+          width:
+            (div (sub (get (ui.lookup s "parent") "width") (num 8.0)) (num 2.0))
+          font.family: get (ui.lookup s "Theme") "mono"
+          text: get (ui.lookup s "gs") "customSymbols"
+          placeholderText: "Custom symbols (blank = all)"
           ui.on "textChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "customSymbols" (dataValue.lookup context scopeObject locals "text"))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-        ui.Widget "GField"
-          ui.explicit "width"
-          ui.live "width" fn (s:ui.Scope) -> ui.Value
-            (dataValue.div (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 8.0)) (dataValue.num 2.0))
-          ui.live "family" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "mono") "font"
-          ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "excludeChars")
-          ui.text "placeholderText" "Exclude chars (e.g. \"'\\)"
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "customSymbols" (lookup context scopeObject locals "text")
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+        GField
+          width:
+            (div (sub (get (ui.lookup s "parent") "width") (num 8.0)) (num 2.0))
+          font.family: get (ui.lookup s "Theme") "mono"
+          text: get (ui.lookup s "gs") "excludeChars"
+          placeholderText: "Exclude chars (e.g. \"'\\)"
           ui.on "textChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "excludeChars" (dataValue.lookup context scopeObject locals "text"))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-    ui.Widget "Column"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.seq (dataValue.get (ui.lookup s "gs") "mode") (dataValue.num 1.0))
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 8.0
-      ui.Widget "Row"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 10.0
-        ui.Widget "GLabel"
-          ui.live "text" fn (s:ui.Scope) -> ui.Value
-            (dataValue.add (dataValue.str "Words: ") (dataValue.get (ui.lookup s "gs") "ppWords"))
-          ui.explicit "width"
-          ui.num "width" 90.0
-          ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Slider"
-          ui.explicit "width"
-          ui.live "width" fn (s:ui.Scope) -> ui.Value
-            (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 100.0))
-          ui.num "from" 3.0
-          ui.num "to" 14.0
-          ui.num "stepSize" 1.0
-          ui.live "value" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "ppWords")
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "excludeChars" (lookup context scopeObject locals "text")
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+    Column
+      visible: seq (get (ui.lookup s "gs") "mode") (num 1.0)
+      width: get (ui.lookup s "parent") "width"
+      spacing: 8.0
+      Row
+        width: get (ui.lookup s "parent") "width"
+        spacing: 10.0
+        GLabel
+          text:
+            (add (str "Words: ") (get (ui.lookup s "gs") "ppWords"))
+          width: 90.0
+          anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Slider
+          width:
+            (sub (get (ui.lookup s "parent") "width") (num 100.0))
+          from: 3.0
+          to: 14.0
+          stepSize: 1.0
+          value: get (ui.lookup s "gs") "ppWords"
           ui.on "moved" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "ppWords" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "round" [(dataValue.lookup context scopeObject locals "value")]))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-      ui.Widget "Row"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 10.0
-        ui.Widget "GLabel"
-          ui.text "text" "Separator:"
-          ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "GField"
-          ui.explicit "width"
-          ui.num "width" 64.0
-          ui.live "family" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "mono") "font"
-          ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "ppSep")
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "ppWords" (call_method (lookup context scopeObject locals "Math") "round" [(lookup context scopeObject locals "value")])
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+      Row
+        width: get (ui.lookup s "parent") "width"
+        spacing: 10.0
+        GLabel
+          text: "Separator:"
+          anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        GField
+          width: 64.0
+          font.family: get (ui.lookup s "Theme") "mono"
+          text: get (ui.lookup s "gs") "ppSep"
           ui.on "textChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "ppSep" (dataValue.lookup context scopeObject locals "text"))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-        ui.Widget "GLabel"
-          ui.text "text" "Case:"
-          ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "GButton"
-          ui.flag "flat" false
-          ui.explicit "height"
-          ui.num "height" 24.0
-          ui.text "text" "Title"
-          ui.live "checked" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (ui.lookup s "gs") "ppCase") (dataValue.str "title"))
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "ppSep" (lookup context scopeObject locals "text")
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+        GLabel
+          text: "Case:"
+          anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        GButton
+          flat: false
+          height: 24.0
+          text: "Title"
+          checked:
+            (seq (get (ui.lookup s "gs") "ppCase") (str "title"))
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "ppCase" (dataValue.str "title"))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-        ui.Widget "GButton"
-          ui.flag "flat" false
-          ui.explicit "height"
-          ui.num "height" 24.0
-          ui.text "text" "lower"
-          ui.live "checked" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (ui.lookup s "gs") "ppCase") (dataValue.str "lower"))
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "ppCase" (str "title")
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+        GButton
+          flat: false
+          height: 24.0
+          text: "lower"
+          checked:
+            (seq (get (ui.lookup s "gs") "ppCase") (str "lower"))
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "ppCase" (dataValue.str "lower"))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-        ui.Widget "GButton"
-          ui.flag "flat" false
-          ui.explicit "height"
-          ui.num "height" 24.0
-          ui.text "text" "UPPER"
-          ui.live "checked" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (ui.lookup s "gs") "ppCase") (dataValue.str "upper"))
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "ppCase" (str "lower")
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+        GButton
+          flat: false
+          height: 24.0
+          text: "UPPER"
+          checked:
+            (seq (get (ui.lookup s "gs") "ppCase") (str "upper"))
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "ppCase" (dataValue.str "upper"))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-      ui.Widget "Row"
-        ui.num "spacing" 16.0
-        ui.Widget "Row"
-          ui.num "spacing" 8.0
-          ui.Widget "GSwitch"
-            ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "ppNum")
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "ppCase" (str "upper")
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+      Row
+        spacing: 16.0
+        Row
+          spacing: 8.0
+          GSwitch
+            checked: get (ui.lookup s "gs") "ppNum"
             ui.on "toggled" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "ppNum" (dataValue.lookup context scopeObject locals "checked"))
-              _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-              dataValue.undefined
-          ui.Widget "GLabel"
-            ui.text "text" "Include Number"
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Row"
-          ui.num "spacing" 8.0
-          ui.Widget "GSwitch"
-            ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "ppSym")
+              locals = rootScope
+              set (lookup context scopeObject locals "gs") "ppNum" (lookup context scopeObject locals "checked")
+              call_method (lookup context scopeObject locals "gs") "regenerate" []
+              undefined
+          GLabel
+            text: "Include Number"
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Row
+          spacing: 8.0
+          GSwitch
+            checked: get (ui.lookup s "gs") "ppSym"
             ui.on "toggled" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "ppSym" (dataValue.lookup context scopeObject locals "checked"))
-              _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-              dataValue.undefined
-          ui.Widget "GLabel"
-            ui.text "text" "Include Symbol"
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-    ui.Widget "Column"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.seq (dataValue.get (ui.lookup s "gs") "mode") (dataValue.num 2.0))
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 8.0
-      ui.Widget "Row"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 10.0
-        ui.Widget "GLabel"
-          ui.live "text" fn (s:ui.Scope) -> ui.Value
-            (dataValue.add (dataValue.str "Groups: ") (dataValue.get (ui.lookup s "gs") "prGroups"))
-          ui.explicit "width"
-          ui.num "width" 100.0
-          ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Slider"
-          ui.explicit "width"
-          ui.live "width" fn (s:ui.Scope) -> ui.Value
-            (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 110.0))
-          ui.num "from" 2.0
-          ui.num "to" 6.0
-          ui.num "stepSize" 1.0
-          ui.live "value" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "prGroups")
+              locals = rootScope
+              set (lookup context scopeObject locals "gs") "ppSym" (lookup context scopeObject locals "checked")
+              call_method (lookup context scopeObject locals "gs") "regenerate" []
+              undefined
+          GLabel
+            text: "Include Symbol"
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+    Column
+      visible: seq (get (ui.lookup s "gs") "mode") (num 2.0)
+      width: get (ui.lookup s "parent") "width"
+      spacing: 8.0
+      Row
+        width: get (ui.lookup s "parent") "width"
+        spacing: 10.0
+        GLabel
+          text:
+            (add (str "Groups: ") (get (ui.lookup s "gs") "prGroups"))
+          width: 100.0
+          anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Slider
+          width:
+            (sub (get (ui.lookup s "parent") "width") (num 110.0))
+          from: 2.0
+          to: 6.0
+          stepSize: 1.0
+          value: get (ui.lookup s "gs") "prGroups"
           ui.on "moved" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "prGroups" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "round" [(dataValue.lookup context scopeObject locals "value")]))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-      ui.Widget "Row"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 10.0
-        ui.Widget "GLabel"
-          ui.live "text" fn (s:ui.Scope) -> ui.Value
-            (dataValue.add (dataValue.str "Per Group: ") (dataValue.get (ui.lookup s "gs") "prGroupLen"))
-          ui.explicit "width"
-          ui.num "width" 100.0
-          ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Slider"
-          ui.explicit "width"
-          ui.live "width" fn (s:ui.Scope) -> ui.Value
-            (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 110.0))
-          ui.num "from" 4.0
-          ui.num "to" 8.0
-          ui.num "stepSize" 1.0
-          ui.live "value" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "prGroupLen")
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "prGroups" (call_method (lookup context scopeObject locals "Math") "round" [(lookup context scopeObject locals "value")])
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+      Row
+        width: get (ui.lookup s "parent") "width"
+        spacing: 10.0
+        GLabel
+          text:
+            (add (str "Per Group: ") (get (ui.lookup s "gs") "prGroupLen"))
+          width: 100.0
+          anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Slider
+          width:
+            (sub (get (ui.lookup s "parent") "width") (num 110.0))
+          from: 4.0
+          to: 8.0
+          stepSize: 1.0
+          value: get (ui.lookup s "gs") "prGroupLen"
           ui.on "moved" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "prGroupLen" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "round" [(dataValue.lookup context scopeObject locals "value")]))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-      ui.Widget "Row"
-        ui.num "spacing" 16.0
-        ui.Widget "Row"
-          ui.num "spacing" 8.0
-          ui.Widget "GSwitch"
-            ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "prCap")
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "prGroupLen" (call_method (lookup context scopeObject locals "Math") "round" [(lookup context scopeObject locals "value")])
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+      Row
+        spacing: 16.0
+        Row
+          spacing: 8.0
+          GSwitch
+            checked: get (ui.lookup s "gs") "prCap"
             ui.on "toggled" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "prCap" (dataValue.lookup context scopeObject locals "checked"))
-              _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-              dataValue.undefined
-          ui.Widget "GLabel"
-            ui.text "text" "Capitalize a group"
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Row"
-          ui.num "spacing" 8.0
-          ui.Widget "GSwitch"
-            ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "prDigit")
+              locals = rootScope
+              set (lookup context scopeObject locals "gs") "prCap" (lookup context scopeObject locals "checked")
+              call_method (lookup context scopeObject locals "gs") "regenerate" []
+              undefined
+          GLabel
+            text: "Capitalize a group"
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Row
+          spacing: 8.0
+          GSwitch
+            checked: get (ui.lookup s "gs") "prDigit"
             ui.on "toggled" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "prDigit" (dataValue.lookup context scopeObject locals "checked"))
-              _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-              dataValue.undefined
-          ui.Widget "GLabel"
-            ui.text "text" "Embed a digit"
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-    ui.Widget "Column"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.seq (dataValue.get (ui.lookup s "gs") "mode") (dataValue.num 3.0))
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 8.0
-      ui.Widget "Row"
-        ui.num "spacing" 8.0
-        ui.Widget "GButton"
-          ui.flag "flat" false
-          ui.text "text" "Numeric PIN"
-          ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "gs") "isHex"))
+              locals = rootScope
+              set (lookup context scopeObject locals "gs") "prDigit" (lookup context scopeObject locals "checked")
+              call_method (lookup context scopeObject locals "gs") "regenerate" []
+              undefined
+          GLabel
+            text: "Embed a digit"
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+    Column
+      visible: seq (get (ui.lookup s "gs") "mode") (num 3.0)
+      width: get (ui.lookup s "parent") "width"
+      spacing: 8.0
+      Row
+        spacing: 8.0
+        GButton
+          flat: false
+          text: "Numeric PIN"
+          checked: lnot (get (ui.lookup s "gs") "isHex")
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "isHex" (dataValue.bool false))
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "pinHexLen" (dataValue.num 6.0))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-        ui.Widget "GButton"
-          ui.flag "flat" false
-          ui.text "text" "Hex Key / Token"
-          ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "isHex")
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "isHex" (bool false)
+            set (lookup context scopeObject locals "gs") "pinHexLen" (num 6.0)
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+        GButton
+          flat: false
+          text: "Hex Key / Token"
+          checked: get (ui.lookup s "gs") "isHex"
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "isHex" (dataValue.bool true))
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "pinHexLen" (dataValue.num 64.0))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-      ui.Widget "Row"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 10.0
-        ui.Widget "GLabel"
-          ui.live "text" fn (s:ui.Scope) -> ui.Value
-            mut _q_t44 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (ui.lookup s "gs") "isHex")
-              _q_t44 = (dataValue.str "Hex chars: ")
-            else
-              _q_t44 = (dataValue.str "Digits: ")
-            (dataValue.add _q_t44 (dataValue.get (ui.lookup s "gs") "pinHexLen"))
-          ui.explicit "width"
-          ui.num "width" 110.0
-          ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.Widget "Slider"
-          ui.explicit "width"
-          ui.live "width" fn (s:ui.Scope) -> ui.Value
-            (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 120.0))
-          ui.live "from" fn (s:ui.Scope) -> ui.Value
-            mut _q_t45 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (ui.lookup s "gs") "isHex")
-              _q_t45 = (dataValue.num 16.0)
-            else
-              _q_t45 = (dataValue.num 4.0)
-            _q_t45
-          ui.live "to" fn (s:ui.Scope) -> ui.Value
-            mut _q_t46 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (ui.lookup s "gs") "isHex")
-              _q_t46 = (dataValue.num 128.0)
-            else
-              _q_t46 = (dataValue.num 16.0)
-            _q_t46
-          ui.live "stepSize" fn (s:ui.Scope) -> ui.Value
-            mut _q_t47 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (ui.lookup s "gs") "isHex")
-              _q_t47 = (dataValue.num 8.0)
-            else
-              _q_t47 = (dataValue.num 1.0)
-            _q_t47
-          ui.live "value" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "pinHexLen")
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "isHex" (bool true)
+            set (lookup context scopeObject locals "gs") "pinHexLen" (num 64.0)
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+      Row
+        width: get (ui.lookup s "parent") "width"
+        spacing: 10.0
+        GLabel
+          text:
+            value44 = if truthy (get (ui.lookup s "gs") "isHex") then (str "Hex chars: ") else (str "Digits: ")
+            (add value44 (get (ui.lookup s "gs") "pinHexLen"))
+          width: 110.0
+          anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        Slider
+          width:
+            (sub (get (ui.lookup s "parent") "width") (num 120.0))
+          from:
+            value45 = if truthy (get (ui.lookup s "gs") "isHex") then (num 16.0) else (num 4.0)
+            value45
+          to:
+            value46 = if truthy (get (ui.lookup s "gs") "isHex") then (num 128.0) else (num 16.0)
+            value46
+          stepSize:
+            value47 = if truthy (get (ui.lookup s "gs") "isHex") then (num 8.0) else (num 1.0)
+            value47
+          value: get (ui.lookup s "gs") "pinHexLen"
           ui.on "moved" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "pinHexLen" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "round" [(dataValue.lookup context scopeObject locals "value")]))
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-            dataValue.undefined
-    ui.Widget "Column"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.seq (dataValue.get (ui.lookup s "gs") "mode") (dataValue.num 4.0))
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 6.0
-      ui.Widget "GLabel"
-        ui.text "text" "Pattern Template"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-      ui.Widget "GField"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.live "family" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "mono") "font"
-        ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "gs") "patternText")
-        ui.text "placeholderText" "e.g. W-W-dddd-s or Aaaa-dddd-ssss"
+            locals = rootScope
+            set (lookup context scopeObject locals "gs") "pinHexLen" (call_method (lookup context scopeObject locals "Math") "round" [(lookup context scopeObject locals "value")])
+            call_method (lookup context scopeObject locals "gs") "regenerate" []
+            undefined
+    Column
+      visible: seq (get (ui.lookup s "gs") "mode") (num 4.0)
+      width: get (ui.lookup s "parent") "width"
+      spacing: 6.0
+      GLabel
+        text: "Pattern Template"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+      GField
+        width: get (ui.lookup s "parent") "width"
+        font.family: get (ui.lookup s "Theme") "mono"
+        text: get (ui.lookup s "gs") "patternText"
+        placeholderText: "e.g. W-W-dddd-s or Aaaa-dddd-ssss"
         ui.on "textChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-          locals = dataValue.rootScope
-          _ = (dataValue.set (dataValue.lookup context scopeObject locals "gs") "patternText" (dataValue.lookup context scopeObject locals "text"))
-          _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "gs") "regenerate" [])
-          dataValue.undefined
-      ui.Widget "GLabel"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgTertiary")
-        ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-        ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-        ui.text "text" "a=lower  A=upper  l=letter  d=digit  s=safe symbol  S=symbol  h/H=hex  c=consonant  v=vowel  w=word  W=Word  *=any  \\x=literal"
+          locals = rootScope
+          set (lookup context scopeObject locals "gs") "patternText" (lookup context scopeObject locals "text")
+          call_method (lookup context scopeObject locals "gs") "regenerate" []
+          undefined
+      GLabel
+        width: get (ui.lookup s "parent") "width"
+        font.pixelSize: get (ui.lookup s "Theme") "caption"
+        color: get (ui.lookup s "Theme") "fgTertiary"
+        wrapMode: get (ui.lookup s "Text") "Wrap"
+        elide: get (ui.lookup s "Text") "ElideNone"
+        text: "a=lower  A=upper  l=letter  d=digit  s=safe symbol  S=symbol  h/H=hex  c=consonant  v=vowel  w=word  W=Word  *=any  \\x=literal"
 
 pub def register -> ()
   ui_items.init

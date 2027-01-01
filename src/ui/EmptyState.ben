@@ -1,60 +1,56 @@
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import str, undefined, truthy, sub, get, num, call_method, mul
+from ui_values import sne
 
 
 pub def build_EmptyState buildRequest:ui_core.BuildReq -> i64
   ui.mount "EmptyState" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Item"
-    ui.id "es"
-    ui.property "icon" "string" (dataValue.str "")
-    ui.property "title" "string" (dataValue.str "")
-    ui.property "detail" "string" (dataValue.str "")
-    ui.text "icon" "dialog-password"
-    ui.text "title" ""
-    ui.text "detail" ""
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      mut _q_t0 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "parent")
-        _q_t0 = (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 40.0))
+  Item
+    @id es
+    @property icon: string = (str "")
+    @property title: string = (str "")
+    @property detail: string = (str "")
+    icon: "dialog-password"
+    title: ""
+    detail: ""
+    width:
+      mut value0 = undefined
+      if truthy (ui.lookup s "parent")
+        value0 = (sub (get (ui.lookup s "parent") "width") (num 40.0))
       else
-        _q_t0 = (dataValue.num 320.0)
-      (dataValue.call_method (ui.lookup s "Math") "min" [_q_t0, (dataValue.call_method (ui.lookup s "Math") "round" [(dataValue.mul (dataValue.num 320.0) (dataValue.get (ui.lookup s "Theme") "pt"))])])
-    ui.explicit "height"
-    ui.live "height" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "col") "implicitHeight")
-    ui.Widget "Column"
-      ui.id "col"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 8.0
-      ui.Widget "GIcon"
-        ui.live "horizontalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "horizontalCenter") "anchors"
-        ui.live "name" fn (s:ui.Scope) -> ui.Value
-          (dataValue.call_method (ui.lookup s "Theme") "glyph" [(dataValue.get (ui.lookup s "es") "icon")])
-        ui.live "tint" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgTertiary")
-        ui.num "size" 36.0
-      ui.Widget "GLabel"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.live "horizontalAlignment" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "AlignHCenter")
-        ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "es") "title")
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "title") "font"
-        ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-      ui.Widget "GLabel"
-        ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.sne (dataValue.get (ui.lookup s "es") "detail") (dataValue.str ""))
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.live "horizontalAlignment" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "AlignHCenter")
-        ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-        ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgTertiary")
-        ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "es") "detail")
+        value0 = (num 320.0)
+      (call_method (ui.lookup s "Math") "min" [value0, (call_method (ui.lookup s "Math") "round" [(mul (num 320.0) (get (ui.lookup s "Theme") "pt"))])])
+    height: get (ui.lookup s "col") "implicitHeight"
+    Column
+      @id col
+      width: get (ui.lookup s "parent") "width"
+      spacing: 8.0
+      GIcon
+        anchors.horizontalCenter: get (ui.lookup s "parent") "horizontalCenter"
+        name:
+          (call_method (ui.lookup s "Theme") "glyph" [(get (ui.lookup s "es") "icon")])
+        tint: get (ui.lookup s "Theme") "fgTertiary"
+        size: 36.0
+      GLabel
+        width: get (ui.lookup s "parent") "width"
+        horizontalAlignment: get (ui.lookup s "Text") "AlignHCenter"
+        text: get (ui.lookup s "es") "title"
+        font.pixelSize: get (ui.lookup s "Theme") "title"
+        font.weight: get (ui.lookup s "Font") "DemiBold"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+      GLabel
+        visible: sne (get (ui.lookup s "es") "detail") (str "")
+        width: get (ui.lookup s "parent") "width"
+        horizontalAlignment: get (ui.lookup s "Text") "AlignHCenter"
+        wrapMode: get (ui.lookup s "Text") "Wrap"
+        elide: get (ui.lookup s "Text") "ElideNone"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgTertiary"
+        text: get (ui.lookup s "es") "detail"
 
 pub def register -> ()
   ui_items.init

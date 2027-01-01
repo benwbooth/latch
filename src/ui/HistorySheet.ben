@@ -1,475 +1,422 @@
+from ui_values import objectOrEmpty
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, obj_put, arg, assign, lookup, num, new_obj
+from ui_values import object, invoke, undefined, add, get, truthy, seq, sub
+from ui_values import str, bool, set, get_idx, call_method, set_idx, lnot, nullValue
+from ui_values import arr, mul, gt, Call, childScope, fun
 
 
-pub def openEntry context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  dataValue.obj_put locals "value" (dataValue.arg arguments 0)
-  _ = (dataValue.assign context scopeObject locals "entry" (dataValue.lookup context scopeObject locals "value"))
-  _ = (dataValue.assign context scopeObject locals "selectedVersion" (dataValue.num 0.0))
-  _q_t0 = dataValue.new_obj
-  _ = (dataValue.assign context scopeObject locals "revealed" (dataValue.object _q_t0))
-  _ = (dataValue.invoke context scopeObject locals "open" [])
-  dataValue.undefined
+pub def openEntry context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  obj_put locals "value" (arg arguments 0)
+  assign context scopeObject locals "entry" (lookup context scopeObject locals "value")
+  assign context scopeObject locals "selectedVersion" (num 0.0)
+  value0 = new_obj
+  assign context scopeObject locals "revealed" (object value0)
+  invoke context scopeObject locals "open" []
+  undefined
 
-pub def Rectangle_value_height context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.add (dataValue.get (dataValue.lookup context scopeObject locals "versionText") "implicitHeight") (dataValue.num 20.0))
+pub def Rectangle_value_height context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (add (get (lookup context scopeObject locals "versionText") "implicitHeight") (num 20.0))
 
-pub def Rectangle_value_color context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t1 = dataValue.undefined
-  if dataValue.truthy (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "history") "selectedVersion") (dataValue.lookup context scopeObject locals "index"))
-    _q_t1 = (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "accent")
-  else
-    _q_t1 = (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "field")
-  _q_t1
+pub def Rectangle_value_color context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value1 = if truthy (seq (get (lookup context scopeObject locals "history") "selectedVersion") (lookup context scopeObject locals "index")) then (get (lookup context scopeObject locals "Theme") "accent") else (get (lookup context scopeObject locals "Theme") "field")
+  value1
 
-pub def versionText_value_width context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.sub (dataValue.get (dataValue.lookup context scopeObject locals "parent") "width") (dataValue.num 20.0))
+pub def versionText_value_width context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (sub (get (lookup context scopeObject locals "parent") "width") (num 20.0))
 
-pub def GLabel_value_text context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t2 = (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "modified")
-  if not (dataValue.truthy _q_t2)
-    _q_t2 = (dataValue.str "Previous version")
-  _q_t2
+pub def GLabel_value_text context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value2 = orDefault (get (lookup context scopeObject locals "modelData") "modified") (str "Previous version")
+  value2
 
-pub def GLabel_value_text2 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t3 = (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "title")
-  if not (dataValue.truthy _q_t3)
-    _q_t3 = (dataValue.str "Untitled")
-  _q_t3
+pub def GLabel_value_text2 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value3 = orDefault (get (lookup context scopeObject locals "modelData") "title") (str "Untitled")
+  value3
 
 pub def buildRectangle_delegate buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Rectangle"
-    ui.property "modelData" "var" (dataValue.undefined)
-    ui.property "index" "int" (dataValue.num 0.0)
-    ui.explicit "width"
-    ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "versionList") "width")
-    ui.explicit "height"
+  Rectangle
+    @property modelData: var = (undefined)
+    @property index: int = (num 0.0)
+    width: get (ui.lookup s "versionList") "width"
     ui.bind "height" Rectangle_value_height
-    ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "radius")
+    radius: get (ui.lookup s "Theme") "radius"
     ui.bind "color" Rectangle_value_color
-    ui.Widget "Column"
-      ui.id "versionText"
-      ui.num "x" 10.0
-      ui.num "y" 10.0
-      ui.explicit "width"
+    Column
+      @id versionText
+      x: 10.0
+      y: 10.0
       ui.bind "width" versionText_value_width
-      ui.num "spacing" 4.0
-      ui.Widget "GLabel"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
+      spacing: 4.0
+      GLabel
+        width: get (ui.lookup s "parent") "width"
         ui.bind "text" GLabel_value_text
-        ui.value "bold" (dataValue.bool true) "font"
-        ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-        ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-      ui.Widget "GLabel"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
+        ui.value "bold" (bool true) "font"
+        wrapMode: get (ui.lookup s "Text") "Wrap"
+        elide: get (ui.lookup s "Text") "ElideNone"
+      GLabel
+        width: get (ui.lookup s "parent") "width"
         ui.bind "text" GLabel_value_text2
-        ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-        ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-    ui.Widget "MouseArea"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "history") "selectedVersion" (ui.lookup s "index")))
+        wrapMode: get (ui.lookup s "Text") "Wrap"
+        elide: get (ui.lookup s "Text") "ElideNone"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+    MouseArea
+      anchors.fill: ui.lookup s "parent"
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "history") "selectedVersion" (ui.lookup s "index")))
 
-pub def Rectangle_value_height2 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.add (dataValue.get (dataValue.lookup context scopeObject locals "fieldContent") "implicitHeight") (dataValue.num 20.0))
+pub def Rectangle_value_height2 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (add (get (lookup context scopeObject locals "fieldContent") "implicitHeight") (num 20.0))
 
-pub def fieldContent_value_width context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.sub (dataValue.get (dataValue.lookup context scopeObject locals "parent") "width") (dataValue.num 20.0))
+pub def fieldContent_value_width context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (sub (get (lookup context scopeObject locals "parent") "width") (num 20.0))
 
-pub def GLabel_value_width context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t4 = dataValue.undefined
-  if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "reveal") "visible")
-    _q_t4 = (dataValue.add (dataValue.get (dataValue.lookup context scopeObject locals "reveal") "width") (dataValue.num 6.0))
+pub def GLabel_value_width context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value4 = if truthy (get (lookup context scopeObject locals "reveal") "visible") then (add (get (lookup context scopeObject locals "reveal") "width") (num 6.0)) else (num 0.0)
+  (sub (sub (sub (get (lookup context scopeObject locals "parent") "width") (get (lookup context scopeObject locals "copy") "width")) value4) (num 6.0))
+
+pub def reveal_value_visible context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (seq (get (lookup context scopeObject locals "modelData") "protected") (bool true))
+
+pub def reveal_value_text context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value5 = if truthy (get_idx (get (lookup context scopeObject locals "history") "revealed") (lookup context scopeObject locals "index")) then (str "Hide") else (str "Show")
+  value5
+
+pub def reveal_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  value6 = new_obj
+  obj_put locals "next" (call_method (lookup context scopeObject locals "Object") "assign" [(object value6), (get (lookup context scopeObject locals "history") "revealed")])
+  set_idx (lookup context scopeObject locals "next") (lookup context scopeObject locals "index") (lnot (get_idx (lookup context scopeObject locals "next") (lookup context scopeObject locals "index")))
+  set (lookup context scopeObject locals "history") "revealed" (lookup context scopeObject locals "next")
+  undefined
+
+pub def copy_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  value7 = orDefault (get (lookup context scopeObject locals "modelData") "value") (str "")
+  call_method (get (lookup context scopeObject locals "win") "lt") "copySecret" [value7, (seq (get (lookup context scopeObject locals "modelData") "protected") (bool true))]
+  undefined
+
+pub def histVal_value_height context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (call_method (lookup context scopeObject locals "Math") "max" [(num 24.0), (lookup context scopeObject locals "contentHeight")])
+
+pub def histVal_value_text context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  mut value8 = (get (lookup context scopeObject locals "modelData") "protected")
+  if truthy value8
+    value8 = (lnot (get_idx (get (lookup context scopeObject locals "history") "revealed") (lookup context scopeObject locals "index")))
+  mut value9 = undefined
+  if truthy value8
+    value9 = (str "••••••••••••")
   else
-    _q_t4 = (dataValue.num 0.0)
-  (dataValue.sub (dataValue.sub (dataValue.sub (dataValue.get (dataValue.lookup context scopeObject locals "parent") "width") (dataValue.get (dataValue.lookup context scopeObject locals "copy") "width")) _q_t4) (dataValue.num 6.0))
+    value10 = orDefault (get (lookup context scopeObject locals "modelData") "value") (str "(empty)")
+    value9 = value10
+  value9
 
-pub def reveal_value_visible context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "protected") (dataValue.bool true))
+pub def TapHandler_tapped context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  obj_put locals "point" (arg arguments 0)
+  (call_method (lookup context scopeObject locals "histMenu") "popup" [(lookup context scopeObject locals "histVal"), (get (get (lookup context scopeObject locals "point") "position") "x"), (get (get (lookup context scopeObject locals "point") "position") "y")])
 
-pub def reveal_value_text context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t5 = dataValue.undefined
-  if dataValue.truthy (dataValue.get_idx (dataValue.get (dataValue.lookup context scopeObject locals "history") "revealed") (dataValue.lookup context scopeObject locals "index"))
-    _q_t5 = (dataValue.str "Hide")
-  else
-    _q_t5 = (dataValue.str "Show")
-  _q_t5
+pub def histMenu_value_masked context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  mut value11 = (seq (get (lookup context scopeObject locals "modelData") "protected") (bool true))
+  if truthy value11
+    value11 = (lnot (get_idx (get (lookup context scopeObject locals "history") "revealed") (lookup context scopeObject locals "index")))
+  value11
 
-pub def reveal_clicked context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  _q_t6 = dataValue.new_obj
-  dataValue.obj_put locals "next" (dataValue.call_method (dataValue.lookup context scopeObject locals "Object") "assign" [(dataValue.object _q_t6), (dataValue.get (dataValue.lookup context scopeObject locals "history") "revealed")])
-  _ = (dataValue.set_idx (dataValue.lookup context scopeObject locals "next") (dataValue.lookup context scopeObject locals "index") (dataValue.lnot (dataValue.get_idx (dataValue.lookup context scopeObject locals "next") (dataValue.lookup context scopeObject locals "index"))))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "history") "revealed" (dataValue.lookup context scopeObject locals "next"))
-  dataValue.undefined
+pub def histMenu_value_secretCopy context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (seq (get (lookup context scopeObject locals "modelData") "protected") (bool true))
 
-pub def copy_clicked context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t7 = (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "value")
-  if not (dataValue.truthy _q_t7)
-    _q_t7 = (dataValue.str "")
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "lt") "copySecret" [_q_t7, (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "protected") (dataValue.bool true))])
-  dataValue.undefined
+pub def histMenu_value_copyAllLabel context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (add (str "Copy ") (get (lookup context scopeObject locals "modelData") "key"))
 
-pub def histVal_value_height context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "max" [(dataValue.num 24.0), (dataValue.lookup context scopeObject locals "contentHeight")])
-
-pub def histVal_value_text context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t8 = (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "protected")
-  if dataValue.truthy _q_t8
-    _q_t8 = (dataValue.lnot (dataValue.get_idx (dataValue.get (dataValue.lookup context scopeObject locals "history") "revealed") (dataValue.lookup context scopeObject locals "index")))
-  mut _q_t9 = dataValue.undefined
-  if dataValue.truthy _q_t8
-    _q_t9 = (dataValue.str "••••••••••••")
-  else
-    mut _q_t10 = (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "value")
-    if not (dataValue.truthy _q_t10)
-      _q_t10 = (dataValue.str "(empty)")
-    _q_t9 = _q_t10
-  _q_t9
-
-pub def TapHandler_tapped context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  dataValue.obj_put locals "point" (dataValue.arg arguments 0)
-  (dataValue.call_method (dataValue.lookup context scopeObject locals "histMenu") "popup" [(dataValue.lookup context scopeObject locals "histVal"), (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "point") "position") "x"), (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "point") "position") "y")])
-
-pub def histMenu_value_masked context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t11 = (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "protected") (dataValue.bool true))
-  if dataValue.truthy _q_t11
-    _q_t11 = (dataValue.lnot (dataValue.get_idx (dataValue.get (dataValue.lookup context scopeObject locals "history") "revealed") (dataValue.lookup context scopeObject locals "index")))
-  _q_t11
-
-pub def histMenu_value_secretCopy context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "protected") (dataValue.bool true))
-
-pub def histMenu_value_copyAllLabel context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.add (dataValue.str "Copy ") (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "key"))
-
-pub def histMenu_value_copyAllValue context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t12 = (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "value")
-  if not (dataValue.truthy _q_t12)
-    _q_t12 = (dataValue.str "")
-  _q_t12
+pub def histMenu_value_copyAllValue context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value12 = orDefault (get (lookup context scopeObject locals "modelData") "value") (str "")
+  value12
 
 pub def buildRectangle_delegate2 buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view2
 
 def view2 -> ui.Entry
-  ui.Widget "Rectangle"
-    ui.property "modelData" "var" (dataValue.undefined)
-    ui.property "index" "int" (dataValue.num 0.0)
-    ui.explicit "width"
-    ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "fieldColumn") "width")
-    ui.explicit "height"
+  Rectangle
+    @property modelData: var = (undefined)
+    @property index: int = (num 0.0)
+    width: get (ui.lookup s "fieldColumn") "width"
     ui.bind "height" Rectangle_value_height2
-    ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "radius")
-    ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
-    ui.Widget "Column"
-      ui.id "fieldContent"
-      ui.num "x" 10.0
-      ui.num "y" 10.0
-      ui.explicit "width"
+    radius: get (ui.lookup s "Theme") "radius"
+    color: get (ui.lookup s "Theme") "field"
+    Column
+      @id fieldContent
+      x: 10.0
+      y: 10.0
       ui.bind "width" fieldContent_value_width
-      ui.num "spacing" 6.0
-      ui.Widget "Row"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 6.0
-        ui.Widget "GLabel"
-          ui.explicit "width"
+      spacing: 6.0
+      Row
+        width: get (ui.lookup s "parent") "width"
+        spacing: 6.0
+        GLabel
           ui.bind "width" GLabel_value_width
-          ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "modelData") "key")
-          ui.value "bold" (dataValue.bool true) "font"
-          ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-          ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-        ui.Widget "GButton"
-          ui.id "reveal"
+          text: get (ui.lookup s "modelData") "key"
+          ui.value "bold" (bool true) "font"
+          wrapMode: get (ui.lookup s "Text") "Wrap"
+          elide: get (ui.lookup s "Text") "ElideNone"
+        GButton
+          @id reveal
           ui.bind "visible" reveal_value_visible
           ui.bind "text" reveal_value_text
           ui.on "clicked" reveal_clicked
-        ui.Widget "GButton"
-          ui.id "copy"
-          ui.text "text" "Copy"
+        GButton
+          @id copy
+          text: "Copy"
           ui.on "clicked" copy_clicked
-      ui.Widget "TextArea"
-        ui.id "histVal"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.explicit "height"
+      TextArea
+        @id histVal
+        width: get (ui.lookup s "parent") "width"
         ui.bind "height" histVal_value_height
-        ui.num "padding" 0.0
-        ui.flag "readOnly" true
-        ui.flag "selectByMouse" true
-        ui.flag "persistentSelection" true
-        ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "TextEdit") "Wrap")
-        ui.live "renderType" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "NativeRendering")
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fg")
-        ui.live "selectionColor" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "accent")
-        ui.live "selectedTextColor" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "accentText")
-        ui.live "family" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "mono") "font"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "body") "font"
-        ui.live "textFormat" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "TextEdit") "PlainText")
+        padding: 0.0
+        readOnly: true
+        selectByMouse: true
+        persistentSelection: true
+        wrapMode: get (ui.lookup s "TextEdit") "Wrap"
+        renderType: get (ui.lookup s "Text") "NativeRendering"
+        color: get (ui.lookup s "Theme") "fg"
+        selectionColor: get (ui.lookup s "Theme") "accent"
+        selectedTextColor: get (ui.lookup s "Theme") "accentText"
+        font.family: get (ui.lookup s "Theme") "mono"
+        font.pixelSize: get (ui.lookup s "Theme") "body"
+        textFormat: get (ui.lookup s "TextEdit") "PlainText"
         ui.bind "text" histVal_value_text
-        ui.value "background" (dataValue.nullValue)
-        ui.Widget "TapHandler"
-          ui.live "acceptedButtons" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Qt") "RightButton")
+        ui.value "background" (nullValue)
+        TapHandler
+          acceptedButtons: get (ui.lookup s "Qt") "RightButton"
           ui.on "tapped" TapHandler_tapped
-        ui.Widget "TextContextMenu"
-          ui.id "histMenu"
-          ui.live "target" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "histVal")
-          ui.live "win" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "history") "win")
+        TextContextMenu
+          @id histMenu
+          target: ui.lookup s "histVal"
+          win: get (ui.lookup s "history") "win"
           ui.bind "masked" histMenu_value_masked
           ui.bind "secretCopy" histMenu_value_secretCopy
           ui.bind "copyAllLabel" histMenu_value_copyAllLabel
           ui.bind "copyAllValue" histMenu_value_copyAllValue
 
-pub def history_value_revealed context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  _q_t13 = dataValue.new_obj
-  (dataValue.object _q_t13)
+pub def history_value_revealed context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value13 = new_obj
+  (object value13)
 
-pub def history_value_versions context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t14 = dataValue.undefined
-  if dataValue.truthy (dataValue.lookup context scopeObject locals "entry")
-    mut _q_t15 = (dataValue.get (dataValue.lookup context scopeObject locals "entry") "history")
-    if not (dataValue.truthy _q_t15)
-      _q_t15 = (dataValue.arr [])
-    _q_t14 = (dataValue.call_method (dataValue.call_method _q_t15 "slice" []) "reverse" [])
+pub def history_value_versions context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  mut value14 = undefined
+  if truthy (lookup context scopeObject locals "entry")
+    mut value15 = (get (lookup context scopeObject locals "entry") "history")
+    if not (truthy value15)
+      value15 = (arr [])
+    value14 = (call_method (call_method value15 "slice" []) "reverse" [])
   else
-    _q_t14 = (dataValue.arr [])
-  _q_t14
+    value14 = (arr [])
+  value14
 
-pub def history_value_version context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t16 = (dataValue.get_idx (dataValue.lookup context scopeObject locals "versions") (dataValue.lookup context scopeObject locals "selectedVersion"))
-  if not (dataValue.truthy _q_t16)
-    _q_t17 = dataValue.new_obj
-    _q_t16 = (dataValue.object _q_t17)
-  _q_t16
+pub def history_value_version context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value16 = objectOrEmpty (get_idx (lookup context scopeObject locals "versions") (lookup context scopeObject locals "selectedVersion"))
+  value16
 
-pub def history_value_fields context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t18 = (dataValue.get (dataValue.lookup context scopeObject locals "version") "fields")
-  if not (dataValue.truthy _q_t18)
-    _q_t18 = (dataValue.arr [])
-  mut _q_t19 = (dataValue.get (dataValue.lookup context scopeObject locals "version") "metadata")
-  if not (dataValue.truthy _q_t19)
-    _q_t19 = (dataValue.arr [])
-  (dataValue.call_method _q_t18 "concat" [_q_t19])
+pub def history_value_fields context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  mut value18 = (get (lookup context scopeObject locals "version") "fields")
+  if not (truthy value18)
+    value18 = (arr [])
+  mut value19 = (get (lookup context scopeObject locals "version") "metadata")
+  if not (truthy value19)
+    value19 = (arr [])
+  (call_method value18 "concat" [value19])
 
-pub def history_value_width context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t20 = dataValue.undefined
-  if dataValue.truthy (dataValue.lookup context scopeObject locals "parent")
-    _q_t20 = (dataValue.sub (dataValue.get (dataValue.lookup context scopeObject locals "parent") "width") (dataValue.num 40.0))
-  else
-    _q_t20 = (dataValue.num 1000.0)
-  (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "min" [_q_t20, (dataValue.num 1100.0)])
+pub def history_value_width context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value20 = if truthy (lookup context scopeObject locals "parent") then (sub (get (lookup context scopeObject locals "parent") "width") (num 40.0)) else (num 1000.0)
+  (call_method (lookup context scopeObject locals "Math") "min" [value20, (num 1100.0)])
 
-pub def history_value_height context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t21 = dataValue.undefined
-  if dataValue.truthy (dataValue.lookup context scopeObject locals "parent")
-    _q_t21 = (dataValue.sub (dataValue.get (dataValue.lookup context scopeObject locals "parent") "height") (dataValue.num 40.0))
-  else
-    _q_t21 = (dataValue.num 760.0)
-  (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "min" [_q_t21, (dataValue.num 850.0)])
+pub def history_value_height context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value21 = if truthy (lookup context scopeObject locals "parent") then (sub (get (lookup context scopeObject locals "parent") "height") (num 40.0)) else (num 760.0)
+  (call_method (lookup context scopeObject locals "Math") "min" [value21, (num 850.0)])
 
-pub def GLabel_value_text3 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t22 = dataValue.undefined
-  if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "history") "entry")
-    _q_t22 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "history") "entry") "title")
-  else
-    _q_t22 = (dataValue.str "")
-  (dataValue.add (dataValue.str "Version History — ") _q_t22)
+pub def GLabel_value_text3 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value22 = if truthy (get (lookup context scopeObject locals "history") "entry") then (get (get (lookup context scopeObject locals "history") "entry") "title") else (str "")
+  (add (str "Version History — ") value22)
 
-pub def versionList_value_width context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "min" [(dataValue.num 240.0), (dataValue.mul (dataValue.get (dataValue.lookup context scopeObject locals "parent") "width") (dataValue.num 0.3))])
+pub def versionList_value_width context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (call_method (lookup context scopeObject locals "Math") "min" [(num 240.0), (mul (get (lookup context scopeObject locals "parent") "width") (num 0.3))])
 
-pub def fieldColumn_value_width context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.sub (dataValue.get (dataValue.lookup context scopeObject locals "details") "width") (dataValue.num 12.0))
+pub def fieldColumn_value_width context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (sub (get (lookup context scopeObject locals "details") "width") (num 12.0))
 
-pub def PushButton_value_enabled context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.gt (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "history") "versions") "length") (dataValue.num 0.0))
+pub def PushButton_value_enabled context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (gt (get (get (lookup context scopeObject locals "history") "versions") "length") (num 0.0))
 
-pub def _q_fn_89 context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  _q_t25 = dataValue.new_obj
-  dataValue.obj_put _q_t25 "uuid" (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "history") "entry") "uuid")
-  dataValue.obj_put _q_t25 "index" (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "history") "version") "index")
-  onResult1 = fn (inputs1:dataValue.Call) -> dataValue.Value
-    callbackScope1 = dataValue.childScope locals
-    _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "win") "toast") "show" [(dataValue.str "Restored historical version.")])
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject callbackScope1 "history") "close" [])
-    dataValue.undefined
-  _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "restore_history"), (dataValue.object _q_t25), (dataValue.fun "" onResult1)])
-  dataValue.undefined
+pub def PushButton_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  onResultStage11 = fn (replyStage11:Call) -> Value
+    replyScopeStage11 = childScope locals
+    value25 = new_obj
+    obj_put value25 "uuid" (get (get (lookup context scopeObject replyScopeStage11 "history") "entry") "uuid")
+    obj_put value25 "index" (get (get (lookup context scopeObject replyScopeStage11 "history") "version") "index")
+    onResult1 = fn (inputs1:Call) -> Value
+      callbackScope1 = childScope replyScopeStage11
+      call_method (get (lookup context scopeObject callbackScope1 "win") "toast") "show" [(str "Restored historical version.")]
+      call_method (lookup context scopeObject callbackScope1 "history") "close" []
+      undefined
+    call_method (lookup context scopeObject replyScopeStage11 "win") "api" [(str "restore_history"), (object value25), (fun "" onResult1)]
+    undefined
+  call_method (lookup context scopeObject locals "win") "confirmSheet" [(str "Restore saved version?"), (str "Your current entry will also be kept in history."), (str "Restore"), (fun "" onResultStage11)]
+  undefined
 
-pub def PushButton_clicked context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "confirmSheet" [(dataValue.str "Restore saved version?"), (dataValue.str "Your current entry will also be kept in history."), (dataValue.str "Restore"), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = _q_fn_89 context scopeObject locals invocation.args))])
-  dataValue.undefined
+pub def history_selectedVersionChanged context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  value26 = new_obj
+  assign context scopeObject locals "revealed" (object value26)
+  set (lookup context scopeObject locals "details") "contentY" (num 0.0)
+  undefined
 
-pub def history_selectedVersionChanged context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  _q_t26 = dataValue.new_obj
-  _ = (dataValue.assign context scopeObject locals "revealed" (dataValue.object _q_t26))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "details") "contentY" (dataValue.num 0.0))
-  dataValue.undefined
-
-pub def history_closed context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  _ = (dataValue.assign context scopeObject locals "entry" dataValue.nullValue)
-  _q_t27 = dataValue.new_obj
-  _ = (dataValue.assign context scopeObject locals "revealed" (dataValue.object _q_t27))
-  dataValue.undefined
+pub def history_closed context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  assign context scopeObject locals "entry" nullValue
+  value27 = new_obj
+  assign context scopeObject locals "revealed" (object value27)
+  undefined
 
 pub def build_HistorySheet buildRequest:ui_core.BuildReq -> i64
   ui.mount "HistorySheet" buildRequest view3
 
 def view3 -> ui.Entry
-  ui.Widget "Popup"
-    ui.id "history"
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "entry" "var" (dataValue.undefined)
-    ui.property "selectedVersion" "int" (dataValue.num 0.0)
-    ui.property "revealed" "var" (dataValue.undefined)
-    ui.readonly "versions" "var" (dataValue.undefined)
-    ui.readonly "version" "var" (dataValue.undefined)
-    ui.readonly "fields" "var" (dataValue.undefined)
+  Popup
+    @id history
+    @property win: var = (undefined)
+    @property entry: var = (undefined)
+    @property selectedVersion: int = (num 0.0)
+    @property revealed: var = (undefined)
+    @readonly versions: var = (undefined)
+    @readonly version: var = (undefined)
+    @readonly fields: var = (undefined)
     ui.method "openEntry" openEntry
-    ui.value "entry" (dataValue.nullValue)
-    ui.num "selectedVersion" 0.0
+    ui.value "entry" (nullValue)
+    selectedVersion: 0.0
     ui.bind "revealed" history_value_revealed
     ui.bind "versions" history_value_versions
     ui.bind "version" history_value_version
     ui.bind "fields" history_value_fields
-    ui.live "parent" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Overlay") "overlay")
-    ui.flag "modal" true
-    ui.flag "focus" true
-    ui.explicit "width"
+    parent: get (ui.lookup s "Overlay") "overlay"
+    modal: true
+    focus: true
     ui.bind "width" history_value_width
-    ui.explicit "height"
     ui.bind "height" history_value_height
-    ui.live "centerIn" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Overlay") "overlay") "anchors"
-    ui.num "padding" 20.0
-    ui.live "closePolicy" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Popup") "CloseOnEscape")
+    anchors.centerIn: get (ui.lookup s "Overlay") "overlay"
+    padding: 20.0
+    closePolicy: get (ui.lookup s "Popup") "CloseOnEscape"
     ui.reference "background" 1
     ui.reference "contentItem" 2
     ui.on "selectedVersionChanged" history_selectedVersionChanged
     ui.on "closed" history_closed
-    ui.Widget "GlassPanel"
-      ui.live "tint" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "glassMenu")
-      ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "windowRadius")
-    ui.Widget "Rectangle"
-      ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "window")
-      ui.Widget "Column"
-        ui.id "heading"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 4.0
-        ui.Widget "GLabel"
-          ui.explicit "width"
-          ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
+    GlassPanel
+      tint: get (ui.lookup s "Theme") "glassMenu"
+      radius: get (ui.lookup s "Theme") "windowRadius"
+    Rectangle
+      color: get (ui.lookup s "Theme") "window"
+      Column
+        @id heading
+        width: get (ui.lookup s "parent") "width"
+        spacing: 4.0
+        GLabel
+          width: get (ui.lookup s "parent") "width"
           ui.bind "text" GLabel_value_text3
-          ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "large") "font"
-          ui.value "bold" (dataValue.bool true) "font"
-          ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-          ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-        ui.Widget "GLabel"
-          ui.text "text" "Select a saved version to inspect every field."
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-      ui.Widget "Item"
-        ui.id "body"
-        ui.live "top" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "heading") "bottom") "anchors"
-        ui.value "topMargin" (dataValue.num 16.0) "anchors"
-        ui.live "left" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "left") "anchors"
-        ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-        ui.live "bottom" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "footer") "top") "anchors"
-        ui.value "bottomMargin" (dataValue.num 16.0) "anchors"
-        ui.Widget "ListView"
-          ui.id "versionList"
-          ui.explicit "width"
+          font.pixelSize: get (ui.lookup s "Theme") "large"
+          ui.value "bold" (bool true) "font"
+          wrapMode: get (ui.lookup s "Text") "Wrap"
+          elide: get (ui.lookup s "Text") "ElideNone"
+        GLabel
+          text: "Select a saved version to inspect every field."
+          color: get (ui.lookup s "Theme") "fgSecondary"
+      Item
+        @id body
+        anchors.top: get (ui.lookup s "heading") "bottom"
+        ui.value "topMargin" (num 16.0) "anchors"
+        anchors.left: get (ui.lookup s "parent") "left"
+        anchors.right: get (ui.lookup s "parent") "right"
+        anchors.bottom: get (ui.lookup s "footer") "top"
+        ui.value "bottomMargin" (num 16.0) "anchors"
+        ListView
+          @id versionList
           ui.bind "width" versionList_value_width
-          ui.explicit "height"
-          ui.live "height" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "height")
-          ui.num "spacing" 6.0
-          ui.flag "clip" true
-          ui.live "model" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "history") "versions")
-          ui.Attached "ScrollBar"
+          height: get (ui.lookup s "parent") "height"
+          spacing: 6.0
+          clip: true
+          model: get (ui.lookup s "history") "versions"
+          @attached ScrollBar
             ui.reference "vertical" 8
           ui.delegate "delegate" "Rectangle" buildRectangle_delegate
           ui.leaf "GScrollBar"
-        ui.Widget "Flickable"
-          ui.id "details"
-          ui.live "left" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "versionList") "right") "anchors"
-          ui.value "leftMargin" (dataValue.num 16.0) "anchors"
-          ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-          ui.explicit "height"
-          ui.live "height" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "height")
-          ui.live "contentHeight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "fieldColumn") "implicitHeight")
-          ui.flag "clip" true
-          ui.live "boundsBehavior" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Flickable") "StopAtBounds")
-          ui.Attached "ScrollBar"
+        Flickable
+          @id details
+          anchors.left: get (ui.lookup s "versionList") "right"
+          ui.value "leftMargin" (num 16.0) "anchors"
+          anchors.right: get (ui.lookup s "parent") "right"
+          height: get (ui.lookup s "parent") "height"
+          contentHeight: get (ui.lookup s "fieldColumn") "implicitHeight"
+          clip: true
+          boundsBehavior: get (ui.lookup s "Flickable") "StopAtBounds"
+          @attached ScrollBar
             ui.reference "vertical" 10
           ui.leaf "GScrollBar"
-          ui.Widget "Column"
-            ui.id "fieldColumn"
-            ui.explicit "width"
+          Column
+            @id fieldColumn
             ui.bind "width" fieldColumn_value_width
-            ui.num "spacing" 10.0
-            ui.Widget "Repeater"
-              ui.live "model" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "history") "fields")
+            spacing: 10.0
+            Repeater
+              model: get (ui.lookup s "history") "fields"
               ui.delegate "delegate" "Rectangle" buildRectangle_delegate2
-      ui.Widget "Row"
-        ui.id "footer"
-        ui.live "bottom" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "bottom") "anchors"
-        ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-        ui.num "spacing" 10.0
-        ui.Widget "PushButton"
-          ui.text "text" "Restore This Version"
+      Row
+        @id footer
+        anchors.bottom: get (ui.lookup s "parent") "bottom"
+        anchors.right: get (ui.lookup s "parent") "right"
+        spacing: 10.0
+        PushButton
+          text: "Restore This Version"
           ui.bind "enabled" PushButton_value_enabled
           ui.on "clicked" PushButton_clicked
-        ui.Widget "PushButton"
-          ui.text "text" "Done"
-          ui.flag "primary" true
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "history") "close" []))
-    ui.Widget "Connections"
-      ui.live "target" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "history") "win")
-      ui.connection "unlockedChanged" fn (context:i64, scopeObject:i64, arguments:Array[dataValue.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        if dataValue.truthy (dataValue.lnot (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "history") "win") "unlocked"))
-          _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "history") "close" [])
-        dataValue.undefined
+        PushButton
+          text: "Done"
+          primary: true
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "history") "close" []))
+    Connections
+      target: get (ui.lookup s "history") "win"
+      ui.connection "unlockedChanged" fn (context:i64, scopeObject:i64, arguments:Array[Value]) -> ui.Value
+        locals = rootScope
+        if truthy (lnot (get (get (lookup context scopeObject locals "history") "win") "unlocked"))
+          call_method (lookup context scopeObject locals "history") "close" []
+        undefined
 
 pub def register -> ()
   ui_items.init

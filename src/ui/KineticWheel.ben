@@ -1,39 +1,40 @@
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import undefined, bool, num, neg, rootScope, truthy, lookup, set
+from ui_values import get, obj_put, arg, call_method
 
 
 pub def build_KineticWheel buildRequest:ui_core.BuildReq -> i64
   ui.mount "KineticWheel" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Item"
-    ui.id "kw"
-    ui.property "flickable" "var" (dataValue.undefined)
-    ui.property "horizontal" "bool" (dataValue.bool false)
-    ui.property "notch" "real" (dataValue.num 0.0)
-    ui.flag "horizontal" false
-    ui.num "notch" 60.0
-    ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-    ui.live "z" (fn (s:ui.Scope) -> ui.Value = dataValue.neg (dataValue.num 1.0))
+  Item
+    @id kw
+    @property flickable: var = (undefined)
+    @property horizontal: bool = (bool false)
+    @property notch: real = (num 0.0)
+    horizontal: false
+    notch: 60.0
+    anchors.fill: ui.lookup s "parent"
+    z: neg (num 1.0)
     ui.on "flickableChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      if dataValue.truthy (dataValue.lookup context scopeObject locals "flickable")
-        _ = (dataValue.set (dataValue.lookup context scopeObject locals "flickable") "interactive" (dataValue.bool false))
-      dataValue.undefined
-    ui.Widget "Kinetic"
-      ui.id "k"
-      ui.live "target" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "kw") "flickable")
-      ui.live "horizontal" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "kw") "horizontal")
-      ui.live "notch" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "kw") "notch")
-    ui.Widget "WheelHandler"
-      ui.live "acceptedDevices" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "PointerDevice") "AllDevices")
-      ui.live "acceptedModifiers" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Qt") "NoModifier")
+      locals = rootScope
+      if truthy (lookup context scopeObject locals "flickable")
+        set (lookup context scopeObject locals "flickable") "interactive" (bool false)
+      undefined
+    Kinetic
+      @id k
+      target: get (ui.lookup s "kw") "flickable"
+      horizontal: get (ui.lookup s "kw") "horizontal"
+      notch: get (ui.lookup s "kw") "notch"
+    WheelHandler
+      acceptedDevices: get (ui.lookup s "PointerDevice") "AllDevices"
+      acceptedModifiers: get (ui.lookup s "Qt") "NoModifier"
       ui.on "wheel" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        dataValue.obj_put locals "e" (dataValue.arg arguments 0)
-        (dataValue.call_method (dataValue.lookup context scopeObject locals "k") "wheel" [(dataValue.lookup context scopeObject locals "e")])
+        locals = rootScope
+        obj_put locals "e" (arg arguments 0)
+        (call_method (lookup context scopeObject locals "k") "wheel" [(lookup context scopeObject locals "e")])
 
 pub def register -> ()
   ui_items.init

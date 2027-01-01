@@ -1,468 +1,412 @@
+from ui_values import objectOrEmpty
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, add, num, mul, get, lookup, truthy
+from ui_values import str, bool, color, undefined, call_method, sub, gt, invoke
+from ui_values import seq, set, Object, childScope, obj_put, arr, Call, arg
+from ui_values import lnot, new_obj, object, to_num, assign, lt, get_idx, fun
+from ui_values import le
 
 
-pub def Row_anchors_leftMargin context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.add (dataValue.num 10.0) (dataValue.mul (dataValue.get (dataValue.lookup context scopeObject locals "nr") "indent") (dataValue.num 14.0)))
+pub def Row_anchors_leftMargin context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (add (num 10.0) (mul (get (lookup context scopeObject locals "nr") "indent") (num 14.0)))
 
-pub def GLabel_font_weight context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t5 = dataValue.undefined
-  if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "nr") "active")
-    _q_t5 = (dataValue.get (dataValue.lookup context scopeObject locals "Font") "DemiBold")
-  else
-    _q_t5 = (dataValue.get (dataValue.lookup context scopeObject locals "Font") "Normal")
-  _q_t5
+pub def GLabel_font_weight context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value5 = if truthy (get (lookup context scopeObject locals "nr") "active") then (get (lookup context scopeObject locals "Font") "DemiBold") else (get (lookup context scopeObject locals "Font") "Normal")
+  value5
 
-pub def buildSidebar__NavRow_NavRow buildRequest:ui_core.BuildReq -> i64
+pub def buildSidebarNavRow_NavRow buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Rectangle"
-    ui.id "nr"
-    ui.property "icon" "string" (dataValue.str "")
-    ui.property "label" "string" (dataValue.str "")
-    ui.property "count" "int" (dataValue.num 0.0)
-    ui.property "indent" "int" (dataValue.num 0.0)
-    ui.property "active" "bool" (dataValue.bool false)
-    ui.property "accentDot" "bool" (dataValue.bool false)
-    ui.property "dotColor" "color" (dataValue.color 0)
+  Rectangle
+    @id nr
+    @property icon: string = (str "")
+    @property label: string = (str "")
+    @property count: int = (num 0.0)
+    @property indent: int = (num 0.0)
+    @property active: bool = (bool false)
+    @property accentDot: bool = (bool false)
+    @property dotColor: color = (color 0)
     ui.signal "hit" []
-    ui.text "icon" ""
-    ui.text "label" ""
-    ui.num "count" 0.0
-    ui.num "indent" 0.0
-    ui.flag "active" false
-    ui.flag "accentDot" false
-    ui.live "dotColor" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "accent")
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      mut _q_t0 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "parent")
-        _q_t0 = (dataValue.get (ui.lookup s "parent") "width")
+    icon: ""
+    label: ""
+    count: 0.0
+    indent: 0.0
+    active: false
+    accentDot: false
+    dotColor: get (ui.lookup s "Theme") "accent"
+    width:
+      value0 = if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 200.0)
+      value0
+    height: get (ui.lookup s "Theme") "sidebarRow"
+    radius: get (ui.lookup s "Theme") "radius"
+    color:
+      mut value1 = undefined
+      if truthy (ui.lookup s "active")
+        value1 = (get (ui.lookup s "Theme") "accent")
       else
-        _q_t0 = (dataValue.num 200.0)
-      _q_t0
-    ui.explicit "height"
-    ui.live "height" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "sidebarRow")
-    ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "radius")
-    ui.live "color" fn (s:ui.Scope) -> ui.Value
-      mut _q_t1 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "active")
-        _q_t1 = (dataValue.get (ui.lookup s "Theme") "accent")
-      else
-        mut _q_t2 = dataValue.undefined
-        if dataValue.truthy (dataValue.get (ui.lookup s "ma") "containsMouse")
-          _q_t2 = (dataValue.get (ui.lookup s "Theme") "hover")
-        else
-          _q_t2 = (dataValue.str "transparent")
-        _q_t1 = _q_t2
-      _q_t1
-    ui.Widget "Row"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
+        value2 = if truthy (get (ui.lookup s "ma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
+        value1 = value2
+      value1
+    Row
+      anchors.fill: ui.lookup s "parent"
       ui.bind "leftMargin" Row_anchors_leftMargin "anchors"
-      ui.value "rightMargin" (dataValue.num 10.0) "anchors"
-      ui.num "spacing" 8.0
-      ui.Widget "GIcon"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.num "size" 15.0
-        ui.live "name" fn (s:ui.Scope) -> ui.Value
-          (dataValue.call_method (ui.lookup s "Theme") "glyph" [(dataValue.get (ui.lookup s "nr") "icon")])
-        ui.live "tint" fn (s:ui.Scope) -> ui.Value
-          mut _q_t3 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "nr") "active")
-            _q_t3 = (dataValue.get (ui.lookup s "Theme") "accentText")
-          else
-            _q_t3 = (dataValue.get (ui.lookup s "Theme") "fgSecondary")
-          _q_t3
-      ui.Widget "GLabel"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.explicit "width"
-        ui.live "width" fn (s:ui.Scope) -> ui.Value
-          (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 48.0))
-        ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "nr") "label")
-        ui.live "color" fn (s:ui.Scope) -> ui.Value
-          mut _q_t4 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "nr") "active")
-            _q_t4 = (dataValue.get (ui.lookup s "Theme") "accentText")
-          else
-            _q_t4 = (dataValue.get (ui.lookup s "Theme") "fg")
-          _q_t4
+      ui.value "rightMargin" (num 10.0) "anchors"
+      spacing: 8.0
+      GIcon
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        size: 15.0
+        name:
+          (call_method (ui.lookup s "Theme") "glyph" [(get (ui.lookup s "nr") "icon")])
+        tint:
+          value3 = if truthy (get (ui.lookup s "nr") "active") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fgSecondary")
+          value3
+      GLabel
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        width:
+          (sub (get (ui.lookup s "parent") "width") (num 48.0))
+        text: get (ui.lookup s "nr") "label"
+        color:
+          value4 = if truthy (get (ui.lookup s "nr") "active") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
+          value4
         ui.bind "weight" GLabel_font_weight "font"
-      ui.Widget "GLabel"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.gt (dataValue.get (ui.lookup s "nr") "count") (dataValue.num 0.0))
+      GLabel
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        visible: gt (get (ui.lookup s "nr") "count") (num 0.0)
         ui.bind "text" fn (context:i64, scopeObject:i64) -> ui.Value
-          locals = dataValue.rootScope
-          (dataValue.invoke context scopeObject locals "String" [(dataValue.get (dataValue.lookup context scopeObject locals "nr") "count")])
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" fn (s:ui.Scope) -> ui.Value
-          mut _q_t6 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "nr") "active")
-            _q_t6 = (dataValue.call_method (ui.lookup s "Qt") "rgba" [(dataValue.num 1.0), (dataValue.num 1.0), (dataValue.num 1.0), (dataValue.num 0.8)])
-          else
-            _q_t6 = (dataValue.get (ui.lookup s "Theme") "fgTertiary")
-          _q_t6
-    ui.Widget "MouseArea"
-      ui.id "ma"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.flag "hoverEnabled" true
-      ui.live "cursorShape" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Qt") "PointingHandCursor")
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "nr") "hit" []))
+          locals = rootScope
+          (invoke context scopeObject locals "String" [(get (lookup context scopeObject locals "nr") "count")])
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color:
+          value6 = if truthy (get (ui.lookup s "nr") "active") then (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.8)]) else (get (ui.lookup s "Theme") "fgTertiary")
+          value6
+    MouseArea
+      @id ma
+      anchors.fill: ui.lookup s "parent"
+      hoverEnabled: true
+      cursorShape: get (ui.lookup s "Qt") "PointingHandCursor"
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "nr") "hit" []))
 
-pub def buildSidebar__NavRow_delegate buildRequest:ui_core.BuildReq -> i64
+pub def buildSidebarNavRow_delegate buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view2
 
 def view2 -> ui.Entry
-  ui.Widget "Sidebar__NavRow"
-    ui.property "modelData" "var" (dataValue.undefined)
-    ui.explicit "width"
-    ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "glist") "width")
-    ui.live "icon" fn (s:ui.Scope) -> ui.Value
-      mut _q_t7 = dataValue.undefined
-      if dataValue.truthy (dataValue.get (ui.lookup s "modelData") "isRecycle")
-        _q_t7 = (dataValue.str "user-trash")
-      else
-        _q_t7 = (dataValue.str "folder")
-      _q_t7
-    ui.live "label" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "modelData") "name")
-    ui.live "count" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "modelData") "count")
-    ui.live "indent" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "modelData") "depth")
-    ui.live "active" fn (s:ui.Scope) -> ui.Value
-      mut _q_t8 = (dataValue.seq (dataValue.get (ui.lookup s "win") "filterKind") (dataValue.str "group"))
-      if dataValue.truthy _q_t8
-        _q_t8 = (dataValue.seq (dataValue.get (ui.lookup s "win") "filterGroupUuid") (dataValue.get (ui.lookup s "modelData") "uuid"))
-      _q_t8
+  Sidebar.NavRow
+    @property modelData: var = (undefined)
+    width: get (ui.lookup s "glist") "width"
+    icon:
+      value7 = if truthy (get (ui.lookup s "modelData") "isRecycle") then (str "user-trash") else (str "folder")
+      value7
+    label: get (ui.lookup s "modelData") "name"
+    count: get (ui.lookup s "modelData") "count"
+    indent: get (ui.lookup s "modelData") "depth"
+    active:
+      mut value8 = (seq (get (ui.lookup s "win") "filterKind") (str "group"))
+      if truthy value8
+        value8 = (seq (get (ui.lookup s "win") "filterGroupUuid") (get (ui.lookup s "modelData") "uuid"))
+      value8
     ui.on "hit" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "win") "filterKind" (dataValue.str "group"))
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "win") "filterGroupUuid" (dataValue.get (dataValue.lookup context scopeObject locals "modelData") "uuid"))
-      dataValue.undefined
+      locals = rootScope
+      set (lookup context scopeObject locals "win") "filterKind" (str "group")
+      set (lookup context scopeObject locals "win") "filterGroupUuid" (get (lookup context scopeObject locals "modelData") "uuid")
+      undefined
 
-pub def sb_flatGroupsCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "out" (dataValue.arr [])
-  onResult1 = fn (inputs1:dataValue.Call) -> dataValue.Value
-    callbackScope1 = dataValue.childScope locals
-    dataValue.obj_put callbackScope1 "g" (dataValue.arg inputs1.args 0)
-    dataValue.obj_put callbackScope1 "depth" (dataValue.arg inputs1.args 1)
-    if dataValue.truthy (dataValue.lnot (dataValue.lookup context scopeObject callbackScope1 "g"))
-      return dataValue.undefined
-    if dataValue.truthy (dataValue.gt (dataValue.lookup context scopeObject callbackScope1 "depth") (dataValue.num 0.0))
-      _q_t9 = dataValue.new_obj
-      dataValue.obj_put _q_t9 "uuid" (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "g") "uuid")
-      dataValue.obj_put _q_t9 "name" (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "g") "name")
-      dataValue.obj_put _q_t9 "depth" (dataValue.sub (dataValue.lookup context scopeObject callbackScope1 "depth") (dataValue.num 1.0))
-      mut _q_t10 = (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "g") "entry_count")
-      if not (dataValue.truthy _q_t10)
-        _q_t10 = (dataValue.num 0.0)
-      dataValue.obj_put _q_t9 "count" _q_t10
-      dataValue.obj_put _q_t9 "isRecycle" (dataValue.lnot (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "g") "is_recycle_bin")))
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject callbackScope1 "out") "push" [(dataValue.object _q_t9)])
-    mut _q_t11 = (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "g") "children")
-    if not (dataValue.truthy _q_t11)
-      _q_t11 = (dataValue.arr [])
-    dataValue.obj_put callbackScope1 "ch" _q_t11
-    dataValue.obj_put callbackScope1 "i" (dataValue.num 0.0)
-    mut _q_t12 = true
+pub def sb_flatGroupsCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "out" (arr [])
+  onResult1 = fn (inputs1:Call) -> Value
+    callbackScope1 = childScope locals
+    obj_put callbackScope1 "g" (arg inputs1.args 0)
+    obj_put callbackScope1 "depth" (arg inputs1.args 1)
+    if truthy (lnot (lookup context scopeObject callbackScope1 "g"))
+      return undefined
+    if truthy (gt (lookup context scopeObject callbackScope1 "depth") (num 0.0))
+      value9 = new_obj
+      obj_put value9 "uuid" (get (lookup context scopeObject callbackScope1 "g") "uuid")
+      obj_put value9 "name" (get (lookup context scopeObject callbackScope1 "g") "name")
+      obj_put value9 "depth" (sub (lookup context scopeObject callbackScope1 "depth") (num 1.0))
+      value10 = orDefault (get (lookup context scopeObject callbackScope1 "g") "entry_count") (num 0.0)
+      obj_put value9 "count" value10
+      obj_put value9 "isRecycle" (lnot (lnot (get (lookup context scopeObject callbackScope1 "g") "is_recycle_bin")))
+      call_method (lookup context scopeObject callbackScope1 "out") "push" [(object value9)]
+    mut value11 = (get (lookup context scopeObject callbackScope1 "g") "children")
+    if not (truthy value11)
+      value11 = (arr [])
+    obj_put callbackScope1 "ch" value11
+    obj_put callbackScope1 "i" (num 0.0)
+    mut value12 = true
     while true
-      if not _q_t12
-        _q_t13 = dataValue.num (dataValue.to_num (dataValue.lookup context scopeObject callbackScope1 "i"))
-        _q_t14 = dataValue.add _q_t13 (dataValue.num 1.0)
-        _ = dataValue.assign context scopeObject callbackScope1 "i" _q_t14
-        _ = _q_t13
-      _q_t12 = false
-      if not (dataValue.truthy (dataValue.lt (dataValue.lookup context scopeObject callbackScope1 "i") (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "ch") "length")))
+      if not value12
+        value13 = num (to_num (lookup context scopeObject callbackScope1 "i"))
+        value14 = add value13 (num 1.0)
+        assign context scopeObject callbackScope1 "i" value14
+        value13
+      value12 = false
+      if not (truthy (lt (lookup context scopeObject callbackScope1 "i") (get (lookup context scopeObject callbackScope1 "ch") "length")))
         break
-      _ = (dataValue.invoke context scopeObject callbackScope1 "walk" [(dataValue.get_idx (dataValue.lookup context scopeObject callbackScope1 "ch") (dataValue.lookup context scopeObject callbackScope1 "i")), (dataValue.add (dataValue.lookup context scopeObject callbackScope1 "depth") (dataValue.num 1.0))])
-    dataValue.undefined
-  dataValue.obj_put locals "walk" (dataValue.fun "walk" onResult1)
-  _ = (dataValue.invoke context scopeObject locals "walk" [(dataValue.get (dataValue.lookup context scopeObject locals "win") "groupsTree"), (dataValue.num 0.0)])
-  return (dataValue.lookup context scopeObject locals "out")
-  dataValue.undefined
+      invoke context scopeObject callbackScope1 "walk" [(get_idx (lookup context scopeObject callbackScope1 "ch") (lookup context scopeObject callbackScope1 "i")), (add (lookup context scopeObject callbackScope1 "depth") (num 1.0))]
+    undefined
+  obj_put locals "walk" (fun "walk" onResult1)
+  invoke context scopeObject locals "walk" [(get (lookup context scopeObject locals "win") "groupsTree"), (num 0.0)]
+  return (lookup context scopeObject locals "out")
+  undefined
 
-pub def sb_favCountCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "e" (dataValue.arg arguments 0)
-  mut _q_t15 = (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject locals "e") "in_recycle_bin"))
-  if dataValue.truthy _q_t15
-    _q_t15 = (dataValue.get (dataValue.lookup context scopeObject locals "e") "favorite")
-  _q_t15
+pub def sb_favCountCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "e" (arg arguments 0)
+  mut value15 = (lnot (get (lookup context scopeObject locals "e") "in_recycle_bin"))
+  if truthy value15
+    value15 = (get (lookup context scopeObject locals "e") "favorite")
+  value15
 
-pub def sb_totpCountCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "e" (dataValue.arg arguments 0)
-  mut _q_t16 = (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject locals "e") "in_recycle_bin"))
-  if dataValue.truthy _q_t16
-    _q_t16 = (dataValue.get (dataValue.lookup context scopeObject locals "e") "has_totp")
-  _q_t16
+pub def sb_totpCountCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "e" (arg arguments 0)
+  mut value16 = (lnot (get (lookup context scopeObject locals "e") "in_recycle_bin"))
+  if truthy value16
+    value16 = (get (lookup context scopeObject locals "e") "has_totp")
+  value16
 
-pub def sb_weakCountCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "e" (dataValue.arg arguments 0)
-  mut _q_t17 = (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject locals "e") "in_recycle_bin"))
-  if dataValue.truthy _q_t17
-    mut _q_t18 = (dataValue.get (dataValue.lookup context scopeObject locals "e") "password_strength")
-    if not (dataValue.truthy _q_t18)
-      _q_t19 = dataValue.new_obj
-      _q_t18 = (dataValue.object _q_t19)
-    _q_t17 = (dataValue.le (dataValue.get _q_t18 "score") (dataValue.num 1.0))
-  _q_t17
+pub def sb_weakCountCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "e" (arg arguments 0)
+  mut value17 = (lnot (get (lookup context scopeObject locals "e") "in_recycle_bin"))
+  if truthy value17
+    value18 = objectOrEmpty (get (lookup context scopeObject locals "e") "password_strength")
+    value17 = (le (get value18 "score") (num 1.0))
+  value17
 
 pub def build_Sidebar buildRequest:ui_core.BuildReq -> i64
   ui.mount "Sidebar" buildRequest view3
 
 def view3 -> ui.Entry
-  ui.Widget "Rectangle"
-    ui.id "sb"
-    ui.component "NavRow" "Sidebar__NavRow" buildSidebar__NavRow_NavRow
-    ui.property "win" "var" (dataValue.undefined)
-    ui.readonly "flatGroups" "var" (dataValue.undefined)
-    ui.readonly "allCount" "int" (dataValue.num 0.0)
-    ui.readonly "favCount" "int" (dataValue.num 0.0)
-    ui.readonly "totpCount" "int" (dataValue.num 0.0)
-    ui.readonly "weakCount" "int" (dataValue.num 0.0)
+  Rectangle
+    @id sb
+    ui.component "NavRow" "Sidebar.NavRow" buildSidebarNavRow_NavRow
+    @property win: var = (undefined)
+    @readonly flatGroups: var = (undefined)
+    @readonly allCount: int = (num 0.0)
+    @readonly favCount: int = (num 0.0)
+    @readonly totpCount: int = (num 0.0)
+    @readonly weakCount: int = (num 0.0)
     ui.bind "flatGroups" fn (context:i64, scopeObject:i64) -> ui.Value
-      locals = dataValue.rootScope
+      locals = rootScope
       (sb_flatGroupsCallback context scopeObject locals [])
     ui.bind "allCount" fn (context:i64, scopeObject:i64) -> ui.Value
-      locals = dataValue.rootScope
-      (dataValue.get (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "entries") "filter" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = (dataValue.lnot (dataValue.get (dataValue.arg invocation.args 0) "in_recycle_bin"))))]) "length")
+      locals = rootScope
+      (get (call_method (get (lookup context scopeObject locals "win") "entries") "filter" [(fun "" (fn (invocation:Call) -> Value = (lnot (get (arg invocation.args 0) "in_recycle_bin"))))]) "length")
     ui.bind "favCount" fn (context:i64, scopeObject:i64) -> ui.Value
-      locals = dataValue.rootScope
-      (dataValue.get (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "entries") "filter" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = sb_favCountCallback context scopeObject locals invocation.args))]) "length")
+      locals = rootScope
+      (get (call_method (get (lookup context scopeObject locals "win") "entries") "filter" [(fun "" (fn (invocation:Call) -> Value = sb_favCountCallback context scopeObject locals invocation.args))]) "length")
     ui.bind "totpCount" fn (context:i64, scopeObject:i64) -> ui.Value
-      locals = dataValue.rootScope
-      (dataValue.get (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "entries") "filter" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = sb_totpCountCallback context scopeObject locals invocation.args))]) "length")
+      locals = rootScope
+      (get (call_method (get (lookup context scopeObject locals "win") "entries") "filter" [(fun "" (fn (invocation:Call) -> Value = sb_totpCountCallback context scopeObject locals invocation.args))]) "length")
     ui.bind "weakCount" fn (context:i64, scopeObject:i64) -> ui.Value
-      locals = dataValue.rootScope
-      (dataValue.get (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "entries") "filter" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = sb_weakCountCallback context scopeObject locals invocation.args))]) "length")
-    ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "sidebar")
-    ui.Widget "Item"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.value "margins" (dataValue.num 10.0) "anchors"
-      ui.Widget "Column"
-        ui.id "topBlock"
-        ui.live "left" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "left") "anchors"
-        ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-        ui.live "top" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "top") "anchors"
-        ui.num "spacing" 8.0
-        ui.Widget "Column"
-          ui.explicit "width"
-          ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-          ui.num "spacing" 2.0
-          ui.Widget "GLabel"
-            ui.num "x" 8.0
-            ui.num "bottomPadding" 2.0
-            ui.text "text" "VAULT"
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-            ui.value "bold" (dataValue.bool true) "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgTertiary")
-          ui.Widget "Sidebar__NavRow"
-            ui.text "icon" "view-list-icons|folder-bookmark"
-            ui.text "label" "All Items"
-            ui.live "count" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "sb") "allCount")
-            ui.live "active" fn (s:ui.Scope) -> ui.Value
-              (dataValue.seq (dataValue.get (ui.lookup s "win") "filterKind") (dataValue.str "all"))
+      locals = rootScope
+      (get (call_method (get (lookup context scopeObject locals "win") "entries") "filter" [(fun "" (fn (invocation:Call) -> Value = sb_weakCountCallback context scopeObject locals invocation.args))]) "length")
+    color: get (ui.lookup s "Theme") "sidebar"
+    Item
+      anchors.fill: ui.lookup s "parent"
+      ui.value "margins" (num 10.0) "anchors"
+      Column
+        @id topBlock
+        anchors.left: get (ui.lookup s "parent") "left"
+        anchors.right: get (ui.lookup s "parent") "right"
+        anchors.top: get (ui.lookup s "parent") "top"
+        spacing: 8.0
+        Column
+          width: get (ui.lookup s "parent") "width"
+          spacing: 2.0
+          GLabel
+            x: 8.0
+            bottomPadding: 2.0
+            text: "VAULT"
+            font.pixelSize: get (ui.lookup s "Theme") "caption"
+            ui.value "bold" (bool true) "font"
+            color: get (ui.lookup s "Theme") "fgTertiary"
+          Sidebar.NavRow
+            icon: "view-list-icons|folder-bookmark"
+            label: "All Items"
+            count: get (ui.lookup s "sb") "allCount"
+            active:
+              (seq (get (ui.lookup s "win") "filterKind") (str "all"))
             ui.on "hit" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "win") "filterKind" (dataValue.str "all"))
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "win") "filterGroupUuid" (dataValue.str ""))
-              dataValue.undefined
-          ui.Widget "Sidebar__NavRow"
-            ui.text "icon" "starred|emblem-favorite"
-            ui.text "label" "Favorites"
-            ui.live "count" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "sb") "favCount")
-            ui.live "active" fn (s:ui.Scope) -> ui.Value
-              (dataValue.seq (dataValue.get (ui.lookup s "win") "filterKind") (dataValue.str "favorites"))
+              locals = rootScope
+              set (lookup context scopeObject locals "win") "filterKind" (str "all")
+              set (lookup context scopeObject locals "win") "filterGroupUuid" (str "")
+              undefined
+          Sidebar.NavRow
+            icon: "starred|emblem-favorite"
+            label: "Favorites"
+            count: get (ui.lookup s "sb") "favCount"
+            active:
+              (seq (get (ui.lookup s "win") "filterKind") (str "favorites"))
             ui.on "hit" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "win") "filterKind" (dataValue.str "favorites"))
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "win") "filterGroupUuid" (dataValue.str ""))
-              dataValue.undefined
-          ui.Widget "Sidebar__NavRow"
-            ui.text "icon" "clock|preferences-system-time"
-            ui.text "label" "2FA Codes"
-            ui.live "count" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "sb") "totpCount")
-            ui.live "active" fn (s:ui.Scope) -> ui.Value
-              (dataValue.seq (dataValue.get (ui.lookup s "win") "filterKind") (dataValue.str "totp"))
+              locals = rootScope
+              set (lookup context scopeObject locals "win") "filterKind" (str "favorites")
+              set (lookup context scopeObject locals "win") "filterGroupUuid" (str "")
+              undefined
+          Sidebar.NavRow
+            icon: "clock|preferences-system-time"
+            label: "2FA Codes"
+            count: get (ui.lookup s "sb") "totpCount"
+            active:
+              (seq (get (ui.lookup s "win") "filterKind") (str "totp"))
             ui.on "hit" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "win") "filterKind" (dataValue.str "totp"))
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "win") "filterGroupUuid" (dataValue.str ""))
-              dataValue.undefined
-          ui.Widget "Sidebar__NavRow"
-            ui.text "icon" "security-low|dialog-warning"
-            ui.text "label" "Weak Passwords"
-            ui.live "count" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "sb") "weakCount")
-            ui.live "active" fn (s:ui.Scope) -> ui.Value
-              (dataValue.seq (dataValue.get (ui.lookup s "win") "filterKind") (dataValue.str "weak"))
+              locals = rootScope
+              set (lookup context scopeObject locals "win") "filterKind" (str "totp")
+              set (lookup context scopeObject locals "win") "filterGroupUuid" (str "")
+              undefined
+          Sidebar.NavRow
+            icon: "security-low|dialog-warning"
+            label: "Weak Passwords"
+            count: get (ui.lookup s "sb") "weakCount"
+            active:
+              (seq (get (ui.lookup s "win") "filterKind") (str "weak"))
             ui.on "hit" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "win") "filterKind" (dataValue.str "weak"))
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "win") "filterGroupUuid" (dataValue.str ""))
-              dataValue.undefined
-        ui.Widget "Item"
-          ui.explicit "width"
-          ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-          ui.explicit "height"
-          ui.num "height" 22.0
-          ui.Widget "GLabel"
-            ui.num "x" 8.0
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-            ui.text "text" "GROUPS"
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-            ui.value "bold" (dataValue.bool true) "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgTertiary")
-          ui.Widget "GButton"
-            ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-            ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-            ui.explicit "width"
-            ui.num "width" 22.0
-            ui.explicit "height"
-            ui.num "height" 22.0
-            ui.text "iconName" "list-add"
-            ui.num "iconSize" 13.0
-            ui.text "tip" "Create a new group"
-            ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "win") "newGroupSheet") "openFresh" []))
-      ui.Widget "Item"
-        ui.live "left" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "left") "anchors"
-        ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-        ui.live "top" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "topBlock") "bottom") "anchors"
-        ui.value "topMargin" (dataValue.num 4.0) "anchors"
-        ui.live "bottom" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "syncCard") "top") "anchors"
-        ui.value "bottomMargin" (dataValue.num 10.0) "anchors"
-        ui.Widget "KineticWheel"
-          ui.live "flickable" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "glist")
-        ui.Widget "ListView"
-          ui.id "glist"
-          ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-          ui.flag "clip" true
-          ui.num "spacing" 2.0
-          ui.live "boundsBehavior" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Flickable") "StopAtBounds")
-          ui.Attached "ScrollBar"
+              locals = rootScope
+              set (lookup context scopeObject locals "win") "filterKind" (str "weak")
+              set (lookup context scopeObject locals "win") "filterGroupUuid" (str "")
+              undefined
+        Item
+          width: get (ui.lookup s "parent") "width"
+          height: 22.0
+          GLabel
+            x: 8.0
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+            text: "GROUPS"
+            font.pixelSize: get (ui.lookup s "Theme") "caption"
+            ui.value "bold" (bool true) "font"
+            color: get (ui.lookup s "Theme") "fgTertiary"
+          GButton
+            anchors.right: get (ui.lookup s "parent") "right"
+            anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+            width: 22.0
+            height: 22.0
+            iconName: "list-add"
+            iconSize: 13.0
+            tip: "Create a new group"
+            ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "win") "newGroupSheet") "openFresh" []))
+      Item
+        anchors.left: get (ui.lookup s "parent") "left"
+        anchors.right: get (ui.lookup s "parent") "right"
+        anchors.top: get (ui.lookup s "topBlock") "bottom"
+        ui.value "topMargin" (num 4.0) "anchors"
+        anchors.bottom: get (ui.lookup s "syncCard") "top"
+        ui.value "bottomMargin" (num 10.0) "anchors"
+        KineticWheel
+          flickable: ui.lookup s "glist"
+        ListView
+          @id glist
+          anchors.fill: ui.lookup s "parent"
+          clip: true
+          spacing: 2.0
+          boundsBehavior: get (ui.lookup s "Flickable") "StopAtBounds"
+          @attached ScrollBar
             ui.reference "vertical" 15
-          ui.live "model" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "sb") "flatGroups")
-          ui.delegate "delegate" "Sidebar__NavRow" buildSidebar__NavRow_delegate
+          model: get (ui.lookup s "sb") "flatGroups"
+          ui.delegate "delegate" "Sidebar.NavRow" buildSidebarNavRow_delegate
           ui.leaf "GScrollBar"
-      ui.Widget "Rectangle"
-        ui.id "syncCard"
-        ui.live "left" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "left") "anchors"
-        ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-        ui.live "bottom" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "bottom") "anchors"
-        ui.explicit "height"
-        ui.live "height" fn (s:ui.Scope) -> ui.Value
-          (dataValue.add (dataValue.get (ui.lookup s "syncCol") "implicitHeight") (dataValue.num 18.0))
-        ui.live "radius" fn (s:ui.Scope) -> ui.Value
-          (dataValue.sub (dataValue.get (ui.lookup s "Theme") "glassRadius") (dataValue.num 2.0))
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
-        ui.value "width" (dataValue.num 1.0) "border"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator") "border"
-        ui.Widget "Column"
-          ui.id "syncCol"
-          ui.live "left" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "left") "anchors"
-          ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-          ui.live "top" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "top") "anchors"
-          ui.value "margins" (dataValue.num 9.0) "anchors"
-          ui.num "spacing" 6.0
-          ui.Widget "Row"
-            ui.explicit "width"
-            ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-            ui.num "spacing" 6.0
-            ui.Widget "Rectangle"
-              ui.explicit "width"
-              ui.num "width" 8.0
-              ui.explicit "height"
-              ui.num "height" 8.0
-              ui.num "radius" 4.0
-              ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-              ui.live "color" fn (s:ui.Scope) -> ui.Value
-                mut _q_t21 = dataValue.undefined
-                if dataValue.truthy (dataValue.seq (dataValue.get (ui.lookup s "win") "syncStatus") (dataValue.str "error"))
-                  _q_t21 = (dataValue.get (ui.lookup s "Theme") "danger")
+      Rectangle
+        @id syncCard
+        anchors.left: get (ui.lookup s "parent") "left"
+        anchors.right: get (ui.lookup s "parent") "right"
+        anchors.bottom: get (ui.lookup s "parent") "bottom"
+        height:
+          (add (get (ui.lookup s "syncCol") "implicitHeight") (num 18.0))
+        radius:
+          (sub (get (ui.lookup s "Theme") "glassRadius") (num 2.0))
+        color: get (ui.lookup s "Theme") "field"
+        ui.value "width" (num 1.0) "border"
+        border.color: get (ui.lookup s "Theme") "separator"
+        Column
+          @id syncCol
+          anchors.left: get (ui.lookup s "parent") "left"
+          anchors.right: get (ui.lookup s "parent") "right"
+          anchors.top: get (ui.lookup s "parent") "top"
+          ui.value "margins" (num 9.0) "anchors"
+          spacing: 6.0
+          Row
+            width: get (ui.lookup s "parent") "width"
+            spacing: 6.0
+            Rectangle
+              width: 8.0
+              height: 8.0
+              radius: 4.0
+              anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+              color:
+                mut value21 = undefined
+                if truthy (seq (get (ui.lookup s "win") "syncStatus") (str "error"))
+                  value21 = (get (ui.lookup s "Theme") "danger")
                 else
-                  mut _q_t22 = dataValue.undefined
-                  if dataValue.truthy (dataValue.seq (dataValue.get (ui.lookup s "win") "syncStatus") (dataValue.str "syncing"))
-                    _q_t22 = (dataValue.get (ui.lookup s "Theme") "accent")
+                  mut value22 = undefined
+                  if truthy (seq (get (ui.lookup s "win") "syncStatus") (str "syncing"))
+                    value22 = (get (ui.lookup s "Theme") "accent")
                   else
-                    mut _q_t23 = dataValue.undefined
-                    if dataValue.truthy (dataValue.get (ui.lookup s "win") "cloudLink")
-                      _q_t23 = (dataValue.get (ui.lookup s "Theme") "good")
-                    else
-                      _q_t23 = (dataValue.get (ui.lookup s "Theme") "fgTertiary")
-                    _q_t22 = _q_t23
-                  _q_t21 = _q_t22
-                _q_t21
-            ui.Widget "GLabel"
-              ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-              ui.explicit "width"
-              ui.live "width" fn (s:ui.Scope) -> ui.Value
-                (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 44.0))
-              ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-              ui.value "bold" (dataValue.bool true) "font"
-              ui.live "text" fn (s:ui.Scope) -> ui.Value
-                mut _q_t24 = dataValue.undefined
-                if dataValue.truthy (dataValue.get (ui.lookup s "win") "cloudLink")
-                  mut _q_t25 = (dataValue.get (dataValue.get (ui.lookup s "win") "cloudLink") "display_name")
-                  if not (dataValue.truthy _q_t25)
-                    _q_t25 = (dataValue.get (dataValue.get (ui.lookup s "win") "cloudLink") "remote")
-                  _q_t24 = (dataValue.add _q_t25 (dataValue.str " Sync"))
+                    value23 = if truthy (get (ui.lookup s "win") "cloudLink") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
+                    value22 = value23
+                  value21 = value22
+                value21
+            GLabel
+              anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+              width:
+                (sub (get (ui.lookup s "parent") "width") (num 44.0))
+              font.pixelSize: get (ui.lookup s "Theme") "small"
+              ui.value "bold" (bool true) "font"
+              text:
+                mut value24 = undefined
+                if truthy (get (ui.lookup s "win") "cloudLink")
+                  mut value25 = (get (get (ui.lookup s "win") "cloudLink") "display_name")
+                  if not (truthy value25)
+                    value25 = (get (get (ui.lookup s "win") "cloudLink") "remote")
+                  value24 = (add value25 (str " Sync"))
                 else
-                  _q_t24 = (dataValue.str "Cloud Sync Off")
-                _q_t24
-            ui.Widget "GButton"
-              ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.lnot (dataValue.get (ui.lookup s "win") "cloudLink")))
-              ui.explicit "width"
-              ui.num "width" 22.0
-              ui.explicit "height"
-              ui.num "height" 22.0
-              ui.text "iconName" "view-refresh"
-              ui.num "iconSize" 13.0
-              ui.text "tip" "Sync vault with cloud now"
-              ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "win") "syncNow" []))
-          ui.Widget "GLabel"
-            ui.explicit "width"
-            ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            ui.live "text" fn (s:ui.Scope) -> ui.Value
-              mut _q_t26 = dataValue.undefined
-              if dataValue.truthy (dataValue.get (ui.lookup s "win") "cloudLink")
-                mut _q_t27 = dataValue.undefined
-                if dataValue.truthy (dataValue.seq (dataValue.get (ui.lookup s "win") "syncStatus") (dataValue.str "syncing"))
-                  _q_t27 = (dataValue.str "Syncing…")
+                  value24 = (str "Cloud Sync Off")
+                value24
+            GButton
+              visible: lnot (lnot (get (ui.lookup s "win") "cloudLink"))
+              width: 22.0
+              height: 22.0
+              iconName: "view-refresh"
+              iconSize: 13.0
+              tip: "Sync vault with cloud now"
+              ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "win") "syncNow" []))
+          GLabel
+            width: get (ui.lookup s "parent") "width"
+            font.pixelSize: get (ui.lookup s "Theme") "caption"
+            color: get (ui.lookup s "Theme") "fgSecondary"
+            text:
+              mut value26 = undefined
+              if truthy (get (ui.lookup s "win") "cloudLink")
+                mut value27 = undefined
+                if truthy (seq (get (ui.lookup s "win") "syncStatus") (str "syncing"))
+                  value27 = (str "Syncing…")
                 else
-                  mut _q_t28 = (dataValue.get (dataValue.get (ui.lookup s "win") "cloudLink") "remote_path")
-                  if not (dataValue.truthy _q_t28)
-                    _q_t28 = (dataValue.str "Linked")
-                  _q_t27 = _q_t28
-                _q_t26 = _q_t27
+                  value28 = orDefault (get (get (ui.lookup s "win") "cloudLink") "remote_path") (str "Linked")
+                  value27 = value28
+                value26 = value27
               else
-                _q_t26 = (dataValue.str "Connect a Hearth / rclone drive")
-              _q_t26
-          ui.Widget "GButton"
-            ui.explicit "width"
-            ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-            ui.flag "flat" false
-            ui.explicit "height"
-            ui.live "height" fn (s:ui.Scope) -> ui.Value
-              (dataValue.call_method (ui.lookup s "Math") "round" [(dataValue.mul (dataValue.num 24.0) (dataValue.get (ui.lookup s "Theme") "pt"))])
-            ui.text "iconName" "folder-cloud"
-            ui.num "iconSize" 13.0
-            ui.live "text" fn (s:ui.Scope) -> ui.Value
-              mut _q_t29 = dataValue.undefined
-              if dataValue.truthy (dataValue.get (ui.lookup s "win") "cloudLink")
-                _q_t29 = (dataValue.str "Cloud Settings…")
-              else
-                _q_t29 = (dataValue.str "Set Up Cloud Sync…")
-              _q_t29
-            ui.text "tip" "Configure native rclone cloud sync via Hearth Hub"
-            ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "win") "cloudSyncSheet") "openManage" []))
+                value26 = (str "Connect a Hearth / rclone drive")
+              value26
+          GButton
+            width: get (ui.lookup s "parent") "width"
+            flat: false
+            height:
+              (call_method (ui.lookup s "Math") "round" [(mul (num 24.0) (get (ui.lookup s "Theme") "pt"))])
+            iconName: "folder-cloud"
+            iconSize: 13.0
+            text:
+              value29 = if truthy (get (ui.lookup s "win") "cloudLink") then (str "Cloud Settings…") else (str "Set Up Cloud Sync…")
+              value29
+            tip: "Configure native rclone cloud sync via Hearth Hub"
+            ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "win") "cloudSyncSheet") "openManage" []))
 
 pub def register -> ()
   ui_items.init
-  ui_core.register_component "Sidebar__NavRow" "Rectangle" buildSidebar__NavRow_NavRow
+  ui_core.register_component "Sidebar.NavRow" "Rectangle" buildSidebarNavRow_NavRow
   ui_core.register_component "Sidebar" "Rectangle" build_Sidebar

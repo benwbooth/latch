@@ -1,54 +1,55 @@
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, obj_put, call_method, get, lookup, truthy, lnot
+from ui_values import undefined, new_obj, Call, childScope, add, str, object, fun
+from ui_values import set, invoke
 
 
-pub def submit context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  dataValue.obj_put locals "n" (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "nameField") "text") "trim" [])
-  if dataValue.truthy (dataValue.lnot (dataValue.lookup context scopeObject locals "n"))
-    return dataValue.undefined
-  _q_t0 = dataValue.new_obj
-  dataValue.obj_put _q_t0 "name" (dataValue.lookup context scopeObject locals "n")
-  onResult1 = fn (inputs1:dataValue.Call) -> dataValue.Value
-    callbackScope1 = dataValue.childScope locals
-    _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "win") "toast") "show" [(dataValue.add (dataValue.add (dataValue.str "Created group \"") (dataValue.lookup context scopeObject callbackScope1 "n")) (dataValue.str "\"."))])
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject callbackScope1 "ngs") "close" [])
-    dataValue.undefined
-  _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "create_group"), (dataValue.object _q_t0), (dataValue.fun "" onResult1)])
-  dataValue.undefined
+pub def submit context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  obj_put locals "n" (call_method (get (lookup context scopeObject locals "nameField") "text") "trim" [])
+  if truthy (lnot (lookup context scopeObject locals "n"))
+    return undefined
+  value0 = new_obj
+  obj_put value0 "name" (lookup context scopeObject locals "n")
+  onResult1 = fn (inputs1:Call) -> Value
+    callbackScope1 = childScope locals
+    call_method (get (lookup context scopeObject callbackScope1 "win") "toast") "show" [(add (add (str "Created group \"") (lookup context scopeObject callbackScope1 "n")) (str "\"."))]
+    call_method (lookup context scopeObject callbackScope1 "ngs") "close" []
+    undefined
+  call_method (lookup context scopeObject locals "win") "api" [(str "create_group"), (object value0), (fun "" onResult1)]
+  undefined
 
 pub def build_NewGroupSheet buildRequest:ui_core.BuildReq -> i64
   ui.mount "NewGroupSheet" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Sheet"
-    ui.id "ngs"
-    ui.property "win" "var" (dataValue.undefined)
+  Sheet
+    @id ngs
+    @property win: var = (undefined)
     ui.method "openFresh" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "nameField") "text" (dataValue.str ""))
-      _ = (dataValue.invoke context scopeObject locals "open" [])
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "Qt") "callLater" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = (dataValue.call_method (dataValue.lookup context scopeObject locals "nameField") "forceActiveFocus" [])))])
-      dataValue.undefined
+      locals = rootScope
+      set (lookup context scopeObject locals "nameField") "text" (str "")
+      invoke context scopeObject locals "open" []
+      call_method (lookup context scopeObject locals "Qt") "callLater" [(fun "" (fn (invocation:Call) -> Value = (call_method (lookup context scopeObject locals "nameField") "forceActiveFocus" [])))]
+      undefined
     ui.method "submit" submit
-    ui.text "title" "New Group"
+    title: "New Group"
     ui.references "buttons" [1, 2]
-    ui.Widget "PushButton"
-      ui.text "text" "Cancel"
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "ngs") "close" []))
-    ui.Widget "PushButton"
-      ui.text "text" "Create"
-      ui.flag "primary" true
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "ngs") "submit" []))
-    ui.Widget "GField"
-      ui.id "nameField"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.text "placeholderText" "e.g. Work, Finance, Servers"
-      ui.Attached "Keys"
-        ui.action "returnPressed" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "ngs") "submit" []))
+    PushButton
+      text: "Cancel"
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "ngs") "close" []))
+    PushButton
+      text: "Create"
+      primary: true
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "ngs") "submit" []))
+    GField
+      @id nameField
+      width: get (ui.lookup s "parent") "width"
+      placeholderText: "e.g. Work, Finance, Servers"
+      @attached Keys
+        ui.action "returnPressed" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "ngs") "submit" []))
 
 pub def register -> ()
   ui_items.init

@@ -1,302 +1,266 @@
+from ui_values import objectOrEmpty
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, get, lookup, truthy, new_obj, object, obj_put
+from ui_values import str, assign, sne, undefined, num, call_method, div, bool
+from ui_values import seq, invoke, mul, Call, childScope, fun, Object, sub
+from ui_values import arr, arg, set, get_idx, add
 
 
-pub def openSheet context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t0 = (dataValue.get (dataValue.lookup context scopeObject locals "win") "settings")
-  if not (dataValue.truthy _q_t0)
-    _q_t1 = dataValue.new_obj
-    _q_t0 = (dataValue.object _q_t1)
-  dataValue.obj_put locals "s" _q_t0
-  mut _q_t2 = (dataValue.get (dataValue.lookup context scopeObject locals "s") "appearance")
-  if not (dataValue.truthy _q_t2)
-    _q_t2 = (dataValue.str "auto")
-  _ = (dataValue.assign context scopeObject locals "appearance" _q_t2)
-  mut _q_t3 = dataValue.undefined
-  if dataValue.truthy (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "auto_lock_secs") dataValue.undefined)
-    _q_t3 = (dataValue.get (dataValue.lookup context scopeObject locals "s") "auto_lock_secs")
-  else
-    _q_t3 = (dataValue.num 600.0)
-  _ = (dataValue.assign context scopeObject locals "autoLockMins" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "round" [(dataValue.div _q_t3 (dataValue.num 60.0))]))
-  mut _q_t4 = dataValue.undefined
-  if dataValue.truthy (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "clipboard_clear_secs") dataValue.undefined)
-    _q_t4 = (dataValue.get (dataValue.lookup context scopeObject locals "s") "clipboard_clear_secs")
-  else
-    _q_t4 = (dataValue.num 20.0)
-  _ = (dataValue.assign context scopeObject locals "clipClearSecs" _q_t4)
-  _ = (dataValue.assign context scopeObject locals "lockOnScreen" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "lock_on_screen_lock") (dataValue.bool false)))
-  _ = (dataValue.assign context scopeObject locals "lockOnSleep" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "lock_on_sleep") (dataValue.bool false)))
-  _ = (dataValue.assign context scopeObject locals "quickUnlock" (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "s") "quick_unlock") (dataValue.bool true)))
-  _ = (dataValue.assign context scopeObject locals "saveInKeyring" (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "s") "save_password_in_keyring") (dataValue.bool true)))
-  _ = (dataValue.assign context scopeObject locals "closeToTray" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "close_to_tray") (dataValue.bool false)))
-  _ = (dataValue.assign context scopeObject locals "lockOnClose" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "lock_on_close") (dataValue.bool false)))
-  _ = (dataValue.assign context scopeObject locals "minimizeToTray" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "minimize_to_tray") (dataValue.bool false)))
-  _ = (dataValue.invoke context scopeObject locals "open" [])
-  dataValue.undefined
+pub def openSheet context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  value0 = objectOrEmpty (get (lookup context scopeObject locals "win") "settings")
+  obj_put locals "s" value0
+  value2 = orDefault (get (lookup context scopeObject locals "s") "appearance") (str "auto")
+  assign context scopeObject locals "appearance" value2
+  value3 = if truthy (sne (get (lookup context scopeObject locals "s") "auto_lock_secs") undefined) then (get (lookup context scopeObject locals "s") "auto_lock_secs") else (num 600.0)
+  assign context scopeObject locals "autoLockMins" (call_method (lookup context scopeObject locals "Math") "round" [(div value3 (num 60.0))])
+  value4 = if truthy (sne (get (lookup context scopeObject locals "s") "clipboard_clear_secs") undefined) then (get (lookup context scopeObject locals "s") "clipboard_clear_secs") else (num 20.0)
+  assign context scopeObject locals "clipClearSecs" value4
+  assign context scopeObject locals "lockOnScreen" (sne (get (lookup context scopeObject locals "s") "lock_on_screen_lock") (bool false))
+  assign context scopeObject locals "lockOnSleep" (sne (get (lookup context scopeObject locals "s") "lock_on_sleep") (bool false))
+  assign context scopeObject locals "quickUnlock" (seq (get (lookup context scopeObject locals "s") "quick_unlock") (bool true))
+  assign context scopeObject locals "saveInKeyring" (seq (get (lookup context scopeObject locals "s") "save_password_in_keyring") (bool true))
+  assign context scopeObject locals "closeToTray" (sne (get (lookup context scopeObject locals "s") "close_to_tray") (bool false))
+  assign context scopeObject locals "lockOnClose" (sne (get (lookup context scopeObject locals "s") "lock_on_close") (bool false))
+  assign context scopeObject locals "minimizeToTray" (sne (get (lookup context scopeObject locals "s") "minimize_to_tray") (bool false))
+  invoke context scopeObject locals "open" []
+  undefined
 
-pub def PushButton_clicked context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  _q_t6 = dataValue.new_obj
-  dataValue.obj_put _q_t6 "quick_unlock" (dataValue.get (dataValue.lookup context scopeObject locals "ss") "quickUnlock")
-  dataValue.obj_put _q_t6 "save_password_in_keyring" (dataValue.get (dataValue.lookup context scopeObject locals "ss") "saveInKeyring")
-  dataValue.obj_put _q_t6 "appearance" (dataValue.get (dataValue.lookup context scopeObject locals "ss") "appearance")
-  dataValue.obj_put _q_t6 "auto_lock_secs" (dataValue.mul (dataValue.get (dataValue.lookup context scopeObject locals "ss") "autoLockMins") (dataValue.num 60.0))
-  dataValue.obj_put _q_t6 "clipboard_clear_secs" (dataValue.get (dataValue.lookup context scopeObject locals "ss") "clipClearSecs")
-  dataValue.obj_put _q_t6 "lock_on_screen_lock" (dataValue.get (dataValue.lookup context scopeObject locals "ss") "lockOnScreen")
-  dataValue.obj_put _q_t6 "lock_on_sleep" (dataValue.get (dataValue.lookup context scopeObject locals "ss") "lockOnSleep")
-  dataValue.obj_put _q_t6 "close_to_tray" (dataValue.get (dataValue.lookup context scopeObject locals "ss") "closeToTray")
-  dataValue.obj_put _q_t6 "lock_on_close" (dataValue.get (dataValue.lookup context scopeObject locals "ss") "lockOnClose")
-  dataValue.obj_put _q_t6 "minimize_to_tray" (dataValue.get (dataValue.lookup context scopeObject locals "ss") "minimizeToTray")
-  onResult1 = fn (inputs1:dataValue.Call) -> dataValue.Value
-    callbackScope1 = dataValue.childScope locals
-    _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "win") "toast") "show" [(dataValue.str "Settings saved.")])
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject callbackScope1 "ss") "close" [])
-    dataValue.undefined
-  _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "update_settings"), (dataValue.object _q_t6), (dataValue.fun "" onResult1)])
-  dataValue.undefined
+pub def PushButton_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  value6 = new_obj
+  obj_put value6 "quick_unlock" (get (lookup context scopeObject locals "ss") "quickUnlock")
+  obj_put value6 "save_password_in_keyring" (get (lookup context scopeObject locals "ss") "saveInKeyring")
+  obj_put value6 "appearance" (get (lookup context scopeObject locals "ss") "appearance")
+  obj_put value6 "auto_lock_secs" (mul (get (lookup context scopeObject locals "ss") "autoLockMins") (num 60.0))
+  obj_put value6 "clipboard_clear_secs" (get (lookup context scopeObject locals "ss") "clipClearSecs")
+  obj_put value6 "lock_on_screen_lock" (get (lookup context scopeObject locals "ss") "lockOnScreen")
+  obj_put value6 "lock_on_sleep" (get (lookup context scopeObject locals "ss") "lockOnSleep")
+  obj_put value6 "close_to_tray" (get (lookup context scopeObject locals "ss") "closeToTray")
+  obj_put value6 "lock_on_close" (get (lookup context scopeObject locals "ss") "lockOnClose")
+  obj_put value6 "minimize_to_tray" (get (lookup context scopeObject locals "ss") "minimizeToTray")
+  onResult1 = fn (inputs1:Call) -> Value
+    callbackScope1 = childScope locals
+    call_method (get (lookup context scopeObject callbackScope1 "win") "toast") "show" [(str "Settings saved.")]
+    call_method (lookup context scopeObject callbackScope1 "ss") "close" []
+    undefined
+  call_method (lookup context scopeObject locals "win") "api" [(str "update_settings"), (object value6), (fun "" onResult1)]
+  undefined
 
-pub def GButton_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "toast") "show" [(dataValue.str "Cleared saved vault passwords from login keychain.")])
+pub def GButton_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  (call_method (get (lookup context scopeObject locals "win") "toast") "show" [(str "Cleared saved vault passwords from login keychain.")])
 
 pub def build_SettingsSheet buildRequest:ui_core.BuildReq -> i64
   ui.mount "SettingsSheet" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Sheet"
-    ui.id "ss"
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "appearance" "string" (dataValue.str "")
-    ui.property "autoLockMins" "int" (dataValue.num 0.0)
-    ui.property "clipClearSecs" "int" (dataValue.num 0.0)
-    ui.property "lockOnScreen" "bool" (dataValue.bool false)
-    ui.property "lockOnSleep" "bool" (dataValue.bool false)
-    ui.property "quickUnlock" "bool" (dataValue.bool false)
-    ui.property "saveInKeyring" "bool" (dataValue.bool false)
-    ui.property "closeToTray" "bool" (dataValue.bool false)
-    ui.property "lockOnClose" "bool" (dataValue.bool false)
-    ui.property "minimizeToTray" "bool" (dataValue.bool false)
+  Sheet
+    @id ss
+    @property win: var = (undefined)
+    @property appearance: string = (str "")
+    @property autoLockMins: int = (num 0.0)
+    @property clipClearSecs: int = (num 0.0)
+    @property lockOnScreen: bool = (bool false)
+    @property lockOnSleep: bool = (bool false)
+    @property quickUnlock: bool = (bool false)
+    @property saveInKeyring: bool = (bool false)
+    @property closeToTray: bool = (bool false)
+    @property lockOnClose: bool = (bool false)
+    @property minimizeToTray: bool = (bool false)
     ui.method "openSheet" openSheet
-    ui.text "appearance" "auto"
-    ui.num "autoLockMins" 10.0
-    ui.num "clipClearSecs" 20.0
-    ui.flag "lockOnScreen" true
-    ui.flag "lockOnSleep" true
-    ui.flag "quickUnlock" false
-    ui.flag "saveInKeyring" false
-    ui.flag "closeToTray" true
-    ui.flag "lockOnClose" true
-    ui.flag "minimizeToTray" true
-    ui.text "title" "Latch Settings"
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      mut _q_t5 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "parent")
-        _q_t5 = (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 40.0))
-      else
-        _q_t5 = (dataValue.num 520.0)
-      (dataValue.call_method (ui.lookup s "Math") "min" [_q_t5, (dataValue.call_method (ui.lookup s "Math") "round" [(dataValue.mul (dataValue.num 480.0) (dataValue.get (ui.lookup s "Theme") "pt"))])])
+    appearance: "auto"
+    autoLockMins: 10.0
+    clipClearSecs: 20.0
+    lockOnScreen: true
+    lockOnSleep: true
+    quickUnlock: false
+    saveInKeyring: false
+    closeToTray: true
+    lockOnClose: true
+    minimizeToTray: true
+    title: "Latch Settings"
+    width:
+      value5 = if truthy (ui.lookup s "parent") then (sub (get (ui.lookup s "parent") "width") (num 40.0)) else (num 520.0)
+      (call_method (ui.lookup s "Math") "min" [value5, (call_method (ui.lookup s "Math") "round" [(mul (num 480.0) (get (ui.lookup s "Theme") "pt"))])])
     ui.references "buttons" [1, 2]
-    ui.Widget "PushButton"
-      ui.text "text" "Cancel"
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "ss") "close" []))
-    ui.Widget "PushButton"
-      ui.text "text" "Save"
-      ui.flag "primary" true
+    PushButton
+      text: "Cancel"
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "ss") "close" []))
+    PushButton
+      text: "Save"
+      primary: true
       ui.on "clicked" PushButton_clicked
-    ui.Widget "Column"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 6.0
-      ui.Widget "GLabel"
-        ui.text "text" "Appearance"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.value "bold" (dataValue.bool true) "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-      ui.Widget "Segmented"
-        ui.readonly "opts" "var" (dataValue.undefined)
-        ui.live "opts" fn (s:ui.Scope) -> ui.Value
-          (dataValue.arr [(dataValue.str "auto"), (dataValue.str "dark"), (dataValue.str "light")])
-        ui.live "model" fn (s:ui.Scope) -> ui.Value
-          _q_t7 = dataValue.new_obj
-          dataValue.obj_put _q_t7 "text" (dataValue.str "Follow Hearth")
-          _q_t8 = dataValue.new_obj
-          dataValue.obj_put _q_t8 "text" (dataValue.str "Dark")
-          _q_t9 = dataValue.new_obj
-          dataValue.obj_put _q_t9 "text" (dataValue.str "Light")
-          (dataValue.arr [(dataValue.object _q_t7), (dataValue.object _q_t8), (dataValue.object _q_t9)])
-        ui.live "current" fn (s:ui.Scope) -> ui.Value
-          (dataValue.call_method (ui.lookup s "Math") "max" [(dataValue.num 0.0), (dataValue.call_method (ui.lookup s "opts") "indexOf" [(dataValue.get (ui.lookup s "ss") "appearance")])])
+    Column
+      width: get (ui.lookup s "parent") "width"
+      spacing: 6.0
+      GLabel
+        text: "Appearance"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        ui.value "bold" (bool true) "font"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+      Segmented
+        @readonly opts: var = (undefined)
+        opts:
+          (arr [(str "auto"), (str "dark"), (str "light")])
+        model:
+          value7 = new_obj
+          obj_put value7 "text" (str "Follow Hearth")
+          value8 = new_obj
+          obj_put value8 "text" (str "Dark")
+          value9 = new_obj
+          obj_put value9 "text" (str "Light")
+          (arr [(object value7), (object value8), (object value9)])
+        current:
+          (call_method (ui.lookup s "Math") "max" [(num 0.0), (call_method (ui.lookup s "opts") "indexOf" [(get (ui.lookup s "ss") "appearance")])])
         ui.on "picked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-          locals = dataValue.rootScope
-          dataValue.obj_put locals "i" (dataValue.arg arguments 0)
-          (dataValue.set (dataValue.lookup context scopeObject locals "ss") "appearance" (dataValue.get_idx (dataValue.lookup context scopeObject locals "opts") (dataValue.lookup context scopeObject locals "i")))
-    ui.Widget "Row"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 10.0
-      ui.Widget "GLabel"
-        ui.live "text" fn (s:ui.Scope) -> ui.Value
-          mut _q_t10 = dataValue.undefined
-          if dataValue.truthy (dataValue.seq (dataValue.get (ui.lookup s "ss") "autoLockMins") (dataValue.num 0.0))
-            _q_t10 = (dataValue.str "Never")
-          else
-            _q_t10 = (dataValue.add (dataValue.get (ui.lookup s "ss") "autoLockMins") (dataValue.str " min"))
-          (dataValue.add (dataValue.str "Auto-lock after inactivity: ") _q_t10)
-        ui.explicit "width"
-        ui.num "width" 220.0
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-      ui.Widget "Slider"
-        ui.explicit "width"
-        ui.live "width" fn (s:ui.Scope) -> ui.Value
-          (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 230.0))
-        ui.num "from" 0.0
-        ui.num "to" 60.0
-        ui.num "stepSize" 1.0
-        ui.live "value" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "ss") "autoLockMins")
-        ui.action "moved" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "ss") "autoLockMins" (dataValue.call_method (ui.lookup s "Math") "round" [(ui.lookup s "value")])))
-    ui.Widget "Row"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 10.0
-      ui.Widget "GLabel"
-        ui.live "text" fn (s:ui.Scope) -> ui.Value
-          mut _q_t11 = dataValue.undefined
-          if dataValue.truthy (dataValue.seq (dataValue.get (ui.lookup s "ss") "clipClearSecs") (dataValue.num 0.0))
-            _q_t11 = (dataValue.str "Never")
-          else
-            _q_t11 = (dataValue.add (dataValue.get (ui.lookup s "ss") "clipClearSecs") (dataValue.str " s"))
-          (dataValue.add (dataValue.str "Clear secret clipboard after: ") _q_t11)
-        ui.explicit "width"
-        ui.num "width" 220.0
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-      ui.Widget "Slider"
-        ui.explicit "width"
-        ui.live "width" fn (s:ui.Scope) -> ui.Value
-          (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 230.0))
-        ui.num "from" 0.0
-        ui.num "to" 120.0
-        ui.num "stepSize" 5.0
-        ui.live "value" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "ss") "clipClearSecs")
-        ui.action "moved" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "ss") "clipClearSecs" (dataValue.call_method (ui.lookup s "Math") "round" [(ui.lookup s "value")])))
-    ui.Widget "Column"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 6.0
-      ui.live "visible" fn (s:ui.Scope) -> ui.Value
-        (dataValue.seq (dataValue.get (dataValue.get (ui.lookup s "win") "stateObj") "systemAuthSupported") (dataValue.bool true))
-      ui.Widget "Row"
-        ui.num "spacing" 8.0
-        ui.Widget "GSwitch"
-          ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "ss") "quickUnlock")
-          ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "ss") "quickUnlock" (ui.lookup s "checked")))
-        ui.Widget "GLabel"
-          ui.text "text" "Enable quick unlock"
-          ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-      ui.Widget "GLabel"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.text "text" "Use system authentication, including fingerprint, to unlock again. Keeps vault credentials in memory until Latch exits or another vault is opened."
-        ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-        ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-    ui.Widget "Column"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 6.0
-      ui.live "visible" fn (s:ui.Scope) -> ui.Value
-        (dataValue.seq (dataValue.get (dataValue.get (ui.lookup s "win") "stateObj") "keyringSupported") (dataValue.bool true))
-      ui.Widget "Row"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.num "spacing" 8.0
-        ui.Widget "GSwitch"
-          ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "ss") "saveInKeyring")
-          ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "ss") "saveInKeyring" (ui.lookup s "checked")))
-        ui.Widget "GLabel"
-          ui.text "text" "Save vault password in login keychain"
-          ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-      ui.Widget "GLabel"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.text "text" "Stores your vault password in your OS login keychain so quick unlock is ready as soon as Latch launches. Turning this off deletes saved passwords from the keychain."
-        ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-        ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-      ui.Widget "GButton"
-        ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "ss") "saveInKeyring")
-        ui.flag "flat" false
-        ui.explicit "height"
-        ui.num "height" 24.0
-        ui.text "text" "Forget Saved Keychain Passwords"
-        ui.live "tint" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "danger")
+          locals = rootScope
+          obj_put locals "i" (arg arguments 0)
+          (set (lookup context scopeObject locals "ss") "appearance" (get_idx (lookup context scopeObject locals "opts") (lookup context scopeObject locals "i")))
+    Row
+      width: get (ui.lookup s "parent") "width"
+      spacing: 10.0
+      GLabel
+        text:
+          value10 = if truthy (seq (get (ui.lookup s "ss") "autoLockMins") (num 0.0)) then (str "Never") else (add (get (ui.lookup s "ss") "autoLockMins") (str " min"))
+          (add (str "Auto-lock after inactivity: ") value10)
+        width: 220.0
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+      Slider
+        width:
+          (sub (get (ui.lookup s "parent") "width") (num 230.0))
+        from: 0.0
+        to: 60.0
+        stepSize: 1.0
+        value: get (ui.lookup s "ss") "autoLockMins"
+        ui.action "moved" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ss") "autoLockMins" (call_method (ui.lookup s "Math") "round" [(ui.lookup s "value")])))
+    Row
+      width: get (ui.lookup s "parent") "width"
+      spacing: 10.0
+      GLabel
+        text:
+          value11 = if truthy (seq (get (ui.lookup s "ss") "clipClearSecs") (num 0.0)) then (str "Never") else (add (get (ui.lookup s "ss") "clipClearSecs") (str " s"))
+          (add (str "Clear secret clipboard after: ") value11)
+        width: 220.0
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+      Slider
+        width:
+          (sub (get (ui.lookup s "parent") "width") (num 230.0))
+        from: 0.0
+        to: 120.0
+        stepSize: 5.0
+        value: get (ui.lookup s "ss") "clipClearSecs"
+        ui.action "moved" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ss") "clipClearSecs" (call_method (ui.lookup s "Math") "round" [(ui.lookup s "value")])))
+    Column
+      width: get (ui.lookup s "parent") "width"
+      spacing: 6.0
+      visible:
+        (seq (get (get (ui.lookup s "win") "stateObj") "systemAuthSupported") (bool true))
+      Row
+        spacing: 8.0
+        GSwitch
+          checked: get (ui.lookup s "ss") "quickUnlock"
+          ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ss") "quickUnlock" (ui.lookup s "checked")))
+        GLabel
+          text: "Enable quick unlock"
+          anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+      GLabel
+        width: get (ui.lookup s "parent") "width"
+        text: "Use system authentication, including fingerprint, to unlock again. Keeps vault credentials in memory until Latch exits or another vault is opened."
+        wrapMode: get (ui.lookup s "Text") "Wrap"
+        elide: get (ui.lookup s "Text") "ElideNone"
+        font.pixelSize: get (ui.lookup s "Theme") "caption"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+    Column
+      width: get (ui.lookup s "parent") "width"
+      spacing: 6.0
+      visible:
+        (seq (get (get (ui.lookup s "win") "stateObj") "keyringSupported") (bool true))
+      Row
+        width: get (ui.lookup s "parent") "width"
+        spacing: 8.0
+        GSwitch
+          checked: get (ui.lookup s "ss") "saveInKeyring"
+          ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ss") "saveInKeyring" (ui.lookup s "checked")))
+        GLabel
+          text: "Save vault password in login keychain"
+          anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+      GLabel
+        width: get (ui.lookup s "parent") "width"
+        text: "Stores your vault password in your OS login keychain so quick unlock is ready as soon as Latch launches. Turning this off deletes saved passwords from the keychain."
+        wrapMode: get (ui.lookup s "Text") "Wrap"
+        elide: get (ui.lookup s "Text") "ElideNone"
+        font.pixelSize: get (ui.lookup s "Theme") "caption"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+      GButton
+        visible: get (ui.lookup s "ss") "saveInKeyring"
+        flat: false
+        height: 24.0
+        text: "Forget Saved Keychain Passwords"
+        tint: get (ui.lookup s "Theme") "danger"
         ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-          locals = dataValue.rootScope
-          _q_t12 = dataValue.new_obj
-          _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "forget_keyring_passwords"), (dataValue.object _q_t12), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = GButton_clickedCallback context scopeObject locals invocation.args))])
-          dataValue.undefined
-    ui.Widget "Row"
-      ui.num "spacing" 8.0
-      ui.Widget "GSwitch"
-        ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "ss") "lockOnScreen")
-        ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "ss") "lockOnScreen" (ui.lookup s "checked")))
-      ui.Widget "GLabel"
-        ui.text "text" "Lock vault when screen locks"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-    ui.Widget "Row"
-      ui.num "spacing" 8.0
-      ui.Widget "GSwitch"
-        ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "ss") "lockOnSleep")
-        ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "ss") "lockOnSleep" (ui.lookup s "checked")))
-      ui.Widget "GLabel"
-        ui.text "text" "Lock vault when system suspends"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-    ui.Widget "Row"
-      ui.num "spacing" 8.0
-      ui.Widget "GSwitch"
-        ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "ss") "lockOnClose")
-        ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "ss") "lockOnClose" (ui.lookup s "checked")))
-      ui.Widget "GLabel"
-        ui.text "text" "Lock vault when window closes"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-    ui.Widget "Row"
-      ui.num "spacing" 8.0
-      ui.Widget "GSwitch"
-        ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "ss") "closeToTray")
-        ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "ss") "closeToTray" (ui.lookup s "checked")))
-      ui.Widget "GLabel"
-        ui.text "text" "Close window to system tray icon"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-    ui.Widget "Row"
-      ui.num "spacing" 8.0
-      ui.Widget "GSwitch"
-        ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "ss") "minimizeToTray")
-        ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "ss") "minimizeToTray" (ui.lookup s "checked")))
-      ui.Widget "GLabel"
-        ui.text "text" "Minimize window to system tray icon"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-    ui.Widget "Rectangle"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        (dataValue.add (dataValue.get (ui.lookup s "secLbl") "implicitHeight") (dataValue.num 16.0))
-      ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "radius")
-      ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
-      ui.Widget "GLabel"
-        ui.id "secLbl"
-        ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-        ui.value "margins" (dataValue.num 8.0) "anchors"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-        ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-        ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-        ui.text "text" "Security: KDBX 4.x (Argon2id 64 MiB + ChaCha20), zeroized secret memory, PR_SET_DUMPABLE=0, atomic 0600 saves, clipboard history exclusion (x-kde-passwordManagerHint=secret)."
+          locals = rootScope
+          value12 = new_obj
+          call_method (lookup context scopeObject locals "win") "api" [(str "forget_keyring_passwords"), (object value12), (fun "" (fn (invocation:Call) -> Value = GButton_clickedCallback context scopeObject locals invocation.args))]
+          undefined
+    Row
+      spacing: 8.0
+      GSwitch
+        checked: get (ui.lookup s "ss") "lockOnScreen"
+        ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ss") "lockOnScreen" (ui.lookup s "checked")))
+      GLabel
+        text: "Lock vault when screen locks"
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+    Row
+      spacing: 8.0
+      GSwitch
+        checked: get (ui.lookup s "ss") "lockOnSleep"
+        ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ss") "lockOnSleep" (ui.lookup s "checked")))
+      GLabel
+        text: "Lock vault when system suspends"
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+    Row
+      spacing: 8.0
+      GSwitch
+        checked: get (ui.lookup s "ss") "lockOnClose"
+        ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ss") "lockOnClose" (ui.lookup s "checked")))
+      GLabel
+        text: "Lock vault when window closes"
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+    Row
+      spacing: 8.0
+      GSwitch
+        checked: get (ui.lookup s "ss") "closeToTray"
+        ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ss") "closeToTray" (ui.lookup s "checked")))
+      GLabel
+        text: "Close window to system tray icon"
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+    Row
+      spacing: 8.0
+      GSwitch
+        checked: get (ui.lookup s "ss") "minimizeToTray"
+        ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ss") "minimizeToTray" (ui.lookup s "checked")))
+      GLabel
+        text: "Minimize window to system tray icon"
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+    Rectangle
+      width: get (ui.lookup s "parent") "width"
+      height:
+        (add (get (ui.lookup s "secLbl") "implicitHeight") (num 16.0))
+      radius: get (ui.lookup s "Theme") "radius"
+      color: get (ui.lookup s "Theme") "field"
+      GLabel
+        @id secLbl
+        anchors.fill: ui.lookup s "parent"
+        ui.value "margins" (num 8.0) "anchors"
+        font.pixelSize: get (ui.lookup s "Theme") "caption"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+        wrapMode: get (ui.lookup s "Text") "Wrap"
+        elide: get (ui.lookup s "Text") "ElideNone"
+        text: "Security: KDBX 4.x (Argon2id 64 MiB + ChaCha20), zeroized secret memory, PR_SET_DUMPABLE=0, atomic 0600 saves, clipboard history exclusion (x-kde-passwordManagerHint=secret)."
 
 pub def register -> ()
   ui_items.init

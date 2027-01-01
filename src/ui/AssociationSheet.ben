@@ -1,93 +1,86 @@
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Object, Value, childScope, undefined, str, rootScope, obj_put, arg
+from ui_values import get, lookup, truthy, assign, set, invoke, call_method, fun
+from ui_values import Call, new_obj, object, bool, add
 
 
-pub def as__replyCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.undefined
+pub def as_replyCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  undefined
 
 pub def build_AssociationSheet buildRequest:ui_core.BuildReq -> i64
   ui.mount "AssociationSheet" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Sheet"
-    ui.id "as_"
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "token" "string" (dataValue.str "")
-    ui.property "fingerprint" "string" (dataValue.str "")
+  Sheet
+    @id as_
+    @property win: var = (undefined)
+    @property token: string = (str "")
+    @property fingerprint: string = (str "")
     ui.method "prompt" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      dataValue.obj_put locals "req" (dataValue.arg arguments 0)
-      mut _q_t0 = (dataValue.get (dataValue.lookup context scopeObject locals "req") "token")
-      if not (dataValue.truthy _q_t0)
-        _q_t0 = (dataValue.str "")
-      _ = (dataValue.assign context scopeObject locals "token" _q_t0)
-      mut _q_t1 = (dataValue.get (dataValue.lookup context scopeObject locals "req") "fingerprint")
-      if not (dataValue.truthy _q_t1)
-        _q_t1 = (dataValue.str "")
-      _ = (dataValue.assign context scopeObject locals "fingerprint" _q_t1)
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "labelField") "text" (dataValue.str "My Browser"))
-      _ = (dataValue.invoke context scopeObject locals "open" [])
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "Qt") "callLater" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = (dataValue.call_method (dataValue.lookup context scopeObject locals "labelField") "forceActiveFocus" [])))])
-      dataValue.undefined
+      locals = rootScope
+      obj_put locals "req" (arg arguments 0)
+      value0 = orDefault (get (lookup context scopeObject locals "req") "token") (str "")
+      assign context scopeObject locals "token" value0
+      value1 = orDefault (get (lookup context scopeObject locals "req") "fingerprint") (str "")
+      assign context scopeObject locals "fingerprint" value1
+      set (lookup context scopeObject locals "labelField") "text" (str "My Browser")
+      invoke context scopeObject locals "open" []
+      call_method (lookup context scopeObject locals "Qt") "callLater" [(fun "" (fn (invocation:Call) -> Value = (call_method (lookup context scopeObject locals "labelField") "forceActiveFocus" [])))]
+      undefined
     ui.method "reply" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      dataValue.obj_put locals "approved" (dataValue.arg arguments 0)
-      _q_t2 = dataValue.new_obj
-      dataValue.obj_put _q_t2 "token" (dataValue.lookup context scopeObject locals "token")
-      dataValue.obj_put _q_t2 "approved" (dataValue.lookup context scopeObject locals "approved")
-      mut _q_t3 = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "labelField") "text") "trim" [])
-      if not (dataValue.truthy _q_t3)
-        _q_t3 = (dataValue.str "Browser")
-      dataValue.obj_put _q_t2 "label" _q_t3
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "browser_confirm_reply"), (dataValue.object _q_t2), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = as__replyCallback context scopeObject locals invocation.args))])
-      _ = (dataValue.invoke context scopeObject locals "close" [])
-      dataValue.undefined
-    ui.text "token" ""
-    ui.text "fingerprint" ""
-    ui.text "title" "Pair Browser Extension?"
-    ui.text "message" "A browser extension is requesting access to query credentials from your unlocked Latch vault."
-    ui.live "closePolicy" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Popup") "NoAutoClose")
+      locals = rootScope
+      obj_put locals "approved" (arg arguments 0)
+      value2 = new_obj
+      obj_put value2 "token" (lookup context scopeObject locals "token")
+      obj_put value2 "approved" (lookup context scopeObject locals "approved")
+      value3 = orDefault (call_method (get (lookup context scopeObject locals "labelField") "text") "trim" []) (str "Browser")
+      obj_put value2 "label" value3
+      call_method (lookup context scopeObject locals "win") "api" [(str "browser_confirm_reply"), (object value2), (fun "" (fn (invocation:Call) -> Value = as_replyCallback context scopeObject locals invocation.args))]
+      invoke context scopeObject locals "close" []
+      undefined
+    token: ""
+    fingerprint: ""
+    title: "Pair Browser Extension?"
+    message: "A browser extension is requesting access to query credentials from your unlocked Latch vault."
+    closePolicy: get (ui.lookup s "Popup") "NoAutoClose"
     ui.references "buttons" [1, 2]
-    ui.Widget "PushButton"
-      ui.text "text" "Deny"
-      ui.flag "destructive" true
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "as_") "reply" [(dataValue.bool false)]))
-    ui.Widget "PushButton"
-      ui.text "text" "Allow Pairing"
-      ui.flag "primary" true
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "as_") "reply" [(dataValue.bool true)]))
-    ui.Widget "Rectangle"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.explicit "height"
-      ui.num "height" 36.0
-      ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "radius")
-      ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
-      ui.Widget "GLabel"
-        ui.live "centerIn" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-        ui.live "family" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "mono") "font"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-        ui.live "text" fn (s:ui.Scope) -> ui.Value
-          (dataValue.add (dataValue.add (dataValue.str "Public Key ID: ") (dataValue.get (ui.lookup s "as_") "fingerprint")) (dataValue.str "…"))
-    ui.Widget "Column"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 4.0
-      ui.Widget "GLabel"
-        ui.text "text" "Connection Name"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-      ui.Widget "GField"
-        ui.id "labelField"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.text "placeholderText" "e.g. Firefox Work, Brave Personal"
-        ui.Attached "Keys"
-          ui.action "returnPressed" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "as_") "reply" [(dataValue.bool true)]))
+    PushButton
+      text: "Deny"
+      destructive: true
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "as_") "reply" [(bool false)]))
+    PushButton
+      text: "Allow Pairing"
+      primary: true
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "as_") "reply" [(bool true)]))
+    Rectangle
+      width: get (ui.lookup s "parent") "width"
+      height: 36.0
+      radius: get (ui.lookup s "Theme") "radius"
+      color: get (ui.lookup s "Theme") "field"
+      GLabel
+        anchors.centerIn: ui.lookup s "parent"
+        font.family: get (ui.lookup s "Theme") "mono"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+        text:
+          (add (add (str "Public Key ID: ") (get (ui.lookup s "as_") "fingerprint")) (str "…"))
+    Column
+      width: get (ui.lookup s "parent") "width"
+      spacing: 4.0
+      GLabel
+        text: "Connection Name"
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+      GField
+        @id labelField
+        width: get (ui.lookup s "parent") "width"
+        placeholderText: "e.g. Firefox Work, Brave Personal"
+        @attached Keys
+          ui.action "returnPressed" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "as_") "reply" [(bool true)]))
 
 pub def register -> ()
   ui_items.init

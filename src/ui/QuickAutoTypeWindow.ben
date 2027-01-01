@@ -1,541 +1,470 @@
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, obj_put, arg, truthy, lookup, undefined, str
+from ui_values import assign, arr, lnot, get, bool, new_obj, Call, childScope
+from ui_values import call_method, object, fun, invoke, Object, seq, nullValue, num
+from ui_values import sub, get_idx, add, set, lt, new_regexp, ge, band
+from ui_values import div, mul, bor, to_num, gt, sne
 
 
-pub def openWith context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  dataValue.obj_put locals "initialSearch" (dataValue.arg arguments 0)
-  dataValue.obj_put locals "mode" (dataValue.arg arguments 1)
-  if dataValue.truthy (dataValue.lookup context scopeObject locals "typing")
-    return dataValue.undefined
-  mut _q_t0 = (dataValue.lookup context scopeObject locals "mode")
-  if not (dataValue.truthy _q_t0)
-    _q_t0 = (dataValue.str "default")
-  _ = (dataValue.assign context scopeObject locals "defaultMode" _q_t0)
-  _ = (dataValue.assign context scopeObject locals "windowUuids" (dataValue.arr []))
-  if dataValue.truthy (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject locals "win") "unlocked"))
-    mut _q_t1 = (dataValue.lookup context scopeObject locals "initialSearch")
-    if not (dataValue.truthy _q_t1)
-      _q_t1 = (dataValue.str "")
-    _ = (dataValue.assign context scopeObject locals "pendingSearch" _q_t1)
-    _ = (dataValue.assign context scopeObject locals "targetReady" (dataValue.bool false))
-    _q_t2 = dataValue.new_obj
-    onResult1 = fn (inputs1:dataValue.Call) -> dataValue.Value
-      callbackScope1 = dataValue.childScope locals
-      _ = (dataValue.assign context scopeObject callbackScope1 "targetReady" (dataValue.bool true))
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject callbackScope1 "win") "quickUnlockNow" [])
-      dataValue.undefined
-    onResult2 = fn (inputs2:dataValue.Call) -> dataValue.Value
-      callbackScope2 = dataValue.childScope locals
-      dataValue.obj_put callbackScope2 "e" (dataValue.arg inputs2.args 0)
-      _ = (dataValue.assign context scopeObject callbackScope2 "error" (dataValue.lookup context scopeObject callbackScope2 "e"))
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject callbackScope2 "win") "quickUnlockNow" [])
-      dataValue.undefined
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "autotype_capture_target"), (dataValue.object _q_t2), (dataValue.fun "" onResult1), (dataValue.fun "" onResult2)])
-    return dataValue.undefined
-  mut _q_t3 = (dataValue.lookup context scopeObject locals "visible")
-  if dataValue.truthy _q_t3
-    _q_t3 = (dataValue.lookup context scopeObject locals "active")
-  if dataValue.truthy _q_t3
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "searchField") "forceActiveFocus" [])
-    return dataValue.undefined
-  _ = (dataValue.assign context scopeObject locals "targetReady" (dataValue.bool false))
-  _q_t4 = dataValue.new_obj
-  onResult3 = fn (inputs3:dataValue.Call) -> dataValue.Value
-    callbackScope3 = dataValue.childScope locals
-    _ = (dataValue.assign context scopeObject callbackScope3 "targetReady" (dataValue.bool true))
-    _ = (dataValue.invoke context scopeObject callbackScope3 "matchWindow" [(dataValue.lookup context scopeObject callbackScope3 "initialSearch")])
-    dataValue.undefined
-  onResult4 = fn (inputs4:dataValue.Call) -> dataValue.Value
-    callbackScope4 = dataValue.childScope locals
-    dataValue.obj_put callbackScope4 "e" (dataValue.arg inputs4.args 0)
-    _ = (dataValue.invoke context scopeObject callbackScope4 "showPicker" [(dataValue.lookup context scopeObject callbackScope4 "initialSearch")])
-    _ = (dataValue.assign context scopeObject callbackScope4 "error" (dataValue.lookup context scopeObject callbackScope4 "e"))
-    dataValue.undefined
-  _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "autotype_capture_target"), (dataValue.object _q_t4), (dataValue.fun "" onResult3), (dataValue.fun "" onResult4)])
-  dataValue.undefined
+pub def openWith context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  obj_put locals "initialSearch" (arg arguments 0)
+  obj_put locals "mode" (arg arguments 1)
+  if truthy (lookup context scopeObject locals "typing")
+    return undefined
+  value0 = orDefault (lookup context scopeObject locals "mode") (str "default")
+  assign context scopeObject locals "defaultMode" value0
+  assign context scopeObject locals "windowUuids" (arr [])
+  if truthy (lnot (get (lookup context scopeObject locals "win") "unlocked"))
+    value1 = orDefault (lookup context scopeObject locals "initialSearch") (str "")
+    assign context scopeObject locals "pendingSearch" value1
+    assign context scopeObject locals "targetReady" (bool false)
+    value2 = new_obj
+    onResult1 = fn (inputs1:Call) -> Value
+      callbackScope1 = childScope locals
+      assign context scopeObject callbackScope1 "targetReady" (bool true)
+      call_method (lookup context scopeObject callbackScope1 "win") "quickUnlockNow" []
+      undefined
+    onResult2 = fn (inputs2:Call) -> Value
+      callbackScope2 = childScope locals
+      obj_put callbackScope2 "e" (arg inputs2.args 0)
+      assign context scopeObject callbackScope2 "error" (lookup context scopeObject callbackScope2 "e")
+      call_method (lookup context scopeObject callbackScope2 "win") "quickUnlockNow" []
+      undefined
+    call_method (lookup context scopeObject locals "win") "api" [(str "autotype_capture_target"), (object value2), (fun "" onResult1), (fun "" onResult2)]
+    return undefined
+  mut value3 = (lookup context scopeObject locals "visible")
+  if truthy value3
+    value3 = (lookup context scopeObject locals "active")
+  if truthy value3
+    call_method (lookup context scopeObject locals "searchField") "forceActiveFocus" []
+    return undefined
+  assign context scopeObject locals "targetReady" (bool false)
+  value4 = new_obj
+  onResult3 = fn (inputs3:Call) -> Value
+    callbackScope3 = childScope locals
+    assign context scopeObject callbackScope3 "targetReady" (bool true)
+    invoke context scopeObject callbackScope3 "matchWindow" [(lookup context scopeObject callbackScope3 "initialSearch")]
+    undefined
+  onResult4 = fn (inputs4:Call) -> Value
+    callbackScope4 = childScope locals
+    obj_put callbackScope4 "e" (arg inputs4.args 0)
+    invoke context scopeObject callbackScope4 "showPicker" [(lookup context scopeObject callbackScope4 "initialSearch")]
+    assign context scopeObject callbackScope4 "error" (lookup context scopeObject callbackScope4 "e")
+    undefined
+  call_method (lookup context scopeObject locals "win") "api" [(str "autotype_capture_target"), (object value4), (fun "" onResult3), (fun "" onResult4)]
+  undefined
 
-pub def qat_matchWindowCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "r" (dataValue.arg arguments 0)
-  mut _q_t6 = (dataValue.get (dataValue.lookup context scopeObject locals "r") "uuids")
-  if not (dataValue.truthy _q_t6)
-    _q_t6 = (dataValue.arr [])
-  _ = (dataValue.assign context scopeObject locals "windowUuids" _q_t6)
-  _ = (dataValue.invoke context scopeObject locals "showPicker" [(dataValue.lookup context scopeObject locals "initialSearch")])
-  dataValue.undefined
+pub def qat_matchWindowCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "r" (arg arguments 0)
+  mut value6 = (get (lookup context scopeObject locals "r") "uuids")
+  if not (truthy value6)
+    value6 = (arr [])
+  assign context scopeObject locals "windowUuids" value6
+  invoke context scopeObject locals "showPicker" [(lookup context scopeObject locals "initialSearch")]
+  undefined
 
-pub def resumePending context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "pendingSearch") dataValue.nullValue)
-    return dataValue.undefined
-  dataValue.obj_put locals "search" (dataValue.lookup context scopeObject locals "pendingSearch")
-  _ = (dataValue.assign context scopeObject locals "pendingSearch" dataValue.nullValue)
-  dataValue.obj_put locals "err" (dataValue.lookup context scopeObject locals "error")
-  mut _q_t7 = (dataValue.lookup context scopeObject locals "targetReady")
-  if dataValue.truthy _q_t7
-    _q_t7 = (dataValue.lnot (dataValue.lookup context scopeObject locals "err"))
-  if dataValue.truthy _q_t7
-    _ = (dataValue.invoke context scopeObject locals "matchWindow" [(dataValue.lookup context scopeObject locals "search")])
-    return dataValue.undefined
-  _ = (dataValue.invoke context scopeObject locals "showPicker" [(dataValue.lookup context scopeObject locals "search")])
-  if dataValue.truthy (dataValue.lookup context scopeObject locals "err")
-    _ = (dataValue.assign context scopeObject locals "error" (dataValue.lookup context scopeObject locals "err"))
-  dataValue.undefined
+pub def resumePending context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  if truthy (seq (lookup context scopeObject locals "pendingSearch") nullValue)
+    return undefined
+  obj_put locals "search" (lookup context scopeObject locals "pendingSearch")
+  assign context scopeObject locals "pendingSearch" nullValue
+  obj_put locals "err" (lookup context scopeObject locals "error")
+  mut value7 = (lookup context scopeObject locals "targetReady")
+  if truthy value7
+    value7 = (lnot (lookup context scopeObject locals "err"))
+  if truthy value7
+    invoke context scopeObject locals "matchWindow" [(lookup context scopeObject locals "search")]
+    return undefined
+  invoke context scopeObject locals "showPicker" [(lookup context scopeObject locals "search")]
+  if truthy (lookup context scopeObject locals "err")
+    assign context scopeObject locals "error" (lookup context scopeObject locals "err")
+  undefined
 
-pub def qat_showPickerCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  _q_t9 = dataValue.new_obj
-  onResult5 = fn (inputs5:dataValue.Call) -> dataValue.Value
-    callbackScope5 = dataValue.childScope locals
-    dataValue.obj_put callbackScope5 "e" (dataValue.arg inputs5.args 0)
-    if dataValue.truthy (dataValue.lnot (dataValue.lookup context scopeObject callbackScope5 "error"))
-      _ = (dataValue.assign context scopeObject callbackScope5 "error" (dataValue.lookup context scopeObject callbackScope5 "e"))
-    dataValue.undefined
-  _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "autotype_focus_picker"), (dataValue.object _q_t9), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = (dataValue.call_method (dataValue.lookup context scopeObject locals "searchField") "forceActiveFocus" []))), (dataValue.fun "" onResult5)])
-  dataValue.undefined
+pub def qat_showPickerCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  value9 = new_obj
+  onResult5 = fn (inputs5:Call) -> Value
+    callbackScope5 = childScope locals
+    obj_put callbackScope5 "e" (arg inputs5.args 0)
+    if truthy (lnot (lookup context scopeObject callbackScope5 "error"))
+      assign context scopeObject callbackScope5 "error" (lookup context scopeObject callbackScope5 "e")
+    undefined
+  call_method (lookup context scopeObject locals "win") "api" [(str "autotype_focus_picker"), (object value9), (fun "" (fn (invocation:Call) -> Value = (call_method (lookup context scopeObject locals "searchField") "forceActiveFocus" []))), (fun "" onResult5)]
+  undefined
 
-pub def runSelected context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  dataValue.obj_put locals "mode" (dataValue.arg arguments 0)
-  mut _q_t10 = (dataValue.lookup context scopeObject locals "typing")
-  if not (dataValue.truthy _q_t10)
-    _q_t10 = (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "matches") "length") (dataValue.num 0.0))
-  if dataValue.truthy _q_t10
-    return dataValue.undefined
-  if dataValue.truthy (dataValue.lnot (dataValue.lookup context scopeObject locals "targetReady"))
-    _ = (dataValue.assign context scopeObject locals "error" (dataValue.str "Focus the destination login field, then press the global auto-type shortcut."))
-    return dataValue.undefined
-  dataValue.obj_put locals "idx" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "max" [(dataValue.num 0.0), (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "min" [(dataValue.lookup context scopeObject locals "selectedIndex"), (dataValue.sub (dataValue.get (dataValue.lookup context scopeObject locals "matches") "length") (dataValue.num 1.0))])])
-  _ = (dataValue.invoke context scopeObject locals "typeEntry" [(dataValue.get (dataValue.get_idx (dataValue.lookup context scopeObject locals "matches") (dataValue.lookup context scopeObject locals "idx")) "uuid"), (dataValue.lookup context scopeObject locals "mode")])
-  dataValue.undefined
+pub def runSelected context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  obj_put locals "mode" (arg arguments 0)
+  mut value10 = (lookup context scopeObject locals "typing")
+  if not (truthy value10)
+    value10 = (seq (get (lookup context scopeObject locals "matches") "length") (num 0.0))
+  if truthy value10
+    return undefined
+  if truthy (lnot (lookup context scopeObject locals "targetReady"))
+    assign context scopeObject locals "error" (str "Focus the destination login field, then press the global auto-type shortcut.")
+    return undefined
+  obj_put locals "idx" (call_method (lookup context scopeObject locals "Math") "max" [(num 0.0), (call_method (lookup context scopeObject locals "Math") "min" [(lookup context scopeObject locals "selectedIndex"), (sub (get (lookup context scopeObject locals "matches") "length") (num 1.0))])])
+  invoke context scopeObject locals "typeEntry" [(get (get_idx (lookup context scopeObject locals "matches") (lookup context scopeObject locals "idx")) "uuid"), (lookup context scopeObject locals "mode")]
+  undefined
 
-pub def qat_typeEntryCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  mut _q_t12 = (dataValue.lookup context scopeObject locals "mode")
-  if not (dataValue.truthy _q_t12)
-    _q_t12 = (dataValue.str "default")
-  onResult6 = fn (inputs6:dataValue.Call) -> dataValue.Value
-    callbackScope6 = dataValue.childScope locals
-    _ = (dataValue.assign context scopeObject callbackScope6 "typing" (dataValue.bool false))
-    dataValue.undefined
-  _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "performAutoType" [(dataValue.lookup context scopeObject locals "uuid"), _q_t12, (dataValue.fun "" onResult6), (dataValue.lookup context scopeObject locals "showFailure"), (dataValue.bool true)])
-  dataValue.undefined
+pub def qat_typeEntryCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  value12 = orDefault (lookup context scopeObject locals "mode") (str "default")
+  onResult6 = fn (inputs6:Call) -> Value
+    callbackScope6 = childScope locals
+    assign context scopeObject callbackScope6 "typing" (bool false)
+    undefined
+  call_method (lookup context scopeObject locals "win") "performAutoType" [(lookup context scopeObject locals "uuid"), value12, (fun "" onResult6), (lookup context scopeObject locals "showFailure"), (bool true)]
+  undefined
 
-pub def qat_showFailureCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.undefined
+pub def qat_showFailureCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  undefined
 
-pub def qat_cancelCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.undefined
+pub def qat_cancelCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  undefined
 
-pub def qat_cancelCallback2 context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.undefined
+pub def qat_cancelCallback2 context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  undefined
 
 pub def buildRectangle_delegate buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Rectangle"
-    ui.property "modelData" "var" (dataValue.undefined)
-    ui.property "index" "int" (dataValue.num 0.0)
-    ui.readonly "sel" "bool" (dataValue.bool false)
-    ui.live "sel" fn (s:ui.Scope) -> ui.Value
-      (dataValue.seq (ui.lookup s "index") (dataValue.get (ui.lookup s "qat") "selectedIndex"))
-    ui.explicit "width"
-    ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-    ui.explicit "height"
-    ui.num "height" 44.0
-    ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "radius")
-    ui.live "color" fn (s:ui.Scope) -> ui.Value
-      mut _q_t17 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "sel")
-        _q_t17 = (dataValue.get (ui.lookup s "Theme") "accent")
+  Rectangle
+    @property modelData: var = (undefined)
+    @property index: int = (num 0.0)
+    @readonly sel: bool = (bool false)
+    sel:
+      (seq (ui.lookup s "index") (get (ui.lookup s "qat") "selectedIndex"))
+    width: get (ui.lookup s "parent") "width"
+    height: 44.0
+    radius: get (ui.lookup s "Theme") "radius"
+    color:
+      mut value17 = undefined
+      if truthy (ui.lookup s "sel")
+        value17 = (get (ui.lookup s "Theme") "accent")
       else
-        mut _q_t18 = dataValue.undefined
-        if dataValue.truthy (dataValue.get (ui.lookup s "qma") "containsMouse")
-          _q_t18 = (dataValue.get (ui.lookup s "Theme") "hover")
-        else
-          _q_t18 = (dataValue.str "transparent")
-        _q_t17 = _q_t18
-      _q_t17
-    ui.Widget "Row"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.value "leftMargin" (dataValue.num 10.0) "anchors"
-      ui.value "rightMargin" (dataValue.num 10.0) "anchors"
-      ui.num "spacing" 10.0
-      ui.Widget "Column"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.explicit "width"
-        ui.live "width" fn (s:ui.Scope) -> ui.Value
-          (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 110.0))
-        ui.Widget "GLabel"
-          ui.explicit "width"
-          ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-          ui.live "text" fn (s:ui.Scope) -> ui.Value
-            mut _q_t19 = (dataValue.get (ui.lookup s "modelData") "title")
-            if not (dataValue.truthy _q_t19)
-              _q_t19 = (dataValue.str "Untitled")
-            _q_t19
-          ui.live "bold" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "sel") "font"
-          ui.live "color" fn (s:ui.Scope) -> ui.Value
-            mut _q_t20 = dataValue.undefined
-            if dataValue.truthy (ui.lookup s "sel")
-              _q_t20 = (dataValue.get (ui.lookup s "Theme") "accentText")
-            else
-              _q_t20 = (dataValue.get (ui.lookup s "Theme") "fg")
-            _q_t20
-        ui.Widget "GLabel"
-          ui.explicit "width"
-          ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-          ui.live "text" fn (s:ui.Scope) -> ui.Value
-            mut _q_t22 = (dataValue.get (ui.lookup s "modelData") "username")
-            if not (dataValue.truthy _q_t22)
-              _q_t22 = (dataValue.get (ui.lookup s "modelData") "url")
-            mut _q_t21 = _q_t22
-            if not (dataValue.truthy _q_t21)
-              _q_t21 = (dataValue.str "")
-            _q_t21
-          ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-          ui.live "color" fn (s:ui.Scope) -> ui.Value
-            mut _q_t23 = dataValue.undefined
-            if dataValue.truthy (ui.lookup s "sel")
-              _q_t23 = (dataValue.call_method (ui.lookup s "Qt") "rgba" [(dataValue.num 1.0), (dataValue.num 1.0), (dataValue.num 1.0), (dataValue.num 0.78)])
-            else
-              _q_t23 = (dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            _q_t23
-      ui.Widget "GLabel"
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.live "text" fn (s:ui.Scope) -> ui.Value
-          mut _q_t24 = dataValue.undefined
-          if dataValue.truthy (ui.lookup s "sel")
-            mut _q_t25 = (dataValue.get_idx (dataValue.get (ui.lookup s "qat") "modeLabels") (dataValue.get (ui.lookup s "qat") "defaultMode"))
-            if not (dataValue.truthy _q_t25)
-              _q_t25 = (dataValue.str "Auto-Type")
-            _q_t24 = (dataValue.add (dataValue.str "↵ ") _q_t25)
+        value18 = if truthy (get (ui.lookup s "qma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
+        value17 = value18
+      value17
+    Row
+      anchors.fill: ui.lookup s "parent"
+      ui.value "leftMargin" (num 10.0) "anchors"
+      ui.value "rightMargin" (num 10.0) "anchors"
+      spacing: 10.0
+      Column
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        width:
+          (sub (get (ui.lookup s "parent") "width") (num 110.0))
+        GLabel
+          width: get (ui.lookup s "parent") "width"
+          text:
+            value19 = orDefault (get (ui.lookup s "modelData") "title") (str "Untitled")
+            value19
+          font.bold: ui.lookup s "sel"
+          color:
+            value20 = if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
+            value20
+        GLabel
+          width: get (ui.lookup s "parent") "width"
+          text:
+            mut value22 = (get (ui.lookup s "modelData") "username")
+            if not (truthy value22)
+              value22 = (get (ui.lookup s "modelData") "url")
+            value21 = orDefault value22 (str "")
+            value21
+          font.pixelSize: get (ui.lookup s "Theme") "small"
+          color:
+            value23 = if truthy (ui.lookup s "sel") then (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.78)]) else (get (ui.lookup s "Theme") "fgSecondary")
+            value23
+      GLabel
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        text:
+          mut value24 = undefined
+          if truthy (ui.lookup s "sel")
+            value25 = orDefault (get_idx (get (ui.lookup s "qat") "modeLabels") (get (ui.lookup s "qat") "defaultMode")) (str "Auto-Type")
+            value24 = (add (str "↵ ") value25)
           else
-            _q_t24 = (dataValue.str "")
-          _q_t24
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-        ui.live "color" fn (s:ui.Scope) -> ui.Value
-          (dataValue.call_method (ui.lookup s "Qt") "rgba" [(dataValue.num 1.0), (dataValue.num 1.0), (dataValue.num 1.0), (dataValue.num 0.85)])
-    ui.Widget "MouseArea"
-      ui.id "qma"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.flag "hoverEnabled" true
-      ui.action "entered" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "qat") "selectedIndex" (ui.lookup s "index")))
+            value24 = (str "")
+          value24
+        font.pixelSize: get (ui.lookup s "Theme") "caption"
+        color:
+          (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.85)])
+    MouseArea
+      @id qma
+      anchors.fill: ui.lookup s "parent"
+      hoverEnabled: true
+      ui.action "entered" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "qat") "selectedIndex" (ui.lookup s "index")))
       ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        _ = (dataValue.set (dataValue.lookup context scopeObject locals "qat") "selectedIndex" (dataValue.lookup context scopeObject locals "index"))
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "qat") "runSelected" [(dataValue.get (dataValue.lookup context scopeObject locals "qat") "defaultMode")])
-        dataValue.undefined
+        locals = rootScope
+        set (lookup context scopeObject locals "qat") "selectedIndex" (lookup context scopeObject locals "index")
+        call_method (lookup context scopeObject locals "qat") "runSelected" [(get (lookup context scopeObject locals "qat") "defaultMode")]
+        undefined
 
-pub def _q_fn_51 context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "u" (dataValue.arg arguments 0)
-  onResult7 = fn (inputs7:dataValue.Call) -> dataValue.Value
-    callbackScope7 = dataValue.childScope locals
-    dataValue.obj_put callbackScope7 "e" (dataValue.arg inputs7.args 0)
-    (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject callbackScope7 "e") "uuid") (dataValue.lookup context scopeObject callbackScope7 "u"))
-  (dataValue.call_method (dataValue.lookup context scopeObject locals "all") "find" [(dataValue.fun "" onResult7)])
+pub def qat_matchesCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "q" (call_method (call_method (lookup context scopeObject locals "query") "trim" []) "toLowerCase" [])
+  value27 = if truthy (lookup context scopeObject locals "win") then (get (lookup context scopeObject locals "win") "entries") else (arr [])
+  onResult9 = fn (inputs9:Call) -> Value
+    callbackScope9 = childScope locals
+    obj_put callbackScope9 "e" (arg inputs9.args 0)
+    (lnot (get (lookup context scopeObject callbackScope9 "e") "in_recycle_bin"))
+  obj_put locals "all" (call_method value27 "filter" [(fun "" onResult9)])
+  if truthy (lnot (lookup context scopeObject locals "q"))
+    onResult10 = fn (inputs10:Call) -> Value
+      callbackScope10 = childScope locals
+      obj_put callbackScope10 "e" (arg inputs10.args 0)
+      (lnot (lnot (lookup context scopeObject callbackScope10 "e")))
+    onResultStage11 = fn (replyStage11:Call) -> Value
+      replyScopeStage11 = childScope locals
+      obj_put replyScopeStage11 "u" (arg replyStage11.args 0)
+      onResult7 = fn (inputs7:Call) -> Value
+        callbackScope7 = childScope replyScopeStage11
+        obj_put callbackScope7 "e" (arg inputs7.args 0)
+        (seq (get (lookup context scopeObject callbackScope7 "e") "uuid") (lookup context scopeObject callbackScope7 "u"))
+      (call_method (lookup context scopeObject replyScopeStage11 "all") "find" [(fun "" onResult7)])
+    obj_put locals "first" (call_method (call_method (lookup context scopeObject locals "windowUuids") "map" [(fun "" onResultStage11)]) "filter" [(fun "" onResult10)])
+    onResult11 = fn (inputs11:Call) -> Value
+      callbackScope11 = childScope locals
+      obj_put callbackScope11 "e" (arg inputs11.args 0)
+      (lt (call_method (lookup context scopeObject callbackScope11 "windowUuids") "indexOf" [(get (lookup context scopeObject callbackScope11 "e") "uuid")]) (num 0.0))
+    return (call_method (call_method (lookup context scopeObject locals "first") "concat" [(call_method (lookup context scopeObject locals "all") "filter" [(fun "" onResult11)])]) "slice" [(num 0.0), (num 12.0)])
+  obj_put locals "toks" (call_method (call_method (lookup context scopeObject locals "q") "split" [(new_regexp "\\s+" "")]) "filter" [(lookup context scopeObject locals "Boolean")])
+  onResultStage12 = fn (replyStage12:Call) -> Value
+    replyScopeStage12 = childScope locals
+    obj_put replyScopeStage12 "e" (arg replyStage12.args 0)
+    value28 = orDefault (get (lookup context scopeObject replyScopeStage12 "e") "title") (str "")
+    value29 = orDefault (get (lookup context scopeObject replyScopeStage12 "e") "username") (str "")
+    value30 = orDefault (get (lookup context scopeObject replyScopeStage12 "e") "url") (str "")
+    mut value31 = (get (lookup context scopeObject replyScopeStage12 "e") "tags")
+    if not (truthy value31)
+      value31 = (arr [])
+    obj_put replyScopeStage12 "hay" (call_method (add (add (add (add (add (add value28 (str " ")) value29) (str " ")) value30) (str " ")) (call_method value31 "join" [(str " ")])) "toLowerCase" [])
+    onResult8 = fn (inputs8:Call) -> Value
+      callbackScope8 = childScope replyScopeStage12
+      obj_put callbackScope8 "t" (arg inputs8.args 0)
+      (ge (call_method (lookup context scopeObject callbackScope8 "hay") "indexOf" [(lookup context scopeObject callbackScope8 "t")]) (num 0.0))
+    return (call_method (lookup context scopeObject replyScopeStage12 "toks") "every" [(fun "" onResult8)])
+    undefined
+  return (call_method (call_method (lookup context scopeObject locals "all") "filter" [(fun "" onResultStage12)]) "slice" [(num 0.0), (num 12.0)])
+  undefined
 
-pub def _q_fn_55 context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "e" (dataValue.arg arguments 0)
-  mut _q_t28 = (dataValue.get (dataValue.lookup context scopeObject locals "e") "title")
-  if not (dataValue.truthy _q_t28)
-    _q_t28 = (dataValue.str "")
-  mut _q_t29 = (dataValue.get (dataValue.lookup context scopeObject locals "e") "username")
-  if not (dataValue.truthy _q_t29)
-    _q_t29 = (dataValue.str "")
-  mut _q_t30 = (dataValue.get (dataValue.lookup context scopeObject locals "e") "url")
-  if not (dataValue.truthy _q_t30)
-    _q_t30 = (dataValue.str "")
-  mut _q_t31 = (dataValue.get (dataValue.lookup context scopeObject locals "e") "tags")
-  if not (dataValue.truthy _q_t31)
-    _q_t31 = (dataValue.arr [])
-  dataValue.obj_put locals "hay" (dataValue.call_method (dataValue.add (dataValue.add (dataValue.add (dataValue.add (dataValue.add (dataValue.add _q_t28 (dataValue.str " ")) _q_t29) (dataValue.str " ")) _q_t30) (dataValue.str " ")) (dataValue.call_method _q_t31 "join" [(dataValue.str " ")])) "toLowerCase" [])
-  onResult8 = fn (inputs8:dataValue.Call) -> dataValue.Value
-    callbackScope8 = dataValue.childScope locals
-    dataValue.obj_put callbackScope8 "t" (dataValue.arg inputs8.args 0)
-    (dataValue.ge (dataValue.call_method (dataValue.lookup context scopeObject callbackScope8 "hay") "indexOf" [(dataValue.lookup context scopeObject callbackScope8 "t")]) (dataValue.num 0.0))
-  return (dataValue.call_method (dataValue.lookup context scopeObject locals "toks") "every" [(dataValue.fun "" onResult8)])
-  dataValue.undefined
-
-pub def qat_matchesCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "q" (dataValue.call_method (dataValue.call_method (dataValue.lookup context scopeObject locals "query") "trim" []) "toLowerCase" [])
-  mut _q_t27 = dataValue.undefined
-  if dataValue.truthy (dataValue.lookup context scopeObject locals "win")
-    _q_t27 = (dataValue.get (dataValue.lookup context scopeObject locals "win") "entries")
+pub def searchField_pressed context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  obj_put locals "ev" (arg arguments 0)
+  mut value46 = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier"))
+  if truthy value46
+    value46 = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_P"))
+  if truthy value46
+    call_method (lookup context scopeObject locals "qat") "runSelected" [(str "pass")]
+    set (lookup context scopeObject locals "ev") "accepted" (bool true)
   else
-    _q_t27 = (dataValue.arr [])
-  onResult9 = fn (inputs9:dataValue.Call) -> dataValue.Value
-    callbackScope9 = dataValue.childScope locals
-    dataValue.obj_put callbackScope9 "e" (dataValue.arg inputs9.args 0)
-    (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject callbackScope9 "e") "in_recycle_bin"))
-  dataValue.obj_put locals "all" (dataValue.call_method _q_t27 "filter" [(dataValue.fun "" onResult9)])
-  if dataValue.truthy (dataValue.lnot (dataValue.lookup context scopeObject locals "q"))
-    onResult10 = fn (inputs10:dataValue.Call) -> dataValue.Value
-      callbackScope10 = dataValue.childScope locals
-      dataValue.obj_put callbackScope10 "e" (dataValue.arg inputs10.args 0)
-      (dataValue.lnot (dataValue.lnot (dataValue.lookup context scopeObject callbackScope10 "e")))
-    dataValue.obj_put locals "first" (dataValue.call_method (dataValue.call_method (dataValue.lookup context scopeObject locals "windowUuids") "map" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = _q_fn_51 context scopeObject locals invocation.args))]) "filter" [(dataValue.fun "" onResult10)])
-    onResult11 = fn (inputs11:dataValue.Call) -> dataValue.Value
-      callbackScope11 = dataValue.childScope locals
-      dataValue.obj_put callbackScope11 "e" (dataValue.arg inputs11.args 0)
-      (dataValue.lt (dataValue.call_method (dataValue.lookup context scopeObject callbackScope11 "windowUuids") "indexOf" [(dataValue.get (dataValue.lookup context scopeObject callbackScope11 "e") "uuid")]) (dataValue.num 0.0))
-    return (dataValue.call_method (dataValue.call_method (dataValue.lookup context scopeObject locals "first") "concat" [(dataValue.call_method (dataValue.lookup context scopeObject locals "all") "filter" [(dataValue.fun "" onResult11)])]) "slice" [(dataValue.num 0.0), (dataValue.num 12.0)])
-  dataValue.obj_put locals "toks" (dataValue.call_method (dataValue.call_method (dataValue.lookup context scopeObject locals "q") "split" [(dataValue.new_regexp "\\s+" "")]) "filter" [(dataValue.lookup context scopeObject locals "Boolean")])
-  return (dataValue.call_method (dataValue.call_method (dataValue.lookup context scopeObject locals "all") "filter" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = _q_fn_55 context scopeObject locals invocation.args))]) "slice" [(dataValue.num 0.0), (dataValue.num 12.0)])
-  dataValue.undefined
-
-pub def searchField_pressed context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  dataValue.obj_put locals "ev" (dataValue.arg arguments 0)
-  mut _q_t46 = (dataValue.band (dataValue.get (dataValue.lookup context scopeObject locals "ev") "modifiers") (dataValue.get (dataValue.lookup context scopeObject locals "Qt") "ControlModifier"))
-  if dataValue.truthy _q_t46
-    _q_t46 = (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "ev") "key") (dataValue.get (dataValue.lookup context scopeObject locals "Qt") "Key_P"))
-  if dataValue.truthy _q_t46
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "qat") "runSelected" [(dataValue.str "pass")])
-    _ = (dataValue.set (dataValue.lookup context scopeObject locals "ev") "accepted" (dataValue.bool true))
-  else
-    mut _q_t47 = (dataValue.band (dataValue.get (dataValue.lookup context scopeObject locals "ev") "modifiers") (dataValue.get (dataValue.lookup context scopeObject locals "Qt") "ControlModifier"))
-    if dataValue.truthy _q_t47
-      _q_t47 = (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "ev") "key") (dataValue.get (dataValue.lookup context scopeObject locals "Qt") "Key_U"))
-    if dataValue.truthy _q_t47
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "qat") "runSelected" [(dataValue.str "user")])
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "ev") "accepted" (dataValue.bool true))
+    mut value47 = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier"))
+    if truthy value47
+      value47 = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_U"))
+    if truthy value47
+      call_method (lookup context scopeObject locals "qat") "runSelected" [(str "user")]
+      set (lookup context scopeObject locals "ev") "accepted" (bool true)
     else
-      mut _q_t48 = (dataValue.band (dataValue.get (dataValue.lookup context scopeObject locals "ev") "modifiers") (dataValue.get (dataValue.lookup context scopeObject locals "Qt") "ControlModifier"))
-      if dataValue.truthy _q_t48
-        _q_t48 = (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "ev") "key") (dataValue.get (dataValue.lookup context scopeObject locals "Qt") "Key_T"))
-      if dataValue.truthy _q_t48
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "qat") "runSelected" [(dataValue.str "totp")])
-        _ = (dataValue.set (dataValue.lookup context scopeObject locals "ev") "accepted" (dataValue.bool true))
-  dataValue.undefined
+      mut value48 = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier"))
+      if truthy value48
+        value48 = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_T"))
+      if truthy value48
+        call_method (lookup context scopeObject locals "qat") "runSelected" [(str "totp")]
+        set (lookup context scopeObject locals "ev") "accepted" (bool true)
+  undefined
 
 pub def build_QuickAutoTypeWindow buildRequest:ui_core.BuildReq -> i64
   ui.mount "QuickAutoTypeWindow" buildRequest view2
 
 def view2 -> ui.Entry
-  ui.Widget "Window"
-    ui.id "qat"
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "query" "string" (dataValue.str "")
-    ui.property "selectedIndex" "int" (dataValue.num 0.0)
-    ui.property "typing" "bool" (dataValue.bool false)
-    ui.property "targetReady" "bool" (dataValue.bool false)
-    ui.property "error" "string" (dataValue.str "")
-    ui.property "defaultMode" "string" (dataValue.str "")
-    ui.property "windowUuids" "var" (dataValue.undefined)
-    ui.readonly "modeLabels" "var" (dataValue.undefined)
-    ui.property "pendingSearch" "var" (dataValue.undefined)
-    ui.readonly "matches" "var" (dataValue.undefined)
+  Window
+    @id qat
+    @property win: var = (undefined)
+    @property query: string = (str "")
+    @property selectedIndex: int = (num 0.0)
+    @property typing: bool = (bool false)
+    @property targetReady: bool = (bool false)
+    @property error: string = (str "")
+    @property defaultMode: string = (str "")
+    @property windowUuids: var = (undefined)
+    @readonly modeLabels: var = (undefined)
+    @property pendingSearch: var = (undefined)
+    @readonly matches: var = (undefined)
     ui.method "openWith" openWith
     ui.method "matchWindow" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      dataValue.obj_put locals "initialSearch" (dataValue.arg arguments 0)
-      _q_t5 = dataValue.new_obj
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "autotype_window_matches"), (dataValue.object _q_t5), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = qat_matchWindowCallback context scopeObject locals invocation.args)), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = (dataValue.invoke context scopeObject locals "showPicker" [(dataValue.lookup context scopeObject locals "initialSearch")])))])
-      dataValue.undefined
+      locals = rootScope
+      obj_put locals "initialSearch" (arg arguments 0)
+      value5 = new_obj
+      call_method (lookup context scopeObject locals "win") "api" [(str "autotype_window_matches"), (object value5), (fun "" (fn (invocation:Call) -> Value = qat_matchWindowCallback context scopeObject locals invocation.args)), (fun "" (fn (invocation:Call) -> Value = (invoke context scopeObject locals "showPicker" [(lookup context scopeObject locals "initialSearch")])))]
+      undefined
     ui.method "resumePending" resumePending
     ui.method "showPicker" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      dataValue.obj_put locals "initialSearch" (dataValue.arg arguments 0)
-      _ = (dataValue.assign context scopeObject locals "error" (dataValue.str ""))
-      mut _q_t8 = (dataValue.lookup context scopeObject locals "initialSearch")
-      if not (dataValue.truthy _q_t8)
-        _q_t8 = (dataValue.str "")
-      _ = (dataValue.assign context scopeObject locals "query" _q_t8)
-      _ = (dataValue.assign context scopeObject locals "selectedIndex" (dataValue.num 0.0))
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "searchField") "text" (dataValue.lookup context scopeObject locals "query"))
-      _ = (dataValue.assign context scopeObject locals "x" (dataValue.div (dataValue.sub (dataValue.get (dataValue.lookup context scopeObject locals "Screen") "width") (dataValue.lookup context scopeObject locals "width")) (dataValue.num 2.0)))
-      _ = (dataValue.assign context scopeObject locals "y" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "round" [(dataValue.mul (dataValue.get (dataValue.lookup context scopeObject locals "Screen") "height") (dataValue.num 0.22))]))
-      _ = (dataValue.assign context scopeObject locals "visible" (dataValue.bool true))
-      _ = (dataValue.invoke context scopeObject locals "raise" [])
-      _ = (dataValue.invoke context scopeObject locals "requestActivate" [])
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "Qt") "callLater" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = qat_showPickerCallback context scopeObject locals invocation.args))])
-      dataValue.undefined
+      locals = rootScope
+      obj_put locals "initialSearch" (arg arguments 0)
+      assign context scopeObject locals "error" (str "")
+      value8 = orDefault (lookup context scopeObject locals "initialSearch") (str "")
+      assign context scopeObject locals "query" value8
+      assign context scopeObject locals "selectedIndex" (num 0.0)
+      set (lookup context scopeObject locals "searchField") "text" (lookup context scopeObject locals "query")
+      assign context scopeObject locals "x" (div (sub (get (lookup context scopeObject locals "Screen") "width") (lookup context scopeObject locals "width")) (num 2.0))
+      assign context scopeObject locals "y" (call_method (lookup context scopeObject locals "Math") "round" [(mul (get (lookup context scopeObject locals "Screen") "height") (num 0.22))])
+      assign context scopeObject locals "visible" (bool true)
+      invoke context scopeObject locals "raise" []
+      invoke context scopeObject locals "requestActivate" []
+      call_method (lookup context scopeObject locals "Qt") "callLater" [(fun "" (fn (invocation:Call) -> Value = qat_showPickerCallback context scopeObject locals invocation.args))]
+      undefined
     ui.method "runSelected" runSelected
     ui.method "typeEntry" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      dataValue.obj_put locals "uuid" (dataValue.arg arguments 0)
-      dataValue.obj_put locals "mode" (dataValue.arg arguments 1)
-      _ = (dataValue.assign context scopeObject locals "typing" (dataValue.bool true))
-      _ = (dataValue.assign context scopeObject locals "visible" (dataValue.bool false))
-      _q_t11 = dataValue.new_obj
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "autotype_restore_target"), (dataValue.object _q_t11), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = qat_typeEntryCallback context scopeObject locals invocation.args)), (dataValue.lookup context scopeObject locals "showFailure")])
-      dataValue.undefined
+      locals = rootScope
+      obj_put locals "uuid" (arg arguments 0)
+      obj_put locals "mode" (arg arguments 1)
+      assign context scopeObject locals "typing" (bool true)
+      assign context scopeObject locals "visible" (bool false)
+      value11 = new_obj
+      call_method (lookup context scopeObject locals "win") "api" [(str "autotype_restore_target"), (object value11), (fun "" (fn (invocation:Call) -> Value = qat_typeEntryCallback context scopeObject locals invocation.args)), (lookup context scopeObject locals "showFailure")]
+      undefined
     ui.method "showFailure" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      dataValue.obj_put locals "message" (dataValue.arg arguments 0)
-      _ = (dataValue.assign context scopeObject locals "typing" (dataValue.bool false))
-      _ = (dataValue.assign context scopeObject locals "visible" (dataValue.bool true))
-      mut _q_t13 = (dataValue.lookup context scopeObject locals "message")
-      if not (dataValue.truthy _q_t13)
-        _q_t13 = (dataValue.str "Auto-Type failed. Try again.")
-      _ = (dataValue.assign context scopeObject locals "error" _q_t13)
-      _q_t14 = dataValue.new_obj
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "autotype_focus_picker"), (dataValue.object _q_t14), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = (dataValue.call_method (dataValue.lookup context scopeObject locals "searchField") "forceActiveFocus" []))), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = qat_showFailureCallback context scopeObject locals invocation.args))])
-      dataValue.undefined
+      locals = rootScope
+      obj_put locals "message" (arg arguments 0)
+      assign context scopeObject locals "typing" (bool false)
+      assign context scopeObject locals "visible" (bool true)
+      value13 = orDefault (lookup context scopeObject locals "message") (str "Auto-Type failed. Try again.")
+      assign context scopeObject locals "error" value13
+      value14 = new_obj
+      call_method (lookup context scopeObject locals "win") "api" [(str "autotype_focus_picker"), (object value14), (fun "" (fn (invocation:Call) -> Value = (call_method (lookup context scopeObject locals "searchField") "forceActiveFocus" []))), (fun "" (fn (invocation:Call) -> Value = qat_showFailureCallback context scopeObject locals invocation.args))]
+      undefined
     ui.method "cancel" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      _ = (dataValue.assign context scopeObject locals "visible" (dataValue.bool false))
-      _q_t15 = dataValue.new_obj
-      _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "win") "api" [(dataValue.str "autotype_restore_target"), (dataValue.object _q_t15), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = qat_cancelCallback context scopeObject locals invocation.args)), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = qat_cancelCallback2 context scopeObject locals invocation.args))])
-      dataValue.undefined
-    ui.text "query" ""
-    ui.num "selectedIndex" 0.0
-    ui.flag "typing" false
-    ui.flag "targetReady" false
-    ui.text "error" ""
-    ui.text "defaultMode" "default"
-    ui.live "windowUuids" (fn (s:ui.Scope) -> ui.Value = dataValue.arr [])
-    ui.live "modeLabels" fn (s:ui.Scope) -> ui.Value
-      _q_t26 = dataValue.new_obj
-      dataValue.obj_put _q_t26 "default" (dataValue.str "Auto-Type")
-      dataValue.obj_put _q_t26 "pass" (dataValue.str "Password only")
-      dataValue.obj_put _q_t26 "login" (dataValue.str "User + Pass + Enter")
-      dataValue.obj_put _q_t26 "user_enter" (dataValue.str "User + Enter")
-      dataValue.obj_put _q_t26 "pass_enter" (dataValue.str "Password + Enter")
-      (dataValue.object _q_t26)
-    ui.value "pendingSearch" (dataValue.nullValue)
+      locals = rootScope
+      assign context scopeObject locals "visible" (bool false)
+      value15 = new_obj
+      call_method (lookup context scopeObject locals "win") "api" [(str "autotype_restore_target"), (object value15), (fun "" (fn (invocation:Call) -> Value = qat_cancelCallback context scopeObject locals invocation.args)), (fun "" (fn (invocation:Call) -> Value = qat_cancelCallback2 context scopeObject locals invocation.args))]
+      undefined
+    query: ""
+    selectedIndex: 0.0
+    typing: false
+    targetReady: false
+    error: ""
+    defaultMode: "default"
+    windowUuids: arr []
+    modeLabels:
+      value26 = new_obj
+      obj_put value26 "default" (str "Auto-Type")
+      obj_put value26 "pass" (str "Password only")
+      obj_put value26 "login" (str "User + Pass + Enter")
+      obj_put value26 "user_enter" (str "User + Enter")
+      obj_put value26 "pass_enter" (str "Password + Enter")
+      (object value26)
+    ui.value "pendingSearch" (nullValue)
     ui.bind "matches" fn (context:i64, scopeObject:i64) -> ui.Value
-      locals = dataValue.rootScope
+      locals = rootScope
       (qat_matchesCallback context scopeObject locals [])
-    ui.value "transientParent" (dataValue.nullValue)
-    ui.live "flags" fn (s:ui.Scope) -> ui.Value
-      (dataValue.bor (dataValue.bor (dataValue.get (ui.lookup s "Qt") "Window") (dataValue.get (ui.lookup s "Qt") "FramelessWindowHint")) (dataValue.get (ui.lookup s "Qt") "WindowStaysOnTopHint"))
-    ui.text "color" "transparent"
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      (dataValue.call_method (ui.lookup s "Math") "round" [(dataValue.mul (dataValue.num 520.0) (dataValue.get (ui.lookup s "Theme") "pt"))])
-    ui.explicit "height"
-    ui.live "height" fn (s:ui.Scope) -> ui.Value
-      mut _q_t32 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "error")
-        _q_t32 = (dataValue.add (dataValue.get (ui.lookup s "errorLabel") "implicitHeight") (dataValue.num 8.0))
-      else
-        _q_t32 = (dataValue.num 0.0)
-      (dataValue.call_method (ui.lookup s "Math") "min" [(dataValue.num 520.0), (dataValue.add (dataValue.add (dataValue.num 118.0) (dataValue.mul (dataValue.call_method (ui.lookup s "Math") "min" [(dataValue.num 6.0), (dataValue.get (ui.lookup s "matches") "length")]) (dataValue.num 48.0))) _q_t32)])
-    ui.flag "visible" false
-    ui.text "title" "Latch Quick Auto-Type"
+    ui.value "transientParent" (nullValue)
+    flags:
+      (bor (bor (get (ui.lookup s "Qt") "Window") (get (ui.lookup s "Qt") "FramelessWindowHint")) (get (ui.lookup s "Qt") "WindowStaysOnTopHint"))
+    color: "transparent"
+    width:
+      (call_method (ui.lookup s "Math") "round" [(mul (num 520.0) (get (ui.lookup s "Theme") "pt"))])
+    height:
+      value32 = if truthy (ui.lookup s "error") then (add (get (ui.lookup s "errorLabel") "implicitHeight") (num 8.0)) else (num 0.0)
+      (call_method (ui.lookup s "Math") "min" [(num 520.0), (add (add (num 118.0) (mul (call_method (ui.lookup s "Math") "min" [(num 6.0), (get (ui.lookup s "matches") "length")]) (num 48.0))) value32)])
+    visible: false
+    title: "Latch Quick Auto-Type"
     ui.on "activeChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      mut _q_t33 = (dataValue.lookup context scopeObject locals "active")
-      if dataValue.truthy _q_t33
-        _q_t33 = (dataValue.lookup context scopeObject locals "visible")
-      if dataValue.truthy _q_t33
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "searchField") "forceActiveFocus" [])
-      dataValue.undefined
+      locals = rootScope
+      mut value33 = (lookup context scopeObject locals "active")
+      if truthy value33
+        value33 = (lookup context scopeObject locals "visible")
+      if truthy value33
+        call_method (lookup context scopeObject locals "searchField") "forceActiveFocus" []
+      undefined
     ui.Content "contentItem"
-      ui.Widget "GlassPanel"
-        ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-        ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "windowRadius")
-        ui.live "tint" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "glassMenu")
-        ui.Widget "Column"
-          ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-          ui.value "margins" (dataValue.num 12.0) "anchors"
-          ui.num "spacing" 8.0
-          ui.Widget "GField"
-            ui.id "searchField"
-            ui.explicit "width"
-            ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-            ui.text "iconName" "edit-find"
-            ui.live "placeholderText" fn (s:ui.Scope) -> ui.Value
-              mut _q_t34 = (dataValue.get_idx (dataValue.get (ui.lookup s "qat") "modeLabels") (dataValue.get (ui.lookup s "qat") "defaultMode"))
-              if not (dataValue.truthy _q_t34)
-                _q_t34 = (dataValue.str "Auto-Type")
-              (dataValue.add (dataValue.add (dataValue.str "Type to pick an entry… (Enter: ") _q_t34) (dataValue.str ", Esc: Close)"))
+      GlassPanel
+        anchors.fill: ui.lookup s "parent"
+        radius: get (ui.lookup s "Theme") "windowRadius"
+        tint: get (ui.lookup s "Theme") "glassMenu"
+        Column
+          anchors.fill: ui.lookup s "parent"
+          ui.value "margins" (num 12.0) "anchors"
+          spacing: 8.0
+          GField
+            @id searchField
+            width: get (ui.lookup s "parent") "width"
+            iconName: "edit-find"
+            placeholderText:
+              value34 = orDefault (get_idx (get (ui.lookup s "qat") "modeLabels") (get (ui.lookup s "qat") "defaultMode")) (str "Auto-Type")
+              (add (add (str "Type to pick an entry… (Enter: ") value34) (str ", Esc: Close)"))
             ui.on "textChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "qat") "query" (dataValue.lookup context scopeObject locals "text"))
-              _ = (dataValue.set (dataValue.lookup context scopeObject locals "qat") "selectedIndex" (dataValue.num 0.0))
-              dataValue.undefined
-            ui.Attached "Keys"
-              ui.action "escapePressed" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "qat") "cancel" []))
-            ui.Attached "Keys"
+              locals = rootScope
+              set (lookup context scopeObject locals "qat") "query" (lookup context scopeObject locals "text")
+              set (lookup context scopeObject locals "qat") "selectedIndex" (num 0.0)
+              undefined
+            @attached Keys
+              ui.action "escapePressed" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "qat") "cancel" []))
+            @attached Keys
               ui.on "downPressed" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-                locals = dataValue.rootScope
-                if dataValue.truthy (dataValue.lt (dataValue.add (dataValue.get (dataValue.lookup context scopeObject locals "qat") "selectedIndex") (dataValue.num 1.0)) (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "qat") "matches") "length"))
-                  _q_t38 = (dataValue.lookup context scopeObject locals "qat")
-                  _q_t36 = dataValue.num (dataValue.to_num (dataValue.get _q_t38 "selectedIndex"))
-                  _q_t37 = dataValue.add _q_t36 (dataValue.num 1.0)
-                  _ = dataValue.set _q_t38 "selectedIndex" _q_t37
-                  _ = _q_t36
-                dataValue.undefined
-            ui.Attached "Keys"
+                locals = rootScope
+                if truthy (lt (add (get (lookup context scopeObject locals "qat") "selectedIndex") (num 1.0)) (get (get (lookup context scopeObject locals "qat") "matches") "length"))
+                  value38 = (lookup context scopeObject locals "qat")
+                  value36 = num (to_num (get value38 "selectedIndex"))
+                  value37 = add value36 (num 1.0)
+                  set value38 "selectedIndex" value37
+                  value36
+                undefined
+            @attached Keys
               ui.on "upPressed" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-                locals = dataValue.rootScope
-                if dataValue.truthy (dataValue.gt (dataValue.get (dataValue.lookup context scopeObject locals "qat") "selectedIndex") (dataValue.num 0.0))
-                  _q_t42 = (dataValue.lookup context scopeObject locals "qat")
-                  _q_t40 = dataValue.num (dataValue.to_num (dataValue.get _q_t42 "selectedIndex"))
-                  _q_t41 = dataValue.add _q_t40 (dataValue.num -1.0)
-                  _ = dataValue.set _q_t42 "selectedIndex" _q_t41
-                  _ = _q_t40
-                dataValue.undefined
-            ui.Attached "Keys"
+                locals = rootScope
+                if truthy (gt (get (lookup context scopeObject locals "qat") "selectedIndex") (num 0.0))
+                  value42 = (lookup context scopeObject locals "qat")
+                  value40 = num (to_num (get value42 "selectedIndex"))
+                  value41 = add value40 (num -1.0)
+                  set value42 "selectedIndex" value41
+                  value40
+                undefined
+            @attached Keys
               ui.on "returnPressed" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-                locals = dataValue.rootScope
-                dataValue.obj_put locals "ev" (dataValue.arg arguments 0)
-                mut _q_t44 = dataValue.undefined
-                if dataValue.truthy (dataValue.band (dataValue.get (dataValue.lookup context scopeObject locals "ev") "modifiers") (dataValue.get (dataValue.lookup context scopeObject locals "Qt") "ControlModifier"))
-                  _q_t44 = (dataValue.str "default")
-                else
-                  _q_t44 = (dataValue.get (dataValue.lookup context scopeObject locals "qat") "defaultMode")
-                (dataValue.call_method (dataValue.lookup context scopeObject locals "qat") "runSelected" [_q_t44])
-            ui.Attached "Keys"
+                locals = rootScope
+                obj_put locals "ev" (arg arguments 0)
+                value44 = if truthy (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier")) then (str "default") else (get (lookup context scopeObject locals "qat") "defaultMode")
+                (call_method (lookup context scopeObject locals "qat") "runSelected" [value44])
+            @attached Keys
               ui.on "pressed" searchField_pressed
-          ui.Widget "GLabel"
-            ui.id "errorLabel"
-            ui.explicit "width"
-            ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-            ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.sne (dataValue.get (ui.lookup s "qat") "error") (dataValue.str ""))
-            ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "qat") "error")
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "danger")
-            ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-            ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-          ui.Widget "ListView"
-            ui.explicit "width"
-            ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-            ui.explicit "height"
-            ui.live "height" fn (s:ui.Scope) -> ui.Value
-              mut _q_t50 = dataValue.undefined
-              if dataValue.truthy (dataValue.get (ui.lookup s "qat") "error")
-                _q_t50 = (dataValue.add (dataValue.get (ui.lookup s "errorLabel") "implicitHeight") (dataValue.num 8.0))
-              else
-                _q_t50 = (dataValue.num 0.0)
-              (dataValue.call_method (ui.lookup s "Math") "max" [(dataValue.num 44.0), (dataValue.sub (dataValue.sub (dataValue.get (ui.lookup s "parent") "height") (dataValue.num 62.0)) _q_t50)])
-            ui.flag "clip" true
-            ui.num "spacing" 3.0
-            ui.live "model" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "qat") "matches")
-            ui.live "currentIndex" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "qat") "selectedIndex")
+          GLabel
+            @id errorLabel
+            width: get (ui.lookup s "parent") "width"
+            visible: sne (get (ui.lookup s "qat") "error") (str "")
+            text: get (ui.lookup s "qat") "error"
+            color: get (ui.lookup s "Theme") "danger"
+            wrapMode: get (ui.lookup s "Text") "Wrap"
+            elide: get (ui.lookup s "Text") "ElideNone"
+          ListView
+            width: get (ui.lookup s "parent") "width"
+            height:
+              value50 = if truthy (get (ui.lookup s "qat") "error") then (add (get (ui.lookup s "errorLabel") "implicitHeight") (num 8.0)) else (num 0.0)
+              (call_method (ui.lookup s "Math") "max" [(num 44.0), (sub (sub (get (ui.lookup s "parent") "height") (num 62.0)) value50)])
+            clip: true
+            spacing: 3.0
+            model: get (ui.lookup s "qat") "matches"
+            currentIndex: get (ui.lookup s "qat") "selectedIndex"
             ui.delegate "delegate" "Rectangle" buildRectangle_delegate
-          ui.Widget "GLabel"
-            ui.explicit "width"
-            ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgTertiary")
-            ui.live "text" fn (s:ui.Scope) -> ui.Value
-              mut _q_t51 = (dataValue.get_idx (dataValue.get (ui.lookup s "qat") "modeLabels") (dataValue.get (ui.lookup s "qat") "defaultMode"))
-              if not (dataValue.truthy _q_t51)
-                _q_t51 = (dataValue.str "Auto-Type")
-              mut _q_t52 = dataValue.undefined
-              if dataValue.truthy (dataValue.seq (dataValue.get (ui.lookup s "qat") "defaultMode") (dataValue.str "default"))
-                _q_t52 = (dataValue.str "")
-              else
-                _q_t52 = (dataValue.str "  ·  Ctrl+Enter: Auto-Type")
-              mut _q_t53 = dataValue.undefined
-              if dataValue.truthy (dataValue.seq (dataValue.get (ui.lookup s "qat") "defaultMode") (dataValue.str "pass"))
-                _q_t53 = (dataValue.str "")
-              else
-                _q_t53 = (dataValue.str "  ·  Ctrl+P: Password")
-              (dataValue.add (dataValue.add (dataValue.add (dataValue.add (dataValue.add (dataValue.str "Enter: ") _q_t51) _q_t52) (dataValue.str "  ·  Ctrl+U: User")) _q_t53) (dataValue.str "  ·  Ctrl+T: 2FA  ·  Esc: Cancel"))
+          GLabel
+            width: get (ui.lookup s "parent") "width"
+            font.pixelSize: get (ui.lookup s "Theme") "caption"
+            color: get (ui.lookup s "Theme") "fgTertiary"
+            text:
+              value51 = orDefault (get_idx (get (ui.lookup s "qat") "modeLabels") (get (ui.lookup s "qat") "defaultMode")) (str "Auto-Type")
+              value52 = if truthy (seq (get (ui.lookup s "qat") "defaultMode") (str "default")) then (str "") else (str "  ·  Ctrl+Enter: Auto-Type")
+              value53 = if truthy (seq (get (ui.lookup s "qat") "defaultMode") (str "pass")) then (str "") else (str "  ·  Ctrl+P: Password")
+              (add (add (add (add (add (str "Enter: ") value51) value52) (str "  ·  Ctrl+U: User")) value53) (str "  ·  Ctrl+T: 2FA  ·  Esc: Cancel"))
 
 pub def register -> ()
   ui_items.init

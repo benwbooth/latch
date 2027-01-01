@@ -1,361 +1,299 @@
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, obj_put, arg, truthy, lnot, lookup, undefined
+from ui_values import get, call_method, seq, Object, childScope, str, bool, nullValue
+from ui_values import fun, Call, num, sne
 
 
-pub def copyText context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  dataValue.obj_put locals "value" (dataValue.arg arguments 0)
-  dataValue.obj_put locals "label" (dataValue.arg arguments 1)
-  if dataValue.truthy (dataValue.lnot (dataValue.lookup context scopeObject locals "value"))
-    return dataValue.undefined
-  mut _q_t0 = (dataValue.lookup context scopeObject locals "win")
-  if dataValue.truthy _q_t0
-    _q_t0 = (dataValue.get (dataValue.lookup context scopeObject locals "win") "lt")
-  if dataValue.truthy _q_t0
-    _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "lt") "copySecret" [(dataValue.lookup context scopeObject locals "value"), (dataValue.lookup context scopeObject locals "secretCopy")])
-    mut _q_t1 = (dataValue.get (dataValue.lookup context scopeObject locals "win") "toast")
-    if dataValue.truthy _q_t1
-      _q_t1 = (dataValue.lookup context scopeObject locals "label")
-    if dataValue.truthy _q_t1
-      _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "win") "toast") "show" [(dataValue.lookup context scopeObject locals "label")])
+pub def copyText context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  obj_put locals "value" (arg arguments 0)
+  obj_put locals "label" (arg arguments 1)
+  if truthy (lnot (lookup context scopeObject locals "value"))
+    return undefined
+  mut value0 = (lookup context scopeObject locals "win")
+  if truthy value0
+    value0 = (get (lookup context scopeObject locals "win") "lt")
+  if truthy value0
+    call_method (get (lookup context scopeObject locals "win") "lt") "copySecret" [(lookup context scopeObject locals "value"), (lookup context scopeObject locals "secretCopy")]
+    mut value1 = (get (lookup context scopeObject locals "win") "toast")
+    if truthy value1
+      value1 = (lookup context scopeObject locals "label")
+    if truthy value1
+      call_method (get (lookup context scopeObject locals "win") "toast") "show" [(lookup context scopeObject locals "label")]
   else
-    if dataValue.truthy (dataValue.lookup context scopeObject locals "target")
-      dataValue.obj_put locals "prevStart" (dataValue.get (dataValue.lookup context scopeObject locals "target") "selectionStart")
-      dataValue.obj_put locals "prevEnd" (dataValue.get (dataValue.lookup context scopeObject locals "target") "selectionEnd")
-      if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "value") (dataValue.get (dataValue.lookup context scopeObject locals "target") "selectedText"))
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "target") "copy" [])
+    if truthy (lookup context scopeObject locals "target")
+      obj_put locals "prevStart" (get (lookup context scopeObject locals "target") "selectionStart")
+      obj_put locals "prevEnd" (get (lookup context scopeObject locals "target") "selectionEnd")
+      if truthy (seq (lookup context scopeObject locals "value") (get (lookup context scopeObject locals "target") "selectedText"))
+        call_method (lookup context scopeObject locals "target") "copy" []
       else
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "target") "selectAll" [])
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "target") "copy" [])
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "target") "select" [(dataValue.lookup context scopeObject locals "prevStart"), (dataValue.lookup context scopeObject locals "prevEnd")])
-  dataValue.undefined
+        call_method (lookup context scopeObject locals "target") "selectAll" []
+        call_method (lookup context scopeObject locals "target") "copy" []
+        call_method (lookup context scopeObject locals "target") "select" [(lookup context scopeObject locals "prevStart"), (lookup context scopeObject locals "prevEnd")]
+  undefined
 
-pub def menu_iconUrlCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "n" (dataValue.arg arguments 0)
-  dataValue.obj_put locals "px" (dataValue.arg arguments 1)
-  (dataValue.call_method (dataValue.lookup context scopeObject locals "Theme") "iconUrl" [(dataValue.lookup context scopeObject locals "n")])
+pub def menu_iconUrlCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "n" (arg arguments 0)
+  obj_put locals "px" (arg arguments 1)
+  (call_method (lookup context scopeObject locals "Theme") "iconUrl" [(lookup context scopeObject locals "n")])
 
-pub def MacMenuItem_triggered context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  if dataValue.truthy (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target"))
-    return dataValue.undefined
-  mut _q_t12 = (dataValue.get (dataValue.lookup context scopeObject locals "menu") "win")
-  if dataValue.truthy _q_t12
-    _q_t12 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "win") "lt")
-  if dataValue.truthy _q_t12
-    dataValue.obj_put locals "start" (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "selectionStart")
-    dataValue.obj_put locals "end" (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "selectionEnd")
-    mut _q_t13 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "selectedText")
-    if not (dataValue.truthy _q_t13)
-      _q_t13 = (dataValue.str "")
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "menu") "copyText" [_q_t13, (dataValue.str "")])
-    _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "remove" [(dataValue.lookup context scopeObject locals "start"), (dataValue.lookup context scopeObject locals "end")])
+pub def MacMenuItem_triggered context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  if truthy (lnot (get (lookup context scopeObject locals "menu") "target"))
+    return undefined
+  mut value12 = (get (lookup context scopeObject locals "menu") "win")
+  if truthy value12
+    value12 = (get (get (lookup context scopeObject locals "menu") "win") "lt")
+  if truthy value12
+    obj_put locals "start" (get (get (lookup context scopeObject locals "menu") "target") "selectionStart")
+    obj_put locals "end" (get (get (lookup context scopeObject locals "menu") "target") "selectionEnd")
+    value13 = orDefault (get (get (lookup context scopeObject locals "menu") "target") "selectedText") (str "")
+    call_method (lookup context scopeObject locals "menu") "copyText" [value13, (str "")]
+    call_method (get (lookup context scopeObject locals "menu") "target") "remove" [(lookup context scopeObject locals "start"), (lookup context scopeObject locals "end")]
   else
-    _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "cut" [])
-  dataValue.undefined
+    call_method (get (lookup context scopeObject locals "menu") "target") "cut" []
+  undefined
 
-pub def MacMenuItem_triggered2 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  if dataValue.truthy (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target"))
-    return dataValue.undefined
-  mut _q_t17 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "selectedText")
-  if not (dataValue.truthy _q_t17)
-    _q_t17 = (dataValue.str "")
-  dataValue.obj_put locals "sel" _q_t17
-  mut _q_t18 = (dataValue.get (dataValue.lookup context scopeObject locals "menu") "win")
-  if dataValue.truthy _q_t18
-    _q_t18 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "win") "lt")
-  if dataValue.truthy _q_t18
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "menu") "copyText" [(dataValue.lookup context scopeObject locals "sel"), (dataValue.str "Copied selection.")])
+pub def MacMenuItem_triggered2 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  if truthy (lnot (get (lookup context scopeObject locals "menu") "target"))
+    return undefined
+  value17 = orDefault (get (get (lookup context scopeObject locals "menu") "target") "selectedText") (str "")
+  obj_put locals "sel" value17
+  mut value18 = (get (lookup context scopeObject locals "menu") "win")
+  if truthy value18
+    value18 = (get (get (lookup context scopeObject locals "menu") "win") "lt")
+  if truthy value18
+    call_method (lookup context scopeObject locals "menu") "copyText" [(lookup context scopeObject locals "sel"), (str "Copied selection.")]
   else
-    _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "copy" [])
-  dataValue.undefined
+    call_method (get (lookup context scopeObject locals "menu") "target") "copy" []
+  undefined
 
-pub def MacMenuItem_triggered3 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  if dataValue.truthy (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target"))
-    return dataValue.undefined
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "forceActiveFocus" [])
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "selectAll" [])
-  dataValue.undefined
+pub def MacMenuItem_triggered3 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  if truthy (lnot (get (lookup context scopeObject locals "menu") "target"))
+    return undefined
+  call_method (get (lookup context scopeObject locals "menu") "target") "forceActiveFocus" []
+  call_method (get (lookup context scopeObject locals "menu") "target") "selectAll" []
+  undefined
 
 pub def build_TextContextMenu buildRequest:ui_core.BuildReq -> i64
   ui.mount "TextContextMenu" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "MacMenu"
-    ui.id "menu"
-    ui.property "target" "var" (dataValue.undefined)
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "readOnly" "bool" (dataValue.bool false)
-    ui.property "masked" "bool" (dataValue.bool false)
-    ui.property "secretCopy" "bool" (dataValue.bool false)
-    ui.property "copyAllLabel" "string" (dataValue.str "")
-    ui.property "copyAllValue" "string" (dataValue.str "")
-    ui.property "openUrl" "string" (dataValue.str "")
+  MacMenu
+    @id menu
+    @property target: var = (undefined)
+    @property win: var = (undefined)
+    @property readOnly: bool = (bool false)
+    @property masked: bool = (bool false)
+    @property secretCopy: bool = (bool false)
+    @property copyAllLabel: string = (str "")
+    @property copyAllValue: string = (str "")
+    @property openUrl: string = (str "")
     ui.method "copyText" copyText
-    ui.value "target" (dataValue.nullValue)
-    ui.value "win" (dataValue.nullValue)
-    ui.live "readOnly" fn (s:ui.Scope) -> ui.Value
-      mut _q_t2 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "target")
-        _q_t2 = (dataValue.seq (dataValue.get (ui.lookup s "target") "readOnly") (dataValue.bool true))
-      else
-        _q_t2 = (dataValue.bool false)
-      _q_t2
-    ui.flag "masked" false
-    ui.flag "secretCopy" false
-    ui.text "copyAllLabel" "Copy All"
-    ui.text "copyAllValue" ""
-    ui.text "openUrl" ""
-    ui.live "dark" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "dark")
-    ui.live "accent" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "accent")
+    ui.value "target" (nullValue)
+    ui.value "win" (nullValue)
+    readOnly:
+      value2 = if truthy (ui.lookup s "target") then (seq (get (ui.lookup s "target") "readOnly") (bool true)) else (bool false)
+      value2
+    masked: false
+    secretCopy: false
+    copyAllLabel: "Copy All"
+    copyAllValue: ""
+    openUrl: ""
+    dark: get (ui.lookup s "Theme") "dark"
+    accent: get (ui.lookup s "Theme") "accent"
     ui.bind "iconUrl" fn (context:i64, scopeObject:i64) -> ui.Value
-      locals = dataValue.rootScope
-      (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = menu_iconUrlCallback context scopeObject locals invocation.args))
-    ui.live "popupType" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Popup") "Item")
-    ui.Widget "MacMenuItem"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "menu") "readOnly"))
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        mut _q_t3 = dataValue.undefined
-        if dataValue.truthy (ui.lookup s "visible")
-          _q_t3 = (ui.lookup s "implicitHeight")
-        else
-          _q_t3 = (dataValue.num 0.0)
-        _q_t3
-      ui.text "text" "Undo"
-      ui.value "name" (dataValue.str "edit-undo") "icon"
-      ui.text "shortcutText" "Ctrl+Z"
-      ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-        mut _q_t4 = (dataValue.lnot (dataValue.lnot (dataValue.get (ui.lookup s "menu") "target")))
-        if dataValue.truthy _q_t4
-          _q_t4 = (dataValue.seq (dataValue.get (dataValue.get (ui.lookup s "menu") "target") "canUndo") (dataValue.bool true))
-        _q_t4
+      locals = rootScope
+      (fun "" (fn (invocation:Call) -> Value = menu_iconUrlCallback context scopeObject locals invocation.args))
+    popupType: get (ui.lookup s "Popup") "Item"
+    MacMenuItem
+      visible: lnot (get (ui.lookup s "menu") "readOnly")
+      height:
+        value3 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
+        value3
+      text: "Undo"
+      ui.value "name" (str "edit-undo") "icon"
+      shortcutText: "Ctrl+Z"
+      enabled:
+        mut value4 = (lnot (lnot (get (ui.lookup s "menu") "target")))
+        if truthy value4
+          value4 = (seq (get (get (ui.lookup s "menu") "target") "canUndo") (bool true))
+        value4
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target")
-          _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "undo" [])
-        dataValue.undefined
-    ui.Widget "MacMenuItem"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "menu") "readOnly"))
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        mut _q_t5 = dataValue.undefined
-        if dataValue.truthy (ui.lookup s "visible")
-          _q_t5 = (ui.lookup s "implicitHeight")
-        else
-          _q_t5 = (dataValue.num 0.0)
-        _q_t5
-      ui.text "text" "Redo"
-      ui.value "name" (dataValue.str "edit-redo") "icon"
-      ui.text "shortcutText" "Ctrl+Shift+Z"
-      ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-        mut _q_t6 = (dataValue.lnot (dataValue.lnot (dataValue.get (ui.lookup s "menu") "target")))
-        if dataValue.truthy _q_t6
-          _q_t6 = (dataValue.seq (dataValue.get (dataValue.get (ui.lookup s "menu") "target") "canRedo") (dataValue.bool true))
-        _q_t6
+        locals = rootScope
+        if truthy (get (lookup context scopeObject locals "menu") "target")
+          call_method (get (lookup context scopeObject locals "menu") "target") "undo" []
+        undefined
+    MacMenuItem
+      visible: lnot (get (ui.lookup s "menu") "readOnly")
+      height:
+        value5 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
+        value5
+      text: "Redo"
+      ui.value "name" (str "edit-redo") "icon"
+      shortcutText: "Ctrl+Shift+Z"
+      enabled:
+        mut value6 = (lnot (lnot (get (ui.lookup s "menu") "target")))
+        if truthy value6
+          value6 = (seq (get (get (ui.lookup s "menu") "target") "canRedo") (bool true))
+        value6
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target")
-          _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "redo" [])
-        dataValue.undefined
-    ui.Widget "MacMenuSeparator"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "menu") "readOnly"))
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        mut _q_t7 = dataValue.undefined
-        if dataValue.truthy (ui.lookup s "visible")
-          _q_t7 = (ui.lookup s "implicitHeight")
-        else
-          _q_t7 = (dataValue.num 0.0)
-        _q_t7
-    ui.Widget "MacMenuItem"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "menu") "readOnly"))
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        mut _q_t8 = dataValue.undefined
-        if dataValue.truthy (ui.lookup s "visible")
-          _q_t8 = (ui.lookup s "implicitHeight")
-        else
-          _q_t8 = (dataValue.num 0.0)
-        _q_t8
-      ui.text "text" "Cut"
-      ui.value "name" (dataValue.str "edit-cut") "icon"
-      ui.text "shortcutText" "Ctrl+X"
-      ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-        mut _q_t10 = (dataValue.lnot (dataValue.get (ui.lookup s "menu") "masked"))
-        if dataValue.truthy _q_t10
-          _q_t10 = (dataValue.lnot (dataValue.lnot (dataValue.get (ui.lookup s "menu") "target")))
-        mut _q_t9 = _q_t10
-        if dataValue.truthy _q_t9
-          mut _q_t11 = (dataValue.get (dataValue.get (ui.lookup s "menu") "target") "selectedText")
-          if not (dataValue.truthy _q_t11)
-            _q_t11 = (dataValue.str "")
-          _q_t9 = (dataValue.sne _q_t11 (dataValue.str ""))
-        _q_t9
+        locals = rootScope
+        if truthy (get (lookup context scopeObject locals "menu") "target")
+          call_method (get (lookup context scopeObject locals "menu") "target") "redo" []
+        undefined
+    MacMenuSeparator
+      visible: lnot (get (ui.lookup s "menu") "readOnly")
+      height:
+        value7 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
+        value7
+    MacMenuItem
+      visible: lnot (get (ui.lookup s "menu") "readOnly")
+      height:
+        value8 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
+        value8
+      text: "Cut"
+      ui.value "name" (str "edit-cut") "icon"
+      shortcutText: "Ctrl+X"
+      enabled:
+        mut value10 = (lnot (get (ui.lookup s "menu") "masked"))
+        if truthy value10
+          value10 = (lnot (lnot (get (ui.lookup s "menu") "target")))
+        mut value9 = value10
+        if truthy value9
+          value11 = orDefault (get (get (ui.lookup s "menu") "target") "selectedText") (str "")
+          value9 = (sne value11 (str ""))
+        value9
       ui.on "triggered" MacMenuItem_triggered
-    ui.Widget "MacMenuItem"
-      ui.text "text" "Copy"
-      ui.value "name" (dataValue.str "edit-copy") "icon"
-      ui.text "shortcutText" "Ctrl+C"
-      ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-        mut _q_t15 = (dataValue.lnot (dataValue.get (ui.lookup s "menu") "masked"))
-        if dataValue.truthy _q_t15
-          _q_t15 = (dataValue.lnot (dataValue.lnot (dataValue.get (ui.lookup s "menu") "target")))
-        mut _q_t14 = _q_t15
-        if dataValue.truthy _q_t14
-          mut _q_t16 = (dataValue.get (dataValue.get (ui.lookup s "menu") "target") "selectedText")
-          if not (dataValue.truthy _q_t16)
-            _q_t16 = (dataValue.str "")
-          _q_t14 = (dataValue.sne _q_t16 (dataValue.str ""))
-        _q_t14
+    MacMenuItem
+      text: "Copy"
+      ui.value "name" (str "edit-copy") "icon"
+      shortcutText: "Ctrl+C"
+      enabled:
+        mut value15 = (lnot (get (ui.lookup s "menu") "masked"))
+        if truthy value15
+          value15 = (lnot (lnot (get (ui.lookup s "menu") "target")))
+        mut value14 = value15
+        if truthy value14
+          value16 = orDefault (get (get (ui.lookup s "menu") "target") "selectedText") (str "")
+          value14 = (sne value16 (str ""))
+        value14
       ui.on "triggered" MacMenuItem_triggered2
-    ui.Widget "MacMenuItem"
-      ui.live "visible" fn (s:ui.Scope) -> ui.Value
-        mut _q_t19 = (dataValue.get (ui.lookup s "menu") "readOnly")
-        if not (dataValue.truthy _q_t19)
-          _q_t19 = (dataValue.sne (dataValue.get (ui.lookup s "menu") "copyAllValue") (dataValue.str ""))
-        _q_t19
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        mut _q_t20 = dataValue.undefined
-        if dataValue.truthy (ui.lookup s "visible")
-          _q_t20 = (ui.lookup s "implicitHeight")
-        else
-          _q_t20 = (dataValue.num 0.0)
-        _q_t20
-      ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "menu") "copyAllLabel")
-      ui.value "name" (dataValue.str "edit-copy") "icon"
-      ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-        mut _q_t21 = (dataValue.get (ui.lookup s "menu") "copyAllValue")
-        if not (dataValue.truthy _q_t21)
-          mut _q_t22 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "menu") "target")
-            mut _q_t23 = (dataValue.get (dataValue.get (ui.lookup s "menu") "target") "text")
-            if not (dataValue.truthy _q_t23)
-              _q_t23 = (dataValue.str "")
-            _q_t22 = _q_t23
+    MacMenuItem
+      visible:
+        mut value19 = (get (ui.lookup s "menu") "readOnly")
+        if not (truthy value19)
+          value19 = (sne (get (ui.lookup s "menu") "copyAllValue") (str ""))
+        value19
+      height:
+        value20 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
+        value20
+      text: get (ui.lookup s "menu") "copyAllLabel"
+      ui.value "name" (str "edit-copy") "icon"
+      enabled:
+        mut value21 = (get (ui.lookup s "menu") "copyAllValue")
+        if not (truthy value21)
+          mut value22 = undefined
+          if truthy (get (ui.lookup s "menu") "target")
+            value23 = orDefault (get (get (ui.lookup s "menu") "target") "text") (str "")
+            value22 = value23
           else
-            _q_t22 = (dataValue.str "")
-          _q_t21 = _q_t22
-        (dataValue.sne _q_t21 (dataValue.str ""))
+            value22 = (str "")
+          value21 = value22
+        (sne value21 (str ""))
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        mut _q_t24 = (dataValue.get (dataValue.lookup context scopeObject locals "menu") "copyAllValue")
-        if not (dataValue.truthy _q_t24)
-          mut _q_t25 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target")
-            mut _q_t26 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "text")
-            if not (dataValue.truthy _q_t26)
-              _q_t26 = (dataValue.str "")
-            _q_t25 = _q_t26
+        locals = rootScope
+        mut value24 = (get (lookup context scopeObject locals "menu") "copyAllValue")
+        if not (truthy value24)
+          mut value25 = undefined
+          if truthy (get (lookup context scopeObject locals "menu") "target")
+            value26 = orDefault (get (get (lookup context scopeObject locals "menu") "target") "text") (str "")
+            value25 = value26
           else
-            _q_t25 = (dataValue.str "")
-          _q_t24 = _q_t25
-        dataValue.obj_put locals "val" _q_t24
-        _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "menu") "copyText" [(dataValue.lookup context scopeObject locals "val"), (dataValue.str "Copied.")])
-        dataValue.undefined
-    ui.Widget "MacMenuItem"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "menu") "readOnly"))
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        mut _q_t27 = dataValue.undefined
-        if dataValue.truthy (ui.lookup s "visible")
-          _q_t27 = (ui.lookup s "implicitHeight")
-        else
-          _q_t27 = (dataValue.num 0.0)
-        _q_t27
-      ui.text "text" "Paste"
-      ui.value "name" (dataValue.str "edit-paste") "icon"
-      ui.text "shortcutText" "Ctrl+V"
-      ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-        mut _q_t28 = (dataValue.lnot (dataValue.lnot (dataValue.get (ui.lookup s "menu") "target")))
-        if dataValue.truthy _q_t28
-          _q_t28 = (dataValue.seq (dataValue.get (dataValue.get (ui.lookup s "menu") "target") "canPaste") (dataValue.bool true))
-        _q_t28
+            value25 = (str "")
+          value24 = value25
+        obj_put locals "val" value24
+        call_method (lookup context scopeObject locals "menu") "copyText" [(lookup context scopeObject locals "val"), (str "Copied.")]
+        undefined
+    MacMenuItem
+      visible: lnot (get (ui.lookup s "menu") "readOnly")
+      height:
+        value27 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
+        value27
+      text: "Paste"
+      ui.value "name" (str "edit-paste") "icon"
+      shortcutText: "Ctrl+V"
+      enabled:
+        mut value28 = (lnot (lnot (get (ui.lookup s "menu") "target")))
+        if truthy value28
+          value28 = (seq (get (get (ui.lookup s "menu") "target") "canPaste") (bool true))
+        value28
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target")
-          _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "paste" [])
-        dataValue.undefined
-    ui.Widget "MacMenuItem"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "menu") "readOnly"))
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        mut _q_t29 = dataValue.undefined
-        if dataValue.truthy (ui.lookup s "visible")
-          _q_t29 = (ui.lookup s "implicitHeight")
-        else
-          _q_t29 = (dataValue.num 0.0)
-        _q_t29
-      ui.text "text" "Delete"
-      ui.value "name" (dataValue.str "edit-delete") "icon"
-      ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-        mut _q_t30 = (dataValue.lnot (dataValue.lnot (dataValue.get (ui.lookup s "menu") "target")))
-        if dataValue.truthy _q_t30
-          mut _q_t31 = (dataValue.get (dataValue.get (ui.lookup s "menu") "target") "selectedText")
-          if not (dataValue.truthy _q_t31)
-            _q_t31 = (dataValue.str "")
-          _q_t30 = (dataValue.sne _q_t31 (dataValue.str ""))
-        _q_t30
+        locals = rootScope
+        if truthy (get (lookup context scopeObject locals "menu") "target")
+          call_method (get (lookup context scopeObject locals "menu") "target") "paste" []
+        undefined
+    MacMenuItem
+      visible: lnot (get (ui.lookup s "menu") "readOnly")
+      height:
+        value29 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
+        value29
+      text: "Delete"
+      ui.value "name" (str "edit-delete") "icon"
+      enabled:
+        mut value30 = (lnot (lnot (get (ui.lookup s "menu") "target")))
+        if truthy value30
+          value31 = orDefault (get (get (ui.lookup s "menu") "target") "selectedText") (str "")
+          value30 = (sne value31 (str ""))
+        value30
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target")
-          _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "remove" [(dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "selectionStart"), (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "target") "selectionEnd")])
-        dataValue.undefined
-    ui.Widget "MacMenuSeparator"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.sne (dataValue.get (ui.lookup s "menu") "openUrl") (dataValue.str ""))
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        mut _q_t32 = dataValue.undefined
-        if dataValue.truthy (ui.lookup s "visible")
-          _q_t32 = (ui.lookup s "implicitHeight")
-        else
-          _q_t32 = (dataValue.num 0.0)
-        _q_t32
-    ui.Widget "MacMenuItem"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.sne (dataValue.get (ui.lookup s "menu") "openUrl") (dataValue.str ""))
-      ui.explicit "height"
-      ui.live "height" fn (s:ui.Scope) -> ui.Value
-        mut _q_t33 = dataValue.undefined
-        if dataValue.truthy (ui.lookup s "visible")
-          _q_t33 = (ui.lookup s "implicitHeight")
-        else
-          _q_t33 = (dataValue.num 0.0)
-        _q_t33
-      ui.text "text" "Open in Browser"
-      ui.value "name" (dataValue.str "internet-web-browser|globe") "icon"
+        locals = rootScope
+        if truthy (get (lookup context scopeObject locals "menu") "target")
+          call_method (get (lookup context scopeObject locals "menu") "target") "remove" [(get (get (lookup context scopeObject locals "menu") "target") "selectionStart"), (get (get (lookup context scopeObject locals "menu") "target") "selectionEnd")]
+        undefined
+    MacMenuSeparator
+      visible: sne (get (ui.lookup s "menu") "openUrl") (str "")
+      height:
+        value32 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
+        value32
+    MacMenuItem
+      visible: sne (get (ui.lookup s "menu") "openUrl") (str "")
+      height:
+        value33 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
+        value33
+      text: "Open in Browser"
+      ui.value "name" (str "internet-web-browser|globe") "icon"
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        mut _q_t35 = (dataValue.get (dataValue.lookup context scopeObject locals "menu") "win")
-        if dataValue.truthy _q_t35
-          _q_t35 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "win") "lt")
-        mut _q_t34 = _q_t35
-        if dataValue.truthy _q_t34
-          _q_t34 = (dataValue.get (dataValue.lookup context scopeObject locals "menu") "openUrl")
-        if dataValue.truthy _q_t34
-          _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "menu") "win") "lt") "openUrl" [(dataValue.get (dataValue.lookup context scopeObject locals "menu") "openUrl")])
-        dataValue.undefined
+        locals = rootScope
+        mut value35 = (get (lookup context scopeObject locals "menu") "win")
+        if truthy value35
+          value35 = (get (get (lookup context scopeObject locals "menu") "win") "lt")
+        mut value34 = value35
+        if truthy value34
+          value34 = (get (lookup context scopeObject locals "menu") "openUrl")
+        if truthy value34
+          call_method (get (get (lookup context scopeObject locals "menu") "win") "lt") "openUrl" [(get (lookup context scopeObject locals "menu") "openUrl")]
+        undefined
     ui.leaf "MacMenuSeparator"
-    ui.Widget "MacMenuItem"
-      ui.text "text" "Select All"
-      ui.value "name" (dataValue.str "edit-select-all") "icon"
-      ui.text "shortcutText" "Ctrl+A"
-      ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-        mut _q_t37 = (dataValue.lnot (dataValue.get (ui.lookup s "menu") "masked"))
-        if dataValue.truthy _q_t37
-          _q_t37 = (dataValue.lnot (dataValue.lnot (dataValue.get (ui.lookup s "menu") "target")))
-        mut _q_t36 = _q_t37
-        if dataValue.truthy _q_t36
-          mut _q_t38 = (dataValue.get (dataValue.get (ui.lookup s "menu") "target") "text")
-          if not (dataValue.truthy _q_t38)
-            _q_t38 = (dataValue.str "")
-          _q_t36 = (dataValue.sne _q_t38 (dataValue.str ""))
-        _q_t36
+    MacMenuItem
+      text: "Select All"
+      ui.value "name" (str "edit-select-all") "icon"
+      shortcutText: "Ctrl+A"
+      enabled:
+        mut value37 = (lnot (get (ui.lookup s "menu") "masked"))
+        if truthy value37
+          value37 = (lnot (lnot (get (ui.lookup s "menu") "target")))
+        mut value36 = value37
+        if truthy value36
+          value38 = orDefault (get (get (ui.lookup s "menu") "target") "text") (str "")
+          value36 = (sne value38 (str ""))
+        value36
       ui.on "triggered" MacMenuItem_triggered3
 
 pub def register -> ()

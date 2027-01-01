@@ -18,11 +18,7 @@ def view1 -> ui.Entry
     title: ""
     detail: ""
     width:
-      mut value0 = undefined
-      if truthy (ui.lookup s "parent")
-        value0 = (sub (get (ui.lookup s "parent") "width") (num 40.0))
-      else
-        value0 = (num 320.0)
+      value0 = if truthy (ui.lookup s "parent") then (sub (get (ui.lookup s "parent") "width") (num 40.0)) else (num 320.0)
       (call_method (ui.lookup s "Math") "min" [value0, (call_method (ui.lookup s "Math") "round" [(mul (num 320.0) (get (ui.lookup s "Theme") "pt"))])])
     height: get (ui.lookup s "col") "implicitHeight"
     Column

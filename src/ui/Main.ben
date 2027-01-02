@@ -264,234 +264,90 @@ pub def menuAction context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "id" (arg arguments 0)
   value32 = (lookup context scopeObject locals "id")
-  mut value33: i64 = -1
-  if value33 < 0
-    if strict_eq value32 (str "settings")
-      value33 = 0
-  if value33 < 0
-    if strict_eq value32 (str "cloud")
-      value33 = 1
-  if value33 < 0
-    if strict_eq value32 (str "open_cloud")
-      value33 = 2
-  if value33 < 0
-    if strict_eq value32 (str "browser")
-      value33 = 3
-  if value33 < 0
-    if strict_eq value32 (str "autotype_cfg")
-      value33 = 4
-  if value33 < 0
-    if strict_eq value32 (str "lock")
-      value33 = 5
-  if value33 < 0
-    if strict_eq value32 (str "quit")
-      value33 = 6
-  if value33 < 0
-    if strict_eq value32 (str "new_vault")
-      value33 = 7
-  if value33 < 0
-    if strict_eq value32 (str "sync_now")
-      value33 = 8
-  if value33 < 0
-    if strict_eq value32 (str "new_group")
-      value33 = 9
-  if value33 < 0
-    if strict_eq value32 (str "autotype_all")
-      value33 = 10
-  if value33 < 0
-    if strict_eq value32 (str "new_entry")
-      value33 = 11
-  if value33 < 0
-    if strict_eq value32 (str "check_logins")
-      value33 = 12
-  if value33 < 0
-    if strict_eq value32 (str "edit_entry")
-      value33 = 13
-  if value33 < 0
-    if strict_eq value32 (str "delete_entry")
-      value33 = 14
-  if value33 < 0
-    if strict_eq value32 (str "copy_user")
-      value33 = 15
-  if value33 < 0
-    if strict_eq value32 (str "copy_pass")
-      value33 = 16
-  if value33 < 0
-    if strict_eq value32 (str "copy_url")
-      value33 = 17
-  if value33 < 0
-    if strict_eq value32 (str "copy_totp")
-      value33 = 18
-  if value33 < 0
-    if strict_eq value32 (str "autotype_sel")
-      value33 = 19
-  if value33 < 0
-    if strict_eq value32 (str "quick_at")
-      value33 = 20
-  if value33 < 0
-    if strict_eq value32 (str "toggle_sidebar")
-      value33 = 21
-  if value33 < 0
-    if strict_eq value32 (str "focus_search")
-      value33 = 22
-  if value33 < 0
-    if strict_eq value32 (str "filter_all")
-      value33 = 23
-  if value33 < 0
-    if strict_eq value32 (str "filter_fav")
-      value33 = 24
-  if value33 < 0
-    if strict_eq value32 (str "filter_totp")
-      value33 = 25
-  if value33 < 0
-    if strict_eq value32 (str "filter_weak")
-      value33 = 26
-  if value33 < 0
-    if strict_eq value32 (str "gen")
-      value33 = 27
-  mut value34 = false
-  while true
-    if value34 or value33 == 0
-      value34 = true
-      call_method (lookup context scopeObject locals "settingsSheet") "openSheet" []
-      break
-    if value34 or value33 == 1
-      value34 = true
-      call_method (lookup context scopeObject locals "cloudSyncSheet") "openManage" []
-      break
-    if value34 or value33 == 2
-      value34 = true
-      call_method (lookup context scopeObject locals "cloudSyncSheet") "openPullMode" []
-      break
-    if value34 or value33 == 3
-      value34 = true
-      call_method (lookup context scopeObject locals "browserSheet") "openSheet" []
-      break
-    if value34 or value33 == 4
-      value34 = true
-      call_method (lookup context scopeObject locals "autoTypeSheet") "openSheet" []
-      break
-    if value34 or value33 == 5
-      value34 = true
-      value35 = new_obj
-      onResult13 = fn (inputs13:Call) -> Value
-        callbackScope13 = childScope locals
-        undefined
-      invoke context scopeObject locals "api" [(str "lock_vault"), (object value35), (fun "" onResult13)]
-      break
-    if value34 or value33 == 6
-      value34 = true
-      call_method (lookup context scopeObject locals "latch") "quitApp" []
-      break
-    if value34 or value33 == 7
-      value34 = true
-      call_method (lookup context scopeObject locals "createVaultSheet") "openFresh" []
-      break
-    if value34 or value33 == 8
-      value34 = true
-      invoke context scopeObject locals "syncNow" []
-      break
-    if value34 or value33 == 9
-      value34 = true
-      call_method (lookup context scopeObject locals "newGroupSheet") "openFresh" []
-      break
-    if value34 or value33 == 10
-      value34 = true
-      onResultStage13 = fn (replyStage13:Call) -> Value
-        replyScopeStage13 = childScope locals
-        value36 = new_obj
-        onResult11 = fn (inputs11:Call) -> Value
-          callbackScope11 = childScope replyScopeStage13
-          obj_put callbackScope11 "r" (arg inputs11.args 0)
-          value37 = if truthy (gt (get (lookup context scopeObject callbackScope11 "r") "changed") (num 0.0))
-            value38 = if truthy (seq (get (lookup context scopeObject callbackScope11 "r") "changed") (num 1.0)) then (str " entry or group.") else (str " entries and groups.")
-            (add (add (str "Turned Auto-Type on for ") (get (lookup context scopeObject callbackScope11 "r") "changed")) value38)
-          else
-            (str "Every entry already has Auto-Type on.")
-          (call_method (lookup context scopeObject callbackScope11 "toast") "show" [value37])
-        onResult12 = fn (inputs12:Call) -> Value
-          callbackScope12 = childScope replyScopeStage13
-          obj_put callbackScope12 "e" (arg inputs12.args 0)
-          (call_method (lookup context scopeObject callbackScope12 "toast") "show" [(add (str "Couldn't change Auto-Type: ") (lookup context scopeObject callbackScope12 "e")), (arr []), (bool true)])
-        (invoke context scopeObject replyScopeStage13 "api" [(str "enable_autotype_all"), (object value36), (fun "" onResult11), (fun "" onResult12)])
-      invoke context scopeObject locals "confirmSheet" [(str "Turn On Auto-Type for All Entries?"), (str "Entries and groups with Auto-Type off get it turned on. KeePassium's iPhone AutoFill hides entries with Auto-Type off, and logins saved from the browser used to get it off."), (str "Turn On"), (fun "" onResultStage13)]
-      break
-    if value34 or value33 == 11
-      value34 = true
-      invoke context scopeObject locals "startNewEntry" []
-      break
-    if value34 or value33 == 12
-      value34 = true
-      call_method (lookup context scopeObject locals "loginCheckSheet") "openSheet" []
-      break
-    if value34 or value33 == 13
-      value34 = true
-      if truthy (lookup context scopeObject locals "selectedEntry")
-        call_method (lookup context scopeObject locals "entryDetail") "beginEdit" [(lookup context scopeObject locals "selectedEntry")]
-      break
-    if value34 or value33 == 14
-      value34 = true
-      invoke context scopeObject locals "deleteEntry" [(lookup context scopeObject locals "selectedEntry"), (bool false)]
-      break
-    if value34 or value33 == 15
-      value34 = true
-      invoke context scopeObject locals "copyField" [(str "username")]
-      break
-    if value34 or value33 == 16
-      value34 = true
-      invoke context scopeObject locals "copyField" [(str "password")]
-      break
-    if value34 or value33 == 17
-      value34 = true
-      invoke context scopeObject locals "copyField" [(str "url")]
-      break
-    if value34 or value33 == 18
-      value34 = true
-      invoke context scopeObject locals "copyField" [(str "totp")]
-      break
-    if value34 or value33 == 19
-      value34 = true
-      if truthy (lookup context scopeObject locals "selectedEntry")
-        invoke context scopeObject locals "performAutoType" [(get (lookup context scopeObject locals "selectedEntry") "uuid"), (str "default")]
-      break
-    if value34 or value33 == 20
-      value34 = true
-      call_method (lookup context scopeObject locals "quickAutoType") "openWith" [(str "")]
-      break
-    if value34 or value33 == 21
-      value34 = true
-      assign context scopeObject locals "sidebarShown" (lnot (lookup context scopeObject locals "sidebarShown"))
-      break
-    if value34 or value33 == 22
-      value34 = true
-      if truthy (lookup context scopeObject locals "unlocked")
-        call_method (lookup context scopeObject locals "entryList") "focusSearch" []
-      break
-    if value34 or value33 == 23
-      value34 = true
-      assign context scopeObject locals "filterKind" (str "all")
-      assign context scopeObject locals "filterGroupUuid" (str "")
-      break
-    if value34 or value33 == 24
-      value34 = true
-      assign context scopeObject locals "filterKind" (str "favorites")
-      assign context scopeObject locals "filterGroupUuid" (str "")
-      break
-    if value34 or value33 == 25
-      value34 = true
-      assign context scopeObject locals "filterKind" (str "totp")
-      assign context scopeObject locals "filterGroupUuid" (str "")
-      break
-    if value34 or value33 == 26
-      value34 = true
-      assign context scopeObject locals "filterKind" (str "weak")
-      assign context scopeObject locals "filterGroupUuid" (str "")
-      break
-    if value34 or value33 == 27
-      value34 = true
-      call_method (lookup context scopeObject locals "generatorSheet") "openStandalone" []
-      break
-    break
+  if strict_eq value32 (str "settings")
+    call_method (lookup context scopeObject locals "settingsSheet") "openSheet" []
+  else if strict_eq value32 (str "cloud")
+    call_method (lookup context scopeObject locals "cloudSyncSheet") "openManage" []
+  else if strict_eq value32 (str "open_cloud")
+    call_method (lookup context scopeObject locals "cloudSyncSheet") "openPullMode" []
+  else if strict_eq value32 (str "browser")
+    call_method (lookup context scopeObject locals "browserSheet") "openSheet" []
+  else if strict_eq value32 (str "autotype_cfg")
+    call_method (lookup context scopeObject locals "autoTypeSheet") "openSheet" []
+  else if strict_eq value32 (str "lock")
+    value35 = new_obj
+    onResult13 = fn (inputs13:Call) -> Value
+      callbackScope13 = childScope locals
+      undefined
+    invoke context scopeObject locals "api" [(str "lock_vault"), (object value35), (fun "" onResult13)]
+  else if strict_eq value32 (str "quit")
+    call_method (lookup context scopeObject locals "latch") "quitApp" []
+  else if strict_eq value32 (str "new_vault")
+    call_method (lookup context scopeObject locals "createVaultSheet") "openFresh" []
+  else if strict_eq value32 (str "sync_now")
+    invoke context scopeObject locals "syncNow" []
+  else if strict_eq value32 (str "new_group")
+    call_method (lookup context scopeObject locals "newGroupSheet") "openFresh" []
+  else if strict_eq value32 (str "autotype_all")
+    onResultStage13 = fn (replyStage13:Call) -> Value
+      replyScopeStage13 = childScope locals
+      value36 = new_obj
+      onResult11 = fn (inputs11:Call) -> Value
+        callbackScope11 = childScope replyScopeStage13
+        obj_put callbackScope11 "r" (arg inputs11.args 0)
+        value37 = if truthy (gt (get (lookup context scopeObject callbackScope11 "r") "changed") (num 0.0))
+          value38 = if truthy (seq (get (lookup context scopeObject callbackScope11 "r") "changed") (num 1.0)) then (str " entry or group.") else (str " entries and groups.")
+          (add (add (str "Turned Auto-Type on for ") (get (lookup context scopeObject callbackScope11 "r") "changed")) value38)
+        else
+          (str "Every entry already has Auto-Type on.")
+        (call_method (lookup context scopeObject callbackScope11 "toast") "show" [value37])
+      onResult12 = fn (inputs12:Call) -> Value
+        callbackScope12 = childScope replyScopeStage13
+        obj_put callbackScope12 "e" (arg inputs12.args 0)
+        (call_method (lookup context scopeObject callbackScope12 "toast") "show" [(add (str "Couldn't change Auto-Type: ") (lookup context scopeObject callbackScope12 "e")), (arr []), (bool true)])
+      (invoke context scopeObject replyScopeStage13 "api" [(str "enable_autotype_all"), (object value36), (fun "" onResult11), (fun "" onResult12)])
+    invoke context scopeObject locals "confirmSheet" [(str "Turn On Auto-Type for All Entries?"), (str "Entries and groups with Auto-Type off get it turned on. KeePassium's iPhone AutoFill hides entries with Auto-Type off, and logins saved from the browser used to get it off."), (str "Turn On"), (fun "" onResultStage13)]
+  else if strict_eq value32 (str "new_entry")
+    invoke context scopeObject locals "startNewEntry" []
+  else if strict_eq value32 (str "check_logins")
+    call_method (lookup context scopeObject locals "loginCheckSheet") "openSheet" []
+  else if strict_eq value32 (str "edit_entry")
+    if truthy (lookup context scopeObject locals "selectedEntry")
+      call_method (lookup context scopeObject locals "entryDetail") "beginEdit" [(lookup context scopeObject locals "selectedEntry")]
+  else if strict_eq value32 (str "delete_entry")
+    invoke context scopeObject locals "deleteEntry" [(lookup context scopeObject locals "selectedEntry"), (bool false)]
+  else if strict_eq value32 (str "copy_user")
+    invoke context scopeObject locals "copyField" [(str "username")]
+  else if strict_eq value32 (str "copy_pass")
+    invoke context scopeObject locals "copyField" [(str "password")]
+  else if strict_eq value32 (str "copy_url")
+    invoke context scopeObject locals "copyField" [(str "url")]
+  else if strict_eq value32 (str "copy_totp")
+    invoke context scopeObject locals "copyField" [(str "totp")]
+  else if strict_eq value32 (str "autotype_sel")
+    if truthy (lookup context scopeObject locals "selectedEntry")
+      invoke context scopeObject locals "performAutoType" [(get (lookup context scopeObject locals "selectedEntry") "uuid"), (str "default")]
+  else if strict_eq value32 (str "quick_at")
+    call_method (lookup context scopeObject locals "quickAutoType") "openWith" [(str "")]
+  else if strict_eq value32 (str "toggle_sidebar")
+    assign context scopeObject locals "sidebarShown" (lnot (lookup context scopeObject locals "sidebarShown"))
+  else if strict_eq value32 (str "focus_search")
+    if truthy (lookup context scopeObject locals "unlocked")
+      call_method (lookup context scopeObject locals "entryList") "focusSearch" []
+  else if strict_eq value32 (str "filter_all")
+    assign context scopeObject locals "filterKind" (str "all")
+    assign context scopeObject locals "filterGroupUuid" (str "")
+  else if strict_eq value32 (str "filter_fav")
+    assign context scopeObject locals "filterKind" (str "favorites")
+    assign context scopeObject locals "filterGroupUuid" (str "")
+  else if strict_eq value32 (str "filter_totp")
+    assign context scopeObject locals "filterKind" (str "totp")
+    assign context scopeObject locals "filterGroupUuid" (str "")
+  else if strict_eq value32 (str "filter_weak")
+    assign context scopeObject locals "filterKind" (str "weak")
+    assign context scopeObject locals "filterGroupUuid" (str "")
+  else if strict_eq value32 (str "gen")
+    call_method (lookup context scopeObject locals "generatorSheet") "openStandalone" []
   undefined
 
 pub def quickUnlockNow context:i64 scopeObject:i64 arguments:Array[Value] -> Value

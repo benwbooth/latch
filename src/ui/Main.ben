@@ -513,15 +513,12 @@ pub def bind_stateObj_31Callback context:i64 scopeObject:i64 parentEnv:Arc[Objec
     obj_put activeScope "@try_ft" (bool true)
     undefined
   value49 = attemptStage14 locals
-  mut value50 = false
   if throwing
     value51 = catch_value
     obj_put locals "e" value51
     value52 = new_obj
     return (object value52)
   elif not (truthy (obj_get locals "@try_ft"))
-    value50 = true
-  if value50
     return value49
   undefined
 
@@ -891,13 +888,10 @@ pub def win_completed context:i64 scopeObject:i64 arguments:Array[Value] -> Valu
   locals = rootScope
   obj_put locals "@try_ft" (bool false)
   value146 = handle_completed_59Attempt context scopeObject locals
-  mut value147 = false
   if throwing
     value148 = catch_value
     obj_put locals "e" value148
   elif not (truthy (obj_get locals "@try_ft"))
-    value147 = true
-  if value147
     return value146
   call_method (lookup context scopeObject locals "latch") "setIconTheme" [(get (lookup context scopeObject locals "Theme") "dark")]
   obj_put locals "isShot" (sne (call_method (lookup context scopeObject locals "latch") "env" [(str "LATCH_SCREENSHOT")]) (str ""))
@@ -940,13 +934,10 @@ pub def latch_activateRequested context:i64 scopeObject:i64 arguments:Array[Valu
   obj_put locals "r" (object value149)
   obj_put locals "@try_ft" (bool false)
   value152 = handle_activateRequested_62Attempt context scopeObject locals
-  mut value153 = false
   if throwing
     value154 = catch_value
     obj_put locals "e" value154
   elif not (truthy (obj_get locals "@try_ft"))
-    value153 = true
-  if value153
     return value152
   if truthy (get (lookup context scopeObject locals "r") "background")
     return undefined
@@ -983,13 +974,10 @@ pub def latch_associationRequested context:i64 scopeObject:i64 arguments:Array[V
   obj_put locals "r" (object value159)
   obj_put locals "@try_ft" (bool false)
   value162 = handle_associationRequested_65Attempt context scopeObject locals
-  mut value163 = false
   if throwing
     value164 = catch_value
     obj_put locals "e" value164
   elif not (truthy (obj_get locals "@try_ft"))
-    value163 = true
-  if value163
     return value162
   call_method (lookup context scopeObject locals "win") "bringToFront" []
   call_method (lookup context scopeObject locals "associationSheet") "prompt" [(lookup context scopeObject locals "r")]
@@ -1008,13 +996,10 @@ pub def latch_event context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   obj_put locals "ev" (object value165)
   obj_put locals "@try_ft" (bool false)
   value168 = handle_event_67Attempt context scopeObject locals
-  mut value169 = false
   if throwing
     value170 = catch_value
     obj_put locals "e" value170
   elif not (truthy (obj_get locals "@try_ft"))
-    value169 = true
-  if value169
     return value168
   value171 = andThen (seq (get (lookup context scopeObject locals "ev") "type") (str "toast")) (fn () -> Value = (get (lookup context scopeObject locals "ev") "message"))
   if truthy value171

@@ -1,3 +1,4 @@
+from ui_values import orElse
 from ui_values import orDefault
 import ui_component as ui
 import ui_core
@@ -11,9 +12,7 @@ from ui_values import new_obj, object, mul, add, sne
 pub def ats_loadShortcutsCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "r" (arg arguments 0)
-  mut value2 = (get (lookup context scopeObject locals "r") "shortcuts")
-  if not (truthy value2)
-    value2 = (arr [])
+  value2 = orElse (get (lookup context scopeObject locals "r") "shortcuts") (fn () -> Value = (arr []))
   assign context scopeObject locals "shortcuts" value2
   assign context scopeObject locals "hearth" (seq (get (lookup context scopeObject locals "r") "hearth") (bool true))
   undefined
@@ -187,13 +186,11 @@ def view2 -> ui.Entry
           flat: false
           anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
           text:
-            mut value11 = undefined
             if truthy (get (ui.lookup s "ats") "busy")
-              value11 = (str "Waiting…")
+              (str "Waiting…")
             else
               value12 = if truthy (get (ui.lookup s "win") "portalAuthorized") then (str "Re-verify") else (str "Authorize…")
-              value11 = value12
-            value11
+              value12
           enabled: lnot (get (ui.lookup s "ats") "busy")
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
             locals = rootScope

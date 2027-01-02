@@ -1,3 +1,4 @@
+from ui_values import andThen
 from ui_values import orDefault
 import ui_component as ui
 import ui_core
@@ -13,9 +14,7 @@ pub def create context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   if truthy (lnot (call_method (lookup context scopeObject locals "vaultPath") "trim" []))
     assign context scopeObject locals "error" (str "Choose where to save the .kdbx file.")
     return undefined
-  mut value0 = (lnot (get (lookup context scopeObject locals "pw1") "text"))
-  if truthy value0
-    value0 = (lnot (call_method (lookup context scopeObject locals "keyfilePath") "trim" []))
+  value0 = andThen (lnot (get (lookup context scopeObject locals "pw1") "text")) (fn () -> Value = (lnot (call_method (lookup context scopeObject locals "keyfilePath") "trim" [])))
   if truthy value0
     assign context scopeObject locals "error" (str "Enter a master password (or select a keyfile).")
     return undefined
@@ -55,15 +54,9 @@ pub def pickBtn_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[Object
 pub def pickBtn_clickedCallback2 context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "r" (arg arguments 0)
-  mut value7 = (lookup context scopeObject locals "r")
-  if truthy value7
-    value7 = (get (lookup context scopeObject locals "r") "ok")
-  mut value6 = value7
-  if truthy value6
-    value6 = (get (lookup context scopeObject locals "r") "result")
-  mut value5 = value6
-  if truthy value5
-    value5 = (get (get (lookup context scopeObject locals "r") "result") "path")
+  value7 = andThen (lookup context scopeObject locals "r") (fn () -> Value = (get (lookup context scopeObject locals "r") "ok"))
+  value6 = andThen (value7) (fn () -> Value = (get (lookup context scopeObject locals "r") "result"))
+  value5 = andThen (value6) (fn () -> Value = (get (get (lookup context scopeObject locals "r") "result") "path"))
   if truthy value5
     set (lookup context scopeObject locals "cvs") "vaultPath" (get (get (lookup context scopeObject locals "r") "result") "path")
   undefined

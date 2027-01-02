@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import objectOrEmpty
 from ui_values import orDefault
 import ui_component as ui
@@ -43,16 +44,12 @@ pub def api context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   onResult2 = fn (inputs2:Call) -> Value
     callbackScope2 = childScope locals
     obj_put callbackScope2 "r" (arg inputs2.args 0)
-    mut value2 = (lookup context scopeObject callbackScope2 "r")
-    if truthy value2
-      value2 = (get (lookup context scopeObject callbackScope2 "r") "ok")
+    value2 = andThen (lookup context scopeObject callbackScope2 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope2 "r") "ok"))
     if truthy value2
       if truthy (lookup context scopeObject callbackScope2 "done")
         invoke context scopeObject callbackScope2 "done" [(get (lookup context scopeObject callbackScope2 "r") "result")]
     else
-      mut value3 = (lookup context scopeObject callbackScope2 "r")
-      if truthy value3
-        value3 = (get (lookup context scopeObject callbackScope2 "r") "error")
+      value3 = andThen (lookup context scopeObject callbackScope2 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope2 "r") "error"))
       value4 = if truthy value3 then (get (lookup context scopeObject callbackScope2 "r") "error") else (str "Action failed.")
       obj_put callbackScope2 "msg" value4
       if truthy (lookup context scopeObject callbackScope2 "failed")
@@ -119,28 +116,21 @@ pub def deleteEntry context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   obj_put locals "permanent" (arg arguments 1)
   if truthy (lnot (lookup context scopeObject locals "e"))
     return undefined
-  mut value8 = (seq (lookup context scopeObject locals "permanent") (bool true))
-  if not (truthy value8)
-    value8 = (seq (get (lookup context scopeObject locals "e") "in_recycle_bin") (bool true))
+  value8 = orElse (seq (lookup context scopeObject locals "permanent") (bool true)) (fn () -> Value = (seq (get (lookup context scopeObject locals "e") "in_recycle_bin") (bool true)))
   obj_put locals "perm" value8
-  mut value9 = (lookup context scopeObject locals "filteredEntries")
-  if not (truthy value9)
-    value9 = (arr [])
+  value9 = orElse (lookup context scopeObject locals "filteredEntries") (fn () -> Value = (arr []))
   obj_put locals "list" value9
   onResult9 = fn (inputs9:Call) -> Value
     callbackScope9 = childScope locals
     obj_put callbackScope9 "x" (arg inputs9.args 0)
     (seq (get (lookup context scopeObject callbackScope9 "x") "uuid") (get (lookup context scopeObject callbackScope9 "e") "uuid"))
   obj_put locals "i" (call_method (lookup context scopeObject locals "list") "findIndex" [(fun "" onResult9)])
-  mut value10 = undefined
-  if truthy (lt (lookup context scopeObject locals "i") (num 0.0))
-    value10 = nullValue
+  value10 = if truthy (lt (lookup context scopeObject locals "i") (num 0.0))
+    nullValue
   else
-    mut value12 = (get_idx (lookup context scopeObject locals "list") (add (lookup context scopeObject locals "i") (num 1.0)))
-    if not (truthy value12)
-      value12 = (get_idx (lookup context scopeObject locals "list") (sub (lookup context scopeObject locals "i") (num 1.0)))
+    value12 = orElse (get_idx (lookup context scopeObject locals "list") (add (lookup context scopeObject locals "i") (num 1.0))) (fn () -> Value = (get_idx (lookup context scopeObject locals "list") (sub (lookup context scopeObject locals "i") (num 1.0))))
     value11 = orDefault value12 nullValue
-    value10 = value11
+    value11
   obj_put locals "next" value10
   onResultStage11 = fn (replyStage11:Call) -> Value
     replyScopeStage11 = childScope locals
@@ -195,9 +185,7 @@ pub def copyField context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "kind" (arg arguments 0)
   obj_put locals "e" (lookup context scopeObject locals "selectedEntry")
-  mut value17 = (lnot (lookup context scopeObject locals "unlocked"))
-  if not (truthy value17)
-    value17 = (lnot (lookup context scopeObject locals "e"))
+  value17 = orElse (lnot (lookup context scopeObject locals "unlocked")) (fn () -> Value = (lnot (lookup context scopeObject locals "e")))
   if truthy value17
     return undefined
   value18 = if truthy (get (lookup context scopeObject locals "e") "title") then (add (str " for ") (get (lookup context scopeObject locals "e") "title")) else (str "")
@@ -214,9 +202,7 @@ pub def copyField context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     onResult10 = fn (inputs10:Call) -> Value
       callbackScope10 = childScope locals
       obj_put callbackScope10 "res" (arg inputs10.args 0)
-      mut value22 = (lnot (lookup context scopeObject callbackScope10 "res"))
-      if not (truthy value22)
-        value22 = (lnot (get (lookup context scopeObject callbackScope10 "res") "code"))
+      value22 = orElse (lnot (lookup context scopeObject callbackScope10 "res")) (fn () -> Value = (lnot (get (lookup context scopeObject callbackScope10 "res") "code")))
       if truthy value22
         return undefined
       call_method (lookup context scopeObject callbackScope10 "latch") "copySecret" [(get (lookup context scopeObject callbackScope10 "res") "code"), (bool true)]
@@ -256,9 +242,7 @@ pub def copyKey context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "event" (arg arguments 0)
   obj_put locals "field" (arg arguments 1)
-  mut value28 = (lnot (band (get (lookup context scopeObject locals "event") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier")))
-  if not (truthy value28)
-    value28 = (band (get (lookup context scopeObject locals "event") "modifiers") (bor (bor (get (lookup context scopeObject locals "Qt") "ShiftModifier") (get (lookup context scopeObject locals "Qt") "AltModifier")) (get (lookup context scopeObject locals "Qt") "MetaModifier")))
+  value28 = orElse (lnot (band (get (lookup context scopeObject locals "event") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier"))) (fn () -> Value = (band (get (lookup context scopeObject locals "event") "modifiers") (bor (bor (get (lookup context scopeObject locals "Qt") "ShiftModifier") (get (lookup context scopeObject locals "Qt") "AltModifier")) (get (lookup context scopeObject locals "Qt") "MetaModifier"))))
   if truthy value28
     return undefined
   value29 = new_obj
@@ -267,14 +251,10 @@ pub def copyKey context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   obj_put value29 (to_str (get (lookup context scopeObject locals "Qt") "Key_U")) (str "url")
   obj_put value29 (to_str (get (lookup context scopeObject locals "Qt") "Key_T")) (str "totp")
   obj_put locals "kind" (get_idx (object value29) (get (lookup context scopeObject locals "event") "key"))
-  mut value30 = (lnot (lookup context scopeObject locals "kind"))
-  if not (truthy value30)
-    value30 = (lnot (lookup context scopeObject locals "selectedEntry"))
+  value30 = orElse (lnot (lookup context scopeObject locals "kind")) (fn () -> Value = (lnot (lookup context scopeObject locals "selectedEntry")))
   if truthy value30
     return undefined
-  mut value31 = (seq (lookup context scopeObject locals "kind") (str "password"))
-  if truthy value31
-    value31 = (sne (get (lookup context scopeObject locals "field") "selectedText") (str ""))
+  value31 = andThen (seq (lookup context scopeObject locals "kind") (str "password")) (fn () -> Value = (sne (get (lookup context scopeObject locals "field") "selectedText") (str "")))
   if truthy value31
     return undefined
   invoke context scopeObject locals "copyField" [(lookup context scopeObject locals "kind")]
@@ -424,12 +404,11 @@ pub def menuAction context:i64 scopeObject:i64 arguments:Array[Value] -> Value
         onResult11 = fn (inputs11:Call) -> Value
           callbackScope11 = childScope replyScopeStage13
           obj_put callbackScope11 "r" (arg inputs11.args 0)
-          mut value37 = undefined
-          if truthy (gt (get (lookup context scopeObject callbackScope11 "r") "changed") (num 0.0))
+          value37 = if truthy (gt (get (lookup context scopeObject callbackScope11 "r") "changed") (num 0.0))
             value38 = if truthy (seq (get (lookup context scopeObject callbackScope11 "r") "changed") (num 1.0)) then (str " entry or group.") else (str " entries and groups.")
-            value37 = (add (add (str "Turned Auto-Type on for ") (get (lookup context scopeObject callbackScope11 "r") "changed")) value38)
+            (add (add (str "Turned Auto-Type on for ") (get (lookup context scopeObject callbackScope11 "r") "changed")) value38)
           else
-            value37 = (str "Every entry already has Auto-Type on.")
+            (str "Every entry already has Auto-Type on.")
           (call_method (lookup context scopeObject callbackScope11 "toast") "show" [value37])
         onResult12 = fn (inputs12:Call) -> Value
           callbackScope12 = childScope replyScopeStage13
@@ -553,17 +532,13 @@ pub def win_value_stateObj context:i64 scopeObject:i64 -> Value
 
 pub def win_value_vaultName context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value54 = (get (lookup context scopeObject locals "latch") "vaultName")
-  if not (truthy value54)
-    value54 = (get (lookup context scopeObject locals "stateObj") "vaultName")
+  value54 = orElse (get (lookup context scopeObject locals "latch") "vaultName") (fn () -> Value = (get (lookup context scopeObject locals "stateObj") "vaultName"))
   value53 = orDefault value54 (str "")
   value53
 
 pub def win_value_syncStatus context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value56 = (get (lookup context scopeObject locals "latch") "syncStatus")
-  if not (truthy value56)
-    value56 = (get (lookup context scopeObject locals "stateObj") "syncStatus")
+  value56 = orElse (get (lookup context scopeObject locals "latch") "syncStatus") (fn () -> Value = (get (lookup context scopeObject locals "stateObj") "syncStatus"))
   value55 = orDefault value56 (str "idle")
   value55
 
@@ -574,17 +549,13 @@ pub def win_value_groupsTree context:i64 scopeObject:i64 -> Value
 
 pub def win_value_entries context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value58 = (get (lookup context scopeObject locals "stateObj") "entries")
-  if not (truthy value58)
-    value58 = (arr [])
-  value58
+  value58 = orElse (get (lookup context scopeObject locals "stateObj") "entries") (fn () -> Value = (arr []))
+  orElse (get (lookup context scopeObject locals "stateObj") "entries") (fn () -> Value = (arr []))
 
 pub def win_value_associations context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value59 = (get (lookup context scopeObject locals "stateObj") "associations")
-  if not (truthy value59)
-    value59 = (arr [])
-  value59
+  value59 = orElse (get (lookup context scopeObject locals "stateObj") "associations") (fn () -> Value = (arr []))
+  orElse (get (lookup context scopeObject locals "stateObj") "associations") (fn () -> Value = (arr []))
 
 pub def win_value_cloudLink context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -614,14 +585,10 @@ pub def bind_filteredEntries_43Callback context:i64 scopeObject:i64 parentEnv:Ar
     else
       if truthy (get (lookup context scopeObject replyScopeStage15 "e") "in_recycle_bin")
         return (bool false)
-      mut value64 = (seq (lookup context scopeObject replyScopeStage15 "filterKind") (str "favorites"))
-      if truthy value64
-        value64 = (lnot (get (lookup context scopeObject replyScopeStage15 "e") "favorite"))
+      value64 = andThen (seq (lookup context scopeObject replyScopeStage15 "filterKind") (str "favorites")) (fn () -> Value = (lnot (get (lookup context scopeObject replyScopeStage15 "e") "favorite")))
       if truthy value64
         return (bool false)
-      mut value65 = (seq (lookup context scopeObject replyScopeStage15 "filterKind") (str "totp"))
-      if truthy value65
-        value65 = (lnot (get (lookup context scopeObject replyScopeStage15 "e") "has_totp"))
+      value65 = andThen (seq (lookup context scopeObject replyScopeStage15 "filterKind") (str "totp")) (fn () -> Value = (lnot (get (lookup context scopeObject replyScopeStage15 "e") "has_totp")))
       if truthy value65
         return (bool false)
       mut value66 = (seq (lookup context scopeObject replyScopeStage15 "filterKind") (str "weak"))
@@ -636,9 +603,7 @@ pub def bind_filteredEntries_43Callback context:i64 scopeObject:i64 parentEnv:Ar
       value71 = orDefault (get (lookup context scopeObject replyScopeStage15 "e") "username") (str "")
       value72 = orDefault (get (lookup context scopeObject replyScopeStage15 "e") "url") (str "")
       value73 = orDefault (get (lookup context scopeObject replyScopeStage15 "e") "notes") (str "")
-      mut value74 = (get (lookup context scopeObject replyScopeStage15 "e") "tags")
-      if not (truthy value74)
-        value74 = (arr [])
+      value74 = orElse (get (lookup context scopeObject replyScopeStage15 "e") "tags") (fn () -> Value = (arr []))
       obj_put replyScopeStage15 "hay" (call_method (add (add (add (add (add (add (add (add value70 (str " ")) value71) (str " ")) value72) (str " ")) value73) (str " ")) (call_method value74 "join" [(str " ")])) "toLowerCase" [])
       onResult14 = fn (inputs14:Call) -> Value
         callbackScope14 = childScope replyScopeStage15
@@ -706,9 +671,7 @@ pub def win_value_menuModel context:i64 scopeObject:i64 -> Value
   obj_put value87 "text" (str "Sync Cloud Now")
   obj_put value87 "shortcut" (str "Ctrl+S")
   obj_put value87 "icon" (str "view-refresh")
-  mut value88 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value88
-    value88 = (lnot (lnot (get (lookup context scopeObject locals "win") "cloudLink")))
+  value88 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (lnot (lnot (get (lookup context scopeObject locals "win") "cloudLink"))))
   obj_put value87 "enabled" value88
   value89 = new_obj
   obj_put value89 "separator" (bool true)
@@ -728,9 +691,7 @@ pub def win_value_menuModel context:i64 scopeObject:i64 -> Value
   obj_put value93 "id" (str "check_logins")
   obj_put value93 "text" (str "Check Logins…")
   obj_put value93 "icon" (str "security-medium")
-  mut value94 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value94
-    value94 = (sne (get (get (lookup context scopeObject locals "win") "stateObj") "sampleMode") (bool true))
+  value94 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (sne (get (get (lookup context scopeObject locals "win") "stateObj") "sampleMode") (bool true)))
   obj_put value93 "enabled" value94
   obj_put value82 "items" (arr [(object value83), (object value84), (object value85), (object value86), (object value87), (object value89), (object value90), (object value91), (object value92), (object value93)])
   value95 = new_obj
@@ -746,25 +707,17 @@ pub def win_value_menuModel context:i64 scopeObject:i64 -> Value
   obj_put value97 "text" (str "Edit Entry")
   obj_put value97 "shortcut" (str "Ctrl+E")
   obj_put value97 "icon" (str "document-edit")
-  mut value98 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value98
-    value98 = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry")))
+  value98 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry"))))
   obj_put value97 "enabled" value98
   value99 = new_obj
   obj_put value99 "id" (str "delete_entry")
-  mut value100 = (get (lookup context scopeObject locals "win") "selectedEntry")
-  if truthy value100
-    value100 = (get (get (lookup context scopeObject locals "win") "selectedEntry") "in_recycle_bin")
+  value100 = andThen (get (lookup context scopeObject locals "win") "selectedEntry") (fn () -> Value = (get (get (lookup context scopeObject locals "win") "selectedEntry") "in_recycle_bin"))
   value101 = if truthy value100 then (str "Delete Permanently…") else (str "Move to Recycle Bin")
   obj_put value99 "text" value101
   obj_put value99 "shortcut" (str "Del")
   obj_put value99 "icon" (str "user-trash")
-  mut value103 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value103
-    value103 = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry")))
-  mut value102 = value103
-  if truthy value102
-    value102 = (lnot (get (lookup context scopeObject locals "win") "editingEntry"))
+  value103 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry"))))
+  value102 = andThen (value103) (fn () -> Value = (lnot (get (lookup context scopeObject locals "win") "editingEntry")))
   obj_put value99 "enabled" value102
   value104 = new_obj
   obj_put value104 "separator" (bool true)
@@ -773,27 +726,21 @@ pub def win_value_menuModel context:i64 scopeObject:i64 -> Value
   obj_put value105 "text" (str "Copy Username")
   obj_put value105 "shortcut" (str "Ctrl+B")
   obj_put value105 "icon" (str "edit-copy")
-  mut value106 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value106
-    value106 = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry")))
+  value106 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry"))))
   obj_put value105 "enabled" value106
   value107 = new_obj
   obj_put value107 "id" (str "copy_pass")
   obj_put value107 "text" (str "Copy Password")
   obj_put value107 "shortcut" (str "Ctrl+C")
   obj_put value107 "icon" (str "edit-copy")
-  mut value108 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value108
-    value108 = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry")))
+  value108 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry"))))
   obj_put value107 "enabled" value108
   value109 = new_obj
   obj_put value109 "id" (str "copy_url")
   obj_put value109 "text" (str "Copy Website URL")
   obj_put value109 "shortcut" (str "Ctrl+U")
   obj_put value109 "icon" (str "edit-copy")
-  mut value111 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value111
-    value111 = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry")))
+  value111 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry"))))
   mut value110 = value111
   if truthy value110
     value112 = orDefault (get (get (lookup context scopeObject locals "win") "selectedEntry") "url") (str "")
@@ -804,12 +751,8 @@ pub def win_value_menuModel context:i64 scopeObject:i64 -> Value
   obj_put value113 "text" (str "Copy 2FA Code")
   obj_put value113 "shortcut" (str "Ctrl+T")
   obj_put value113 "icon" (str "clock")
-  mut value115 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value115
-    value115 = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry")))
-  mut value114 = value115
-  if truthy value114
-    value114 = (seq (get (get (lookup context scopeObject locals "win") "selectedEntry") "has_totp") (bool true))
+  value115 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry"))))
+  value114 = andThen (value115) (fn () -> Value = (seq (get (get (lookup context scopeObject locals "win") "selectedEntry") "has_totp") (bool true)))
   obj_put value113 "enabled" value114
   value116 = new_obj
   obj_put value116 "separator" (bool true)
@@ -817,9 +760,7 @@ pub def win_value_menuModel context:i64 scopeObject:i64 -> Value
   obj_put value117 "id" (str "autotype_sel")
   obj_put value117 "text" (str "Perform Auto-Type")
   obj_put value117 "icon" (str "input-keyboard")
-  mut value118 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value118
-    value118 = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry")))
+  value118 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (lnot (lnot (get (lookup context scopeObject locals "win") "selectedEntry"))))
   obj_put value117 "enabled" value118
   value119 = new_obj
   obj_put value119 "id" (str "quick_at")
@@ -907,15 +848,11 @@ pub def win_value_title context:i64 scopeObject:i64 -> Value
 pub def win_closing context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "close" (arg arguments 0)
-  mut value134 = (sne (get (lookup context scopeObject locals "settings") "close_to_tray") (bool false))
-  if truthy value134
-    value134 = (seq (call_method (lookup context scopeObject locals "latch") "env" [(str "LATCH_SCREENSHOT")]) (str ""))
+  value134 = andThen (sne (get (lookup context scopeObject locals "settings") "close_to_tray") (bool false)) (fn () -> Value = (seq (call_method (lookup context scopeObject locals "latch") "env" [(str "LATCH_SCREENSHOT")]) (str "")))
   if truthy value134
     set (lookup context scopeObject locals "close") "accepted" (bool false)
     assign context scopeObject locals "wanted" (bool false)
-    mut value135 = (lookup context scopeObject locals "unlocked")
-    if truthy value135
-      value135 = (sne (get (lookup context scopeObject locals "settings") "lock_on_close") (bool false))
+    value135 = andThen (lookup context scopeObject locals "unlocked") (fn () -> Value = (sne (get (lookup context scopeObject locals "settings") "lock_on_close") (bool false)))
     if truthy value135
       value136 = new_obj
       onResult15 = fn (inputs15:Call) -> Value
@@ -927,12 +864,8 @@ pub def win_closing context:i64 scopeObject:i64 arguments:Array[Value] -> Value
 pub def win_visibilityChanged context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "v" (arg arguments 0)
-  mut value138 = (seq (lookup context scopeObject locals "v") (get (lookup context scopeObject locals "Window") "Minimized"))
-  if truthy value138
-    value138 = (sne (get (lookup context scopeObject locals "settings") "minimize_to_tray") (bool false))
-  mut value137 = value138
-  if truthy value137
-    value137 = (seq (call_method (lookup context scopeObject locals "latch") "env" [(str "LATCH_SCREENSHOT")]) (str ""))
+  value138 = andThen (seq (lookup context scopeObject locals "v") (get (lookup context scopeObject locals "Window") "Minimized")) (fn () -> Value = (sne (get (lookup context scopeObject locals "settings") "minimize_to_tray") (bool false)))
+  value137 = andThen (value138) (fn () -> Value = (seq (call_method (lookup context scopeObject locals "latch") "env" [(str "LATCH_SCREENSHOT")]) (str "")))
   if truthy value137
     assign context scopeObject locals "wanted" (bool false)
   undefined
@@ -941,24 +874,16 @@ pub def win_unlockedChanged context:i64 scopeObject:i64 arguments:Array[Value] -
   locals = rootScope
   if truthy (lookup context scopeObject locals "unlocked")
     call_method (lookup context scopeObject locals "quickAutoType") "resumePending" []
-  mut value140 = (lookup context scopeObject locals "unlocked")
-  if truthy value140
-    value140 = (lnot (lookup context scopeObject locals "selectedUuid"))
-  mut value139 = value140
-  if truthy value139
-    value139 = (gt (get (lookup context scopeObject locals "filteredEntries") "length") (num 0.0))
+  value140 = andThen (lookup context scopeObject locals "unlocked") (fn () -> Value = (lnot (lookup context scopeObject locals "selectedUuid")))
+  value139 = andThen (value140) (fn () -> Value = (gt (get (lookup context scopeObject locals "filteredEntries") "length") (num 0.0)))
   if truthy value139
     assign context scopeObject locals "selectedUuid" (get (get_idx (lookup context scopeObject locals "filteredEntries") (num 0.0)) "uuid")
   undefined
 
 pub def win_filteredEntriesChanged context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
-  mut value142 = (lookup context scopeObject locals "unlocked")
-  if truthy value142
-    value142 = (lnot (lookup context scopeObject locals "selectedUuid"))
-  mut value141 = value142
-  if truthy value141
-    value141 = (gt (get (lookup context scopeObject locals "filteredEntries") "length") (num 0.0))
+  value142 = andThen (lookup context scopeObject locals "unlocked") (fn () -> Value = (lnot (lookup context scopeObject locals "selectedUuid")))
+  value141 = andThen (value142) (fn () -> Value = (gt (get (lookup context scopeObject locals "filteredEntries") "length") (num 0.0)))
   if truthy value141
     assign context scopeObject locals "selectedUuid" (get (get_idx (lookup context scopeObject locals "filteredEntries") (num 0.0)) "uuid")
   undefined
@@ -1038,15 +963,11 @@ pub def latch_activateRequested context:i64 scopeObject:i64 arguments:Array[Valu
     value156 = orDefault (get (lookup context scopeObject locals "r") "mode") (str "")
     call_method (lookup context scopeObject locals "quickAutoType") "openWith" [value155, value156]
     return undefined
-  mut value157 = (get (lookup context scopeObject locals "r") "open")
-  if truthy value157
-    value157 = (lnot (get (lookup context scopeObject locals "win") "unlocked"))
+  value157 = andThen (get (lookup context scopeObject locals "r") "open") (fn () -> Value = (lnot (get (lookup context scopeObject locals "win") "unlocked")))
   if truthy value157
     set (lookup context scopeObject locals "unlockView") "vaultPath" (get (lookup context scopeObject locals "r") "open")
   call_method (lookup context scopeObject locals "win") "bringToFront" []
-  mut value158 = (get (lookup context scopeObject locals "r") "quickUnlock")
-  if truthy value158
-    value158 = (lnot (get (lookup context scopeObject locals "win") "unlocked"))
+  value158 = andThen (get (lookup context scopeObject locals "r") "quickUnlock") (fn () -> Value = (lnot (get (lookup context scopeObject locals "win") "unlocked")))
   if truthy value158
     call_method (lookup context scopeObject locals "Qt") "callLater" [(get (lookup context scopeObject locals "unlockView") "quickUnlock")]
   undefined
@@ -1103,9 +1024,7 @@ pub def latch_event context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     value169 = true
   if value169
     return value168
-  mut value171 = (seq (get (lookup context scopeObject locals "ev") "type") (str "toast"))
-  if truthy value171
-    value171 = (get (lookup context scopeObject locals "ev") "message")
+  value171 = andThen (seq (get (lookup context scopeObject locals "ev") "type") (str "toast")) (fn () -> Value = (get (lookup context scopeObject locals "ev") "message"))
   if truthy value171
     call_method (lookup context scopeObject locals "toast") "show" [(get (lookup context scopeObject locals "ev") "message")]
   else
@@ -1158,36 +1077,24 @@ pub def Shortcut_activated2 context:i64 scopeObject:i64 arguments:Array[Value] -
 
 pub def Shortcut_activated3 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
-  mut value175 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value175
-    value175 = (get (lookup context scopeObject locals "win") "selectedEntry")
-  mut value174 = value175
-  if truthy value174
-    value174 = (lnot (get (lookup context scopeObject locals "win") "editingEntry"))
+  value175 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (get (lookup context scopeObject locals "win") "selectedEntry"))
+  value174 = andThen (value175) (fn () -> Value = (lnot (get (lookup context scopeObject locals "win") "editingEntry")))
   if truthy value174
     call_method (lookup context scopeObject locals "win") "deleteEntry" [(get (lookup context scopeObject locals "win") "selectedEntry"), (bool false)]
   undefined
 
 pub def Shortcut_activated4 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
-  mut value177 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value177
-    value177 = (get (lookup context scopeObject locals "win") "selectedEntry")
-  mut value176 = value177
-  if truthy value176
-    value176 = (lnot (get (lookup context scopeObject locals "win") "editingEntry"))
+  value177 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (get (lookup context scopeObject locals "win") "selectedEntry"))
+  value176 = andThen (value177) (fn () -> Value = (lnot (get (lookup context scopeObject locals "win") "editingEntry")))
   if truthy value176
     call_method (lookup context scopeObject locals "win") "deleteEntry" [(get (lookup context scopeObject locals "win") "selectedEntry"), (bool true)]
   undefined
 
 pub def Shortcut_activated5 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
-  mut value179 = (get (lookup context scopeObject locals "win") "unlocked")
-  if truthy value179
-    value179 = (get (lookup context scopeObject locals "win") "selectedEntry")
-  mut value178 = value179
-  if truthy value178
-    value178 = (lnot (get (lookup context scopeObject locals "win") "editingEntry"))
+  value179 = andThen (get (lookup context scopeObject locals "win") "unlocked") (fn () -> Value = (get (lookup context scopeObject locals "win") "selectedEntry"))
+  value178 = andThen (value179) (fn () -> Value = (lnot (get (lookup context scopeObject locals "win") "editingEntry")))
   if truthy value178
     call_method (lookup context scopeObject locals "entryDetail") "beginEdit" [(get (lookup context scopeObject locals "win") "selectedEntry")]
   undefined

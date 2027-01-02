@@ -1,3 +1,4 @@
+from ui_values import orElse
 from ui_values import orDefault
 import ui_component as ui
 import ui_core
@@ -11,9 +12,7 @@ from ui_values import invoke, mul, sne
 pub def bs_refreshCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "r" (arg arguments 0)
-  mut value1 = (get (lookup context scopeObject locals "r") "browsers")
-  if not (truthy value1)
-    value1 = (arr [])
+  value1 = orElse (get (lookup context scopeObject locals "r") "browsers") (fn () -> Value = (arr []))
   set (lookup context scopeObject locals "bs") "browsers" value1
   value2 = orDefault (get (lookup context scopeObject locals "r") "proxyPath") (str "")
   set (lookup context scopeObject locals "bs") "proxyPath" value2
@@ -26,9 +25,7 @@ pub def bs_refreshCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arg
 pub def bs_installExtensionCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "r" (arg arguments 0)
-  mut value6 = (get (lookup context scopeObject locals "r") "browsers")
-  if not (truthy value6)
-    value6 = (get (lookup context scopeObject locals "bs") "browsers")
+  value6 = orElse (get (lookup context scopeObject locals "r") "browsers") (fn () -> Value = (get (lookup context scopeObject locals "bs") "browsers"))
   set (lookup context scopeObject locals "bs") "browsers" value6
   if truthy (get (lookup context scopeObject locals "r") "extension_path")
     call_method (get (lookup context scopeObject locals "win") "lt") "copySecret" [(get (lookup context scopeObject locals "r") "extension_path"), (bool false)]
@@ -41,9 +38,7 @@ pub def bs_installExtensionCallback context:i64 scopeObject:i64 parentEnv:Arc[Ob
 pub def GSwitch_toggledCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "r" (arg arguments 0)
-  mut value12 = (get (lookup context scopeObject locals "r") "browsers")
-  if not (truthy value12)
-    value12 = (arr [])
+  value12 = orElse (get (lookup context scopeObject locals "r") "browsers") (fn () -> Value = (arr []))
   set (lookup context scopeObject locals "bs") "browsers" value12
   call_method (get (lookup context scopeObject locals "win") "toast") "show" [(add (add (str "Updated ") (get (lookup context scopeObject locals "modelData") "name")) (str " manifest."))]
   undefined
@@ -51,9 +46,7 @@ pub def GSwitch_toggledCallback context:i64 scopeObject:i64 parentEnv:Arc[Object
 pub def GSwitch_toggledCallback2 context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "r" (arg arguments 0)
-  mut value14 = (get (lookup context scopeObject locals "r") "browsers")
-  if not (truthy value14)
-    value14 = (arr [])
+  value14 = orElse (get (lookup context scopeObject locals "r") "browsers") (fn () -> Value = (arr []))
   set (lookup context scopeObject locals "bs") "browsers" value14
   call_method (get (lookup context scopeObject locals "win") "toast") "show" [(add (add (str "Updated KeePassXC compat for ") (get (lookup context scopeObject locals "modelData") "name")) (str "."))]
   undefined
@@ -280,18 +273,14 @@ def view3 -> ui.Entry
       spacing: 6.0
       GLabel
         text:
-          mut value19 = (get (ui.lookup s "win") "associations")
-          if not (truthy value19)
-            value19 = (arr [])
+          value19 = orElse (get (ui.lookup s "win") "associations") (fn () -> Value = (arr []))
           (add (add (str "Paired Browsers (") (get value19 "length")) (str ")"))
         font.pixelSize: get (ui.lookup s "Theme") "small"
         ui.value "bold" (bool true) "font"
         color: get (ui.lookup s "Theme") "fgSecondary"
       GLabel
         visible:
-          mut value20 = (get (ui.lookup s "win") "associations")
-          if not (truthy value20)
-            value20 = (arr [])
+          value20 = orElse (get (ui.lookup s "win") "associations") (fn () -> Value = (arr []))
           (seq (get value20 "length") (num 0.0))
         text: "No browsers paired with this vault yet. Click “Pair with Latch” in the Latch Browser popup."
         font.pixelSize: get (ui.lookup s "Theme") "small"
@@ -301,10 +290,8 @@ def view3 -> ui.Entry
         width: get (ui.lookup s "parent") "width"
       Repeater
         model:
-          mut value21 = (get (ui.lookup s "win") "associations")
-          if not (truthy value21)
-            value21 = (arr [])
-          value21
+          value21 = orElse (get (ui.lookup s "win") "associations") (fn () -> Value = (arr []))
+          orElse (get (ui.lookup s "win") "associations") (fn () -> Value = (arr []))
         ui.delegate "delegate" "Rectangle" buildRectangle_delegate2
     GLabel
       width: get (ui.lookup s "parent") "width"

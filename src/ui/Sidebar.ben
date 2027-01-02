@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import objectOrEmpty
 from ui_values import orDefault
 import ui_component as ui
@@ -46,13 +47,11 @@ def view1 -> ui.Entry
     height: get (ui.lookup s "Theme") "sidebarRow"
     radius: get (ui.lookup s "Theme") "radius"
     color:
-      mut value1 = undefined
       if truthy (ui.lookup s "active")
-        value1 = (get (ui.lookup s "Theme") "accent")
+        (get (ui.lookup s "Theme") "accent")
       else
         value2 = if truthy (get (ui.lookup s "ma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-        value1 = value2
-      value1
+        value2
     Row
       anchors.fill: ui.lookup s "parent"
       ui.bind "leftMargin" Row_anchors_leftMargin "anchors"
@@ -106,10 +105,8 @@ def view2 -> ui.Entry
     count: get (ui.lookup s "modelData") "count"
     indent: get (ui.lookup s "modelData") "depth"
     active:
-      mut value8 = (seq (get (ui.lookup s "win") "filterKind") (str "group"))
-      if truthy value8
-        value8 = (seq (get (ui.lookup s "win") "filterGroupUuid") (get (ui.lookup s "modelData") "uuid"))
-      value8
+      value8 = andThen (seq (get (ui.lookup s "win") "filterKind") (str "group")) (fn () -> Value = (seq (get (ui.lookup s "win") "filterGroupUuid") (get (ui.lookup s "modelData") "uuid")))
+      andThen (seq (get (ui.lookup s "win") "filterKind") (str "group")) (fn () -> Value = (seq (get (ui.lookup s "win") "filterGroupUuid") (get (ui.lookup s "modelData") "uuid")))
     ui.on "hit" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
       locals = rootScope
       set (lookup context scopeObject locals "win") "filterKind" (str "group")
@@ -134,9 +131,7 @@ pub def sb_flatGroupsCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] 
       obj_put value9 "count" value10
       obj_put value9 "isRecycle" (lnot (lnot (get (lookup context scopeObject callbackScope1 "g") "is_recycle_bin")))
       call_method (lookup context scopeObject callbackScope1 "out") "push" [(object value9)]
-    mut value11 = (get (lookup context scopeObject callbackScope1 "g") "children")
-    if not (truthy value11)
-      value11 = (arr [])
+    value11 = orElse (get (lookup context scopeObject callbackScope1 "g") "children") (fn () -> Value = (arr []))
     obj_put callbackScope1 "ch" value11
     obj_put callbackScope1 "i" (num 0.0)
     mut value12 = true
@@ -159,18 +154,14 @@ pub def sb_flatGroupsCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] 
 pub def sb_favCountCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "e" (arg arguments 0)
-  mut value15 = (lnot (get (lookup context scopeObject locals "e") "in_recycle_bin"))
-  if truthy value15
-    value15 = (get (lookup context scopeObject locals "e") "favorite")
-  value15
+  value15 = andThen (lnot (get (lookup context scopeObject locals "e") "in_recycle_bin")) (fn () -> Value = (get (lookup context scopeObject locals "e") "favorite"))
+  andThen (lnot (get (lookup context scopeObject locals "e") "in_recycle_bin")) (fn () -> Value = (get (lookup context scopeObject locals "e") "favorite"))
 
 pub def sb_totpCountCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "e" (arg arguments 0)
-  mut value16 = (lnot (get (lookup context scopeObject locals "e") "in_recycle_bin"))
-  if truthy value16
-    value16 = (get (lookup context scopeObject locals "e") "has_totp")
-  value16
+  value16 = andThen (lnot (get (lookup context scopeObject locals "e") "in_recycle_bin")) (fn () -> Value = (get (lookup context scopeObject locals "e") "has_totp"))
+  andThen (lnot (get (lookup context scopeObject locals "e") "in_recycle_bin")) (fn () -> Value = (get (lookup context scopeObject locals "e") "has_totp"))
 
 pub def sb_weakCountCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
@@ -340,9 +331,8 @@ def view3 -> ui.Entry
               radius: 4.0
               anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
               color:
-                mut value21 = undefined
                 if truthy (seq (get (ui.lookup s "win") "syncStatus") (str "error"))
-                  value21 = (get (ui.lookup s "Theme") "danger")
+                  (get (ui.lookup s "Theme") "danger")
                 else
                   mut value22 = undefined
                   if truthy (seq (get (ui.lookup s "win") "syncStatus") (str "syncing"))
@@ -350,8 +340,7 @@ def view3 -> ui.Entry
                   else
                     value23 = if truthy (get (ui.lookup s "win") "cloudLink") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
                     value22 = value23
-                  value21 = value22
-                value21
+                  value22
             GLabel
               anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
               width:
@@ -359,15 +348,11 @@ def view3 -> ui.Entry
               font.pixelSize: get (ui.lookup s "Theme") "small"
               ui.value "bold" (bool true) "font"
               text:
-                mut value24 = undefined
                 if truthy (get (ui.lookup s "win") "cloudLink")
-                  mut value25 = (get (get (ui.lookup s "win") "cloudLink") "display_name")
-                  if not (truthy value25)
-                    value25 = (get (get (ui.lookup s "win") "cloudLink") "remote")
-                  value24 = (add value25 (str " Sync"))
+                  value25 = orElse (get (get (ui.lookup s "win") "cloudLink") "display_name") (fn () -> Value = (get (get (ui.lookup s "win") "cloudLink") "remote"))
+                  (add value25 (str " Sync"))
                 else
-                  value24 = (str "Cloud Sync Off")
-                value24
+                  (str "Cloud Sync Off")
             GButton
               visible: lnot (lnot (get (ui.lookup s "win") "cloudLink"))
               width: 22.0
@@ -381,7 +366,6 @@ def view3 -> ui.Entry
             font.pixelSize: get (ui.lookup s "Theme") "caption"
             color: get (ui.lookup s "Theme") "fgSecondary"
             text:
-              mut value26 = undefined
               if truthy (get (ui.lookup s "win") "cloudLink")
                 mut value27 = undefined
                 if truthy (seq (get (ui.lookup s "win") "syncStatus") (str "syncing"))
@@ -389,10 +373,9 @@ def view3 -> ui.Entry
                 else
                   value28 = orDefault (get (get (ui.lookup s "win") "cloudLink") "remote_path") (str "Linked")
                   value27 = value28
-                value26 = value27
+                value27
               else
-                value26 = (str "Connect a Hearth / rclone drive")
-              value26
+                (str "Connect a Hearth / rclone drive")
           GButton
             width: get (ui.lookup s "parent") "width"
             flat: false

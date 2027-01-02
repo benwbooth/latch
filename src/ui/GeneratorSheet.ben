@@ -377,13 +377,11 @@ def view1 -> ui.Entry
           height: get (ui.lookup s "parent") "height"
           radius: 3.0
           color:
-            mut value36 = undefined
             if truthy (ge (ui.lookup s "sc") (num 3.0))
-              value36 = (get (ui.lookup s "Theme") "good")
+              (get (ui.lookup s "Theme") "good")
             else
               value37 = if truthy (seq (ui.lookup s "sc") (num 2.0)) then (str "#ffd60a") else (get (ui.lookup s "Theme") "danger")
-              value36 = value37
-            value36
+              value37
       GLabel
         font.pixelSize: get (ui.lookup s "Theme") "small"
         color: get (ui.lookup s "Theme") "fgSecondary"

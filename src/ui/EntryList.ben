@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import orDefault
 import ui_component as ui
 import ui_core
@@ -35,9 +36,7 @@ pub def avatarColor context:i64 scopeObject:i64 arguments:Array[Value] -> Value
 pub def step context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "delta" (arg arguments 0)
-  mut value4 = (get (lookup context scopeObject locals "win") "filteredEntries")
-  if not (truthy value4)
-    value4 = (arr [])
+  value4 = orElse (get (lookup context scopeObject locals "win") "filteredEntries") (fn () -> Value = (arr []))
   obj_put locals "list_" value4
   if truthy (seq (get (lookup context scopeObject locals "list_") "length") (num 0.0))
     return undefined
@@ -46,12 +45,11 @@ pub def step context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     obj_put callbackScope1 "e" (arg inputs1.args 0)
     (seq (get (lookup context scopeObject callbackScope1 "e") "uuid") (get (lookup context scopeObject callbackScope1 "win") "selectedUuid"))
   obj_put locals "i" (call_method (lookup context scopeObject locals "list_") "findIndex" [(fun "" onResult1)])
-  mut value5 = undefined
-  if truthy (lt (lookup context scopeObject locals "i") (num 0.0))
+  value5 = if truthy (lt (lookup context scopeObject locals "i") (num 0.0))
     value6 = if truthy (gt (lookup context scopeObject locals "delta") (num 0.0)) then (num 0.0) else (sub (get (lookup context scopeObject locals "list_") "length") (num 1.0))
-    value5 = value6
+    value6
   else
-    value5 = (call_method (lookup context scopeObject locals "Math") "max" [(num 0.0), (call_method (lookup context scopeObject locals "Math") "min" [(sub (get (lookup context scopeObject locals "list_") "length") (num 1.0)), (add (lookup context scopeObject locals "i") (lookup context scopeObject locals "delta"))])])
+    (call_method (lookup context scopeObject locals "Math") "max" [(num 0.0), (call_method (lookup context scopeObject locals "Math") "min" [(sub (get (lookup context scopeObject locals "list_") "length") (num 1.0)), (add (lookup context scopeObject locals "i") (lookup context scopeObject locals "delta"))])])
   assign context scopeObject locals "i" value5
   set (lookup context scopeObject locals "win") "editingEntry" (bool false)
   set (lookup context scopeObject locals "win") "selectedUuid" (get (get_idx (lookup context scopeObject locals "list_") (lookup context scopeObject locals "i")) "uuid")
@@ -65,9 +63,7 @@ pub def navKey context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   if truthy (band (get (lookup context scopeObject locals "event") "modifiers") (bor (bor (get (lookup context scopeObject locals "Qt") "ControlModifier") (get (lookup context scopeObject locals "Qt") "AltModifier")) (get (lookup context scopeObject locals "Qt") "MetaModifier")))
     return undefined
   obj_put locals "page" (call_method (lookup context scopeObject locals "Math") "max" [(num 1.0), (sub (call_method (lookup context scopeObject locals "Math") "floor" [(div (get (lookup context scopeObject locals "list") "height") (call_method (lookup context scopeObject locals "Math") "round" [(mul (num 55.0) (get (lookup context scopeObject locals "Theme") "pt"))]))]) (num 1.0))])
-  mut value7 = (get (lookup context scopeObject locals "win") "filteredEntries")
-  if not (truthy value7)
-    value7 = (arr [])
+  value7 = orElse (get (lookup context scopeObject locals "win") "filteredEntries") (fn () -> Value = (arr []))
   obj_put locals "n" (get value7 "length")
   value8 = (get (lookup context scopeObject locals "event") "key")
   mut value9: i64 = -1
@@ -144,13 +140,11 @@ pub def row_value_height context:i64 scopeObject:i64 -> Value
 
 pub def row_value_color context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value11 = undefined
   if truthy (lookup context scopeObject locals "selected")
-    value11 = (get (lookup context scopeObject locals "Theme") "accent")
+    (get (lookup context scopeObject locals "Theme") "accent")
   else
     value12 = if truthy (get (lookup context scopeObject locals "rma") "containsMouse") then (get (lookup context scopeObject locals "Theme") "hover") else (str "transparent")
-    value11 = value12
-  value11
+    value12
 
 pub def rma_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -223,13 +217,9 @@ pub def GLabel_value_color3 context:i64 scopeObject:i64 -> Value
 
 pub def GLabel_value_text3 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value23 = (get (lookup context scopeObject locals "modelData") "username")
-  if not (truthy value23)
-    value23 = (get (lookup context scopeObject locals "modelData") "url")
-  mut value22 = value23
-  if not (truthy value22)
-    value22 = (get (lookup context scopeObject locals "modelData") "group_name")
-  value22
+  value23 = orElse (get (lookup context scopeObject locals "modelData") "username") (fn () -> Value = (get (lookup context scopeObject locals "modelData") "url"))
+  value22 = orElse (value23) (fn () -> Value = (get (lookup context scopeObject locals "modelData") "group_name"))
+  orElse (value23) (fn () -> Value = (get (lookup context scopeObject locals "modelData") "group_name"))
 
 pub def GLabel_value_color4 context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -238,9 +228,7 @@ pub def GLabel_value_color4 context:i64 scopeObject:i64 -> Value
 
 pub def rightBox_value_opacity context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value25 = (get (lookup context scopeObject locals "rma") "containsMouse")
-  if not (truthy value25)
-    value25 = (get (lookup context scopeObject locals "row") "selected")
+  value25 = orElse (get (lookup context scopeObject locals "rma") "containsMouse") (fn () -> Value = (get (lookup context scopeObject locals "row") "selected"))
   value26 = if truthy value25 then (num 1.0) else (num 0.0)
   value26
 
@@ -432,10 +420,8 @@ pub def MacMenuItem_triggered2 context:i64 scopeObject:i64 arguments:Array[Value
 
 pub def MacMenuItem_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value41 = (lnot (lnot (get (lookup context scopeObject locals "entryMenu") "entry")))
-  if truthy value41
-    value41 = (seq (get (get (lookup context scopeObject locals "entryMenu") "entry") "has_totp") (bool true))
-  value41
+  value41 = andThen (lnot (lnot (get (lookup context scopeObject locals "entryMenu") "entry"))) (fn () -> Value = (seq (get (get (lookup context scopeObject locals "entryMenu") "entry") "has_totp") (bool true)))
+  andThen (lnot (lnot (get (lookup context scopeObject locals "entryMenu") "entry"))) (fn () -> Value = (seq (get (get (lookup context scopeObject locals "entryMenu") "entry") "has_totp") (bool true)))
 
 pub def MacMenuItem_value_height context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -449,9 +435,7 @@ pub def MacMenuItem_triggered3 context:i64 scopeObject:i64 arguments:Array[Value
   onResult2 = fn (inputs2:Call) -> Value
     callbackScope2 = childScope locals
     obj_put callbackScope2 "res" (arg inputs2.args 0)
-    mut value44 = (lookup context scopeObject callbackScope2 "res")
-    if truthy value44
-      value44 = (get (lookup context scopeObject callbackScope2 "res") "code")
+    value44 = andThen (lookup context scopeObject callbackScope2 "res") (fn () -> Value = (get (lookup context scopeObject callbackScope2 "res") "code"))
     if truthy value44
       call_method (get (lookup context scopeObject callbackScope2 "win") "lt") "copySecret" [(get (lookup context scopeObject callbackScope2 "res") "code"), (bool true)]
       call_method (get (lookup context scopeObject callbackScope2 "win") "toast") "show" [(str "2FA code copied.")]
@@ -530,10 +514,8 @@ pub def MacMenuItem_value_enabled4 context:i64 scopeObject:i64 -> Value
 
 pub def MacMenuItem_value_visible5 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value54 = (lnot (lnot (get (lookup context scopeObject locals "entryMenu") "entry")))
-  if truthy value54
-    value54 = (seq (get (get (lookup context scopeObject locals "entryMenu") "entry") "in_recycle_bin") (bool true))
-  value54
+  value54 = andThen (lnot (lnot (get (lookup context scopeObject locals "entryMenu") "entry"))) (fn () -> Value = (seq (get (get (lookup context scopeObject locals "entryMenu") "entry") "in_recycle_bin") (bool true)))
+  andThen (lnot (lnot (get (lookup context scopeObject locals "entryMenu") "entry"))) (fn () -> Value = (seq (get (get (lookup context scopeObject locals "entryMenu") "entry") "in_recycle_bin") (bool true)))
 
 pub def MacMenuItem_value_height5 context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -549,9 +531,7 @@ pub def MacMenuItem_triggered8 context:i64 scopeObject:i64 arguments:Array[Value
 
 pub def MacMenuItem_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value57 = (get (lookup context scopeObject locals "entryMenu") "entry")
-  if truthy value57
-    value57 = (get (get (lookup context scopeObject locals "entryMenu") "entry") "in_recycle_bin")
+  value57 = andThen (get (lookup context scopeObject locals "entryMenu") "entry") (fn () -> Value = (get (get (lookup context scopeObject locals "entryMenu") "entry") "in_recycle_bin"))
   value58 = if truthy value57 then (str "Delete Permanently…") else (str "Move to Recycle Bin")
   value58
 
@@ -658,9 +638,7 @@ def view2 -> ui.Entry
           return undefined
         call_method (lookup context scopeObject locals "list") "forceLayout" []
         set (lookup context scopeObject locals "list") "contentY" (call_method (lookup context scopeObject locals "Math") "max" [(get (lookup context scopeObject locals "list") "originY"), (call_method (lookup context scopeObject locals "Math") "min" [(lookup context scopeObject locals "y"), (sub (add (get (lookup context scopeObject locals "list") "originY") (get (lookup context scopeObject locals "list") "contentHeight")) (get (lookup context scopeObject locals "list") "height"))])])
-        mut value35 = (get (lookup context scopeObject locals "el") "shownEntries")
-        if not (truthy value35)
-          value35 = (arr [])
+        value35 = orElse (get (lookup context scopeObject locals "el") "shownEntries") (fn () -> Value = (arr []))
         onResult3 = fn (inputs3:Call) -> Value
           callbackScope3 = childScope locals
           obj_put callbackScope3 "e" (arg inputs3.args 0)

@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import objectOrEmpty
 from ui_values import orDefault
 import ui_component as ui
@@ -31,9 +32,7 @@ pub def focusPrimary context:i64 scopeObject:i64 arguments:Array[Value] -> Value
 
 pub def quickUnlock context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
-  mut value2 = (lookup context scopeObject locals "busy")
-  if not (truthy value2)
-    value2 = (lnot (lookup context scopeObject locals "quickUnlockReady"))
+  value2 = orElse (lookup context scopeObject locals "busy") (fn () -> Value = (lnot (lookup context scopeObject locals "quickUnlockReady")))
   if truthy value2
     return undefined
   assign context scopeObject locals "busy" (bool true)
@@ -51,20 +50,14 @@ pub def quickUnlock context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     obj_put callbackScope2 "err" (arg inputs2.args 0)
     set (lookup context scopeObject callbackScope2 "uv") "busy" (bool false)
     call_method (lookup context scopeObject callbackScope2 "console") "warn" [(str "Quick unlock failed:"), (lookup context scopeObject callbackScope2 "err")]
-    mut value4 = (lookup context scopeObject callbackScope2 "err")
-    if truthy value4
-      value4 = (ge (call_method (lookup context scopeObject callbackScope2 "err") "indexOf" [(str "not registered")]) (num 0.0))
+    value4 = andThen (lookup context scopeObject callbackScope2 "err") (fn () -> Value = (ge (call_method (lookup context scopeObject callbackScope2 "err") "indexOf" [(str "not registered")]) (num 0.0)))
     if truthy value4
       set (lookup context scopeObject callbackScope2 "uv") "error" (str "Quick unlock is not set up on this system yet. Enter your password to continue.")
     else
       mut value5 = (lookup context scopeObject callbackScope2 "err")
       if truthy value5
-        mut value7 = (ge (call_method (lookup context scopeObject callbackScope2 "err") "indexOf" [(str "password")]) (num 0.0))
-        if not (truthy value7)
-          value7 = (ge (call_method (lookup context scopeObject callbackScope2 "err") "indexOf" [(str "Invalid")]) (num 0.0))
-        mut value6 = value7
-        if not (truthy value6)
-          value6 = (ge (call_method (lookup context scopeObject callbackScope2 "err") "indexOf" [(str "open")]) (num 0.0))
+        value7 = orElse (ge (call_method (lookup context scopeObject callbackScope2 "err") "indexOf" [(str "password")]) (num 0.0)) (fn () -> Value = (ge (call_method (lookup context scopeObject callbackScope2 "err") "indexOf" [(str "Invalid")]) (num 0.0)))
+        value6 = orElse (value7) (fn () -> Value = (ge (call_method (lookup context scopeObject callbackScope2 "err") "indexOf" [(str "open")]) (num 0.0)))
         value5 = value6
       if truthy value5
         set (lookup context scopeObject callbackScope2 "uv") "error" (lookup context scopeObject callbackScope2 "err")
@@ -84,9 +77,7 @@ pub def unlock context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   if truthy (lnot (call_method (lookup context scopeObject locals "vaultPath") "trim" []))
     assign context scopeObject locals "error" (str "Choose a .kdbx vault file first.")
     return undefined
-  mut value8 = (lnot (get (lookup context scopeObject locals "pwField") "text"))
-  if truthy value8
-    value8 = (lnot (call_method (lookup context scopeObject locals "keyfilePath") "trim" []))
+  value8 = andThen (lnot (get (lookup context scopeObject locals "pwField") "text")) (fn () -> Value = (lnot (call_method (lookup context scopeObject locals "keyfilePath") "trim" [])))
   if truthy value8
     assign context scopeObject locals "error" (str "Enter your master password to unlock this vault for the first time in this session.")
     call_method (lookup context scopeObject locals "pwField") "forceActiveFocus" []
@@ -126,13 +117,11 @@ pub def Rectangle_value_height context:i64 scopeObject:i64 -> Value
 
 pub def Rectangle_value_color context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value11 = undefined
   if truthy (lookup context scopeObject locals "active")
-    value11 = (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "accent") "r"), (get (get (lookup context scopeObject locals "Theme") "accent") "g"), (get (get (lookup context scopeObject locals "Theme") "accent") "b"), (num 0.16)])
+    (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "accent") "r"), (get (get (lookup context scopeObject locals "Theme") "accent") "g"), (get (get (lookup context scopeObject locals "Theme") "accent") "b"), (num 0.16)])
   else
     value12 = if truthy (get (lookup context scopeObject locals "rm") "containsMouse") then (get (lookup context scopeObject locals "Theme") "hover") else (get (lookup context scopeObject locals "Theme") "field")
-    value11 = value12
-  value11
+    value12
 
 pub def Rectangle_border_width context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -211,24 +200,18 @@ pub def uv_value_rememberInKeyring context:i64 scopeObject:i64 -> Value
 
 pub def uv_value_compactUnlock context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value17 = (lookup context scopeObject locals "quickUnlockReady")
-  if truthy value17
-    value17 = (lnot (lookup context scopeObject locals "passwordMode"))
-  value17
+  value17 = andThen (lookup context scopeObject locals "quickUnlockReady") (fn () -> Value = (lnot (lookup context scopeObject locals "passwordMode")))
+  andThen (lookup context scopeObject locals "quickUnlockReady") (fn () -> Value = (lnot (lookup context scopeObject locals "passwordMode")))
 
 pub def uv_value_quickUnlockReady context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value18 = (lnot (lnot (get (get (lookup context scopeObject locals "win") "stateObj") "quickUnlockPath")))
-  if truthy value18
-    value18 = (seq (get (get (lookup context scopeObject locals "win") "stateObj") "quickUnlockPath") (call_method (lookup context scopeObject locals "vaultPath") "trim" []))
-  value18
+  value18 = andThen (lnot (lnot (get (get (lookup context scopeObject locals "win") "stateObj") "quickUnlockPath"))) (fn () -> Value = (seq (get (get (lookup context scopeObject locals "win") "stateObj") "quickUnlockPath") (call_method (lookup context scopeObject locals "vaultPath") "trim" [])))
+  andThen (lnot (lnot (get (get (lookup context scopeObject locals "win") "stateObj") "quickUnlockPath"))) (fn () -> Value = (seq (get (get (lookup context scopeObject locals "win") "stateObj") "quickUnlockPath") (call_method (lookup context scopeObject locals "vaultPath") "trim" [])))
 
 pub def uv_value_recents context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value19 = (get (get (lookup context scopeObject locals "win") "settings") "recent_vaults")
-  if not (truthy value19)
-    value19 = (arr [])
-  value19
+  value19 = orElse (get (get (lookup context scopeObject locals "win") "settings") "recent_vaults") (fn () -> Value = (arr []))
+  orElse (get (get (lookup context scopeObject locals "win") "settings") "recent_vaults") (fn () -> Value = (arr []))
 
 pub def uv_vaultPathChanged context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -278,14 +261,12 @@ pub def GIcon_value_name2 context:i64 scopeObject:i64 -> Value
 
 pub def GLabel_value_text3 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value22 = undefined
   if truthy (get (lookup context scopeObject locals "uv") "compactUnlock")
     value24 = objectOrEmpty (call_method (get (lookup context scopeObject locals "uv") "recents") "find" [(fun "" (fn (invocation:Call) -> Value = (seq (get (arg invocation.args 0) "path") (get (lookup context scopeObject locals "uv") "vaultPath"))))])
     value23 = orDefault (get value24 "name") (str "Vault")
-    value22 = (add (str "Unlock ") value23)
+    (add (str "Unlock ") value23)
   else
-    value22 = (str "Latch")
-  value22
+    (str "Latch")
 
 pub def GLabel_value_text4 context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -298,10 +279,8 @@ pub def GLabel_value_width context:i64 scopeObject:i64 -> Value
 
 pub def Column_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value27 = (lnot (get (lookup context scopeObject locals "uv") "compactUnlock"))
-  if truthy value27
-    value27 = (gt (get (get (lookup context scopeObject locals "uv") "recents") "length") (num 0.0))
-  value27
+  value27 = andThen (lnot (get (lookup context scopeObject locals "uv") "compactUnlock")) (fn () -> Value = (gt (get (get (lookup context scopeObject locals "uv") "recents") "length") (num 0.0)))
+  andThen (lnot (get (lookup context scopeObject locals "uv") "compactUnlock")) (fn () -> Value = (gt (get (get (lookup context scopeObject locals "uv") "recents") "length") (num 0.0)))
 
 pub def Repeater_value_model context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -320,15 +299,9 @@ pub def browseBtn_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> 
   onResult6 = fn (inputs6:Call) -> Value
     callbackScope6 = childScope locals
     obj_put callbackScope6 "r" (arg inputs6.args 0)
-    mut value30 = (lookup context scopeObject callbackScope6 "r")
-    if truthy value30
-      value30 = (get (lookup context scopeObject callbackScope6 "r") "ok")
-    mut value29 = value30
-    if truthy value29
-      value29 = (get (lookup context scopeObject callbackScope6 "r") "result")
-    mut value28 = value29
-    if truthy value28
-      value28 = (get (get (lookup context scopeObject callbackScope6 "r") "result") "path")
+    value30 = andThen (lookup context scopeObject callbackScope6 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope6 "r") "ok"))
+    value29 = andThen (value30) (fn () -> Value = (get (lookup context scopeObject callbackScope6 "r") "result"))
+    value28 = andThen (value29) (fn () -> Value = (get (get (lookup context scopeObject callbackScope6 "r") "result") "path"))
     if truthy value28
       set (lookup context scopeObject callbackScope6 "uv") "vaultPath" (get (get (lookup context scopeObject callbackScope6 "r") "result") "path")
     undefined
@@ -337,16 +310,10 @@ pub def browseBtn_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> 
 
 pub def GLabel_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value33 = (seq (get (get (lookup context scopeObject locals "win") "settings") "quick_unlock") (bool true))
-  if not (truthy value33)
-    value33 = (seq (get (get (lookup context scopeObject locals "win") "settings") "save_password_in_keyring") (bool true))
-  mut value32 = value33
-  if truthy value32
-    value32 = (lnot (get (lookup context scopeObject locals "uv") "quickUnlockReady"))
-  mut value31 = value32
-  if truthy value31
-    value31 = (lnot (get (lookup context scopeObject locals "uv") "compactUnlock"))
-  value31
+  value33 = orElse (seq (get (get (lookup context scopeObject locals "win") "settings") "quick_unlock") (bool true)) (fn () -> Value = (seq (get (get (lookup context scopeObject locals "win") "settings") "save_password_in_keyring") (bool true)))
+  value32 = andThen (value33) (fn () -> Value = (lnot (get (lookup context scopeObject locals "uv") "quickUnlockReady")))
+  value31 = andThen (value32) (fn () -> Value = (lnot (get (lookup context scopeObject locals "uv") "compactUnlock")))
+  andThen (value32) (fn () -> Value = (lnot (get (lookup context scopeObject locals "uv") "compactUnlock")))
 
 pub def GLabel_value_text5 context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -385,15 +352,9 @@ pub def kfBtn_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Valu
   onResult8 = fn (inputs8:Call) -> Value
     callbackScope8 = childScope locals
     obj_put callbackScope8 "r" (arg inputs8.args 0)
-    mut value41 = (lookup context scopeObject callbackScope8 "r")
-    if truthy value41
-      value41 = (get (lookup context scopeObject callbackScope8 "r") "ok")
-    mut value40 = value41
-    if truthy value40
-      value40 = (get (lookup context scopeObject callbackScope8 "r") "result")
-    mut value39 = value40
-    if truthy value39
-      value39 = (get (get (lookup context scopeObject callbackScope8 "r") "result") "path")
+    value41 = andThen (lookup context scopeObject callbackScope8 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope8 "r") "ok"))
+    value40 = andThen (value41) (fn () -> Value = (get (lookup context scopeObject callbackScope8 "r") "result"))
+    value39 = andThen (value40) (fn () -> Value = (get (get (lookup context scopeObject callbackScope8 "r") "result") "path"))
     if truthy value39
       set (lookup context scopeObject callbackScope8 "uv") "keyfilePath" (get (get (lookup context scopeObject callbackScope8 "r") "result") "path")
     undefined
@@ -402,10 +363,8 @@ pub def kfBtn_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Valu
 
 pub def Row_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value42 = (lnot (get (lookup context scopeObject locals "uv") "compactUnlock"))
-  if truthy value42
-    value42 = (seq (get (get (lookup context scopeObject locals "win") "stateObj") "keyringSupported") (bool true))
-  value42
+  value42 = andThen (lnot (get (lookup context scopeObject locals "uv") "compactUnlock")) (fn () -> Value = (seq (get (get (lookup context scopeObject locals "win") "stateObj") "keyringSupported") (bool true)))
+  andThen (lnot (get (lookup context scopeObject locals "uv") "compactUnlock")) (fn () -> Value = (seq (get (get (lookup context scopeObject locals "win") "stateObj") "keyringSupported") (bool true)))
 
 pub def unlockBtn_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -414,17 +373,11 @@ pub def unlockBtn_value_text context:i64 scopeObject:i64 -> Value
 
 pub def unlockBtn_value_enabled context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value45 = (lnot (get (lookup context scopeObject locals "uv") "busy"))
-  if truthy value45
-    value45 = (sne (call_method (get (lookup context scopeObject locals "uv") "vaultPath") "trim" []) (str ""))
+  value45 = andThen (lnot (get (lookup context scopeObject locals "uv") "busy")) (fn () -> Value = (sne (call_method (get (lookup context scopeObject locals "uv") "vaultPath") "trim" []) (str "")))
   mut value44 = value45
   if truthy value44
-    mut value47 = (get (lookup context scopeObject locals "uv") "compactUnlock")
-    if not (truthy value47)
-      value47 = (gt (get (get (lookup context scopeObject locals "pwField") "text") "length") (num 0.0))
-    mut value46 = value47
-    if not (truthy value46)
-      value46 = (sne (call_method (get (lookup context scopeObject locals "uv") "keyfilePath") "trim" []) (str ""))
+    value47 = orElse (get (lookup context scopeObject locals "uv") "compactUnlock") (fn () -> Value = (gt (get (get (lookup context scopeObject locals "pwField") "text") "length") (num 0.0)))
+    value46 = orElse (value47) (fn () -> Value = (sne (call_method (get (lookup context scopeObject locals "uv") "keyfilePath") "trim" []) (str "")))
     value44 = value46
   value44
 
@@ -500,9 +453,7 @@ def view2 -> ui.Entry
       target: ui.lookup s "win"
       ui.connection "settingsChanged" fn (context:i64, scopeObject:i64, arguments:Array[Value]) -> ui.Value
         locals = rootScope
-        mut value20 = (lnot (get (lookup context scopeObject locals "uv") "vaultPath"))
-        if truthy value20
-          value20 = (gt (get (get (lookup context scopeObject locals "uv") "recents") "length") (num 0.0))
+        value20 = andThen (lnot (get (lookup context scopeObject locals "uv") "vaultPath")) (fn () -> Value = (gt (get (get (lookup context scopeObject locals "uv") "recents") "length") (num 0.0)))
         if truthy value20
           call_method (lookup context scopeObject locals "uv") "selectRecent" [(get_idx (get (lookup context scopeObject locals "uv") "recents") (num 0.0))]
         undefined

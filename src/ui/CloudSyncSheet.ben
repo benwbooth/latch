@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import orDefault
 import ui_component as ui
 import ui_core
@@ -15,9 +16,7 @@ pub def openManage context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   if truthy (get (lookup context scopeObject locals "win") "cloudLink")
     value0 = orDefault (get (get (lookup context scopeObject locals "win") "cloudLink") "remote") (str "")
     assign context scopeObject locals "selectedRemote" value0
-    mut value2 = (get (get (lookup context scopeObject locals "win") "cloudLink") "display_name")
-    if not (truthy value2)
-      value2 = (get (get (lookup context scopeObject locals "win") "cloudLink") "remote")
+    value2 = orElse (get (get (lookup context scopeObject locals "win") "cloudLink") "display_name") (fn () -> Value = (get (get (lookup context scopeObject locals "win") "cloudLink") "remote"))
     value1 = orDefault value2 (str "")
     assign context scopeObject locals "selectedDisplayName" value1
     value3 = orDefault (get (get (lookup context scopeObject locals "win") "cloudLink") "remote_path") (str "Vaults/Passwords.kdbx")
@@ -41,13 +40,9 @@ pub def cs_loadRemotesCallback context:i64 scopeObject:i64 parentEnv:Arc[Object]
   set (lookup context scopeObject locals "cs") "loading" (bool false)
   set (lookup context scopeObject locals "cs") "rcloneAvailable" (sne (get (lookup context scopeObject locals "r") "available") (bool false))
   set (lookup context scopeObject locals "cs") "hearthAvailable" (seq (get (lookup context scopeObject locals "r") "hearthAvailable") (bool true))
-  mut value6 = (get (lookup context scopeObject locals "r") "remotes")
-  if not (truthy value6)
-    value6 = (arr [])
+  value6 = orElse (get (lookup context scopeObject locals "r") "remotes") (fn () -> Value = (arr []))
   set (lookup context scopeObject locals "cs") "remotes" value6
-  mut value7 = (lnot (get (lookup context scopeObject locals "cs") "selectedRemote"))
-  if truthy value7
-    value7 = (gt (get (get (lookup context scopeObject locals "cs") "remotes") "length") (num 0.0))
+  value7 = andThen (lnot (get (lookup context scopeObject locals "cs") "selectedRemote")) (fn () -> Value = (gt (get (get (lookup context scopeObject locals "cs") "remotes") "length") (num 0.0)))
   if truthy value7
     call_method (lookup context scopeObject locals "cs") "pickRemote" [(get_idx (get (lookup context scopeObject locals "cs") "remotes") (num 0.0))]
   else
@@ -58,9 +53,7 @@ pub def cs_loadRemotesCallback context:i64 scopeObject:i64 parentEnv:Arc[Object]
         (seq (get (lookup context scopeObject callbackScope1 "x") "name") (get (lookup context scopeObject callbackScope1 "cs") "selectedRemote"))
       obj_put locals "match" (call_method (get (lookup context scopeObject locals "cs") "remotes") "find" [(fun "" onResult1)])
       if truthy (lookup context scopeObject locals "match")
-        mut value8 = (get (lookup context scopeObject locals "match") "display_name")
-        if not (truthy value8)
-          value8 = (get (lookup context scopeObject locals "match") "name")
+        value8 = orElse (get (lookup context scopeObject locals "match") "display_name") (fn () -> Value = (get (lookup context scopeObject locals "match") "name"))
         set (lookup context scopeObject locals "cs") "selectedDisplayName" value8
       call_method (lookup context scopeObject locals "cs") "browse" [(get (lookup context scopeObject locals "cs") "selectedRemote"), (get (lookup context scopeObject locals "cs") "remoteSubpath")]
   undefined
@@ -88,9 +81,7 @@ pub def browse context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     obj_put callbackScope2 "r" (arg inputs2.args 0)
     set (lookup context scopeObject callbackScope2 "cs") "loading" (bool false)
     set (lookup context scopeObject callbackScope2 "cs") "remoteSubpath" (lookup context scopeObject callbackScope2 "path")
-    mut value11 = (get (lookup context scopeObject callbackScope2 "r") "items")
-    if not (truthy value11)
-      value11 = (arr [])
+    value11 = orElse (get (lookup context scopeObject callbackScope2 "r") "items") (fn () -> Value = (arr []))
     set (lookup context scopeObject callbackScope2 "cs") "remoteItems" value11
     undefined
   onResult3 = fn (inputs3:Call) -> Value
@@ -114,9 +105,7 @@ pub def linkAndSync context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   assign context scopeObject locals "error" (str "")
   value12 = new_obj
   obj_put value12 "remote" (lookup context scopeObject locals "selectedRemote")
-  mut value13 = (lookup context scopeObject locals "selectedDisplayName")
-  if not (truthy value13)
-    value13 = (lookup context scopeObject locals "selectedRemote")
+  value13 = orElse (lookup context scopeObject locals "selectedDisplayName") (fn () -> Value = (lookup context scopeObject locals "selectedRemote"))
   obj_put value12 "display_name" value13
   obj_put value12 "remote_path" (call_method (lookup context scopeObject locals "remoteFilePath") "trim" [])
   obj_put value12 "interval_secs" (num 300.0)
@@ -140,9 +129,7 @@ pub def linkAndSync context:i64 scopeObject:i64 arguments:Array[Value] -> Value
 
 pub def pullSelected context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
-  mut value15 = (lnot (lookup context scopeObject locals "selectedRemote"))
-  if not (truthy value15)
-    value15 = (lnot (call_method (lookup context scopeObject locals "remoteFilePath") "trim" []))
+  value15 = orElse (lnot (lookup context scopeObject locals "selectedRemote")) (fn () -> Value = (lnot (call_method (lookup context scopeObject locals "remoteFilePath") "trim" [])))
   if truthy value15
     assign context scopeObject locals "error" (str "Choose a .kdbx file from the cloud folder list.")
     return undefined
@@ -150,18 +137,14 @@ pub def pullSelected context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   assign context scopeObject locals "error" (str "")
   value16 = new_obj
   obj_put value16 "remote" (lookup context scopeObject locals "selectedRemote")
-  mut value17 = (lookup context scopeObject locals "selectedDisplayName")
-  if not (truthy value17)
-    value17 = (lookup context scopeObject locals "selectedRemote")
+  value17 = orElse (lookup context scopeObject locals "selectedDisplayName") (fn () -> Value = (lookup context scopeObject locals "selectedRemote"))
   obj_put value16 "display_name" value17
   obj_put value16 "remote_path" (call_method (lookup context scopeObject locals "remoteFilePath") "trim" [])
   onResult6 = fn (inputs6:Call) -> Value
     callbackScope6 = childScope locals
     obj_put callbackScope6 "r" (arg inputs6.args 0)
     set (lookup context scopeObject callbackScope6 "cs") "syncing" (bool false)
-    mut value18 = (lookup context scopeObject callbackScope6 "r")
-    if truthy value18
-      value18 = (get (lookup context scopeObject callbackScope6 "r") "localPath")
+    value18 = andThen (lookup context scopeObject callbackScope6 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope6 "r") "localPath"))
     if truthy value18
       call_method (get (lookup context scopeObject callbackScope6 "win") "toast") "show" [(str "Downloaded cloud vault. Enter your master password to unlock.")]
       call_method (lookup context scopeObject callbackScope6 "cs") "close" []
@@ -189,13 +172,11 @@ def view1 -> ui.Entry
     height: 32.0
     radius: 6.0
     color:
-      mut value19 = undefined
       if truthy (ui.lookup s "sel")
-        value19 = (get (ui.lookup s "Theme") "accent")
+        (get (ui.lookup s "Theme") "accent")
       else
         value20 = if truthy (get (ui.lookup s "rma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-        value19 = value20
-      value19
+        value20
     Row
       anchors.fill: ui.lookup s "parent"
       ui.value "leftMargin" (num 8.0) "anchors"
@@ -213,10 +194,8 @@ def view1 -> ui.Entry
       GLabel
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         text:
-          mut value23 = (get (ui.lookup s "modelData") "display_name")
-          if not (truthy value23)
-            value23 = (get (ui.lookup s "modelData") "name")
-          value23
+          value23 = orElse (get (ui.lookup s "modelData") "display_name") (fn () -> Value = (get (ui.lookup s "modelData") "name"))
+          orElse (get (ui.lookup s "modelData") "display_name") (fn () -> Value = (get (ui.lookup s "modelData") "name"))
         font.bold: ui.lookup s "sel"
         color:
           value24 = if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
@@ -224,10 +203,8 @@ def view1 -> ui.Entry
       GLabel
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         text:
-          mut value25 = (get (ui.lookup s "modelData") "summary")
-          if not (truthy value25)
-            value25 = (get (ui.lookup s "modelData") "type")
-          value25
+          value25 = orElse (get (ui.lookup s "modelData") "summary") (fn () -> Value = (get (ui.lookup s "modelData") "type"))
+          orElse (get (ui.lookup s "modelData") "summary") (fn () -> Value = (get (ui.lookup s "modelData") "type"))
         font.pixelSize: get (ui.lookup s "Theme") "caption"
         color:
           value26 = if truthy (ui.lookup s "sel") then (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.78)]) else (get (ui.lookup s "Theme") "fgTertiary")
@@ -247,21 +224,17 @@ def view2 -> ui.Entry
     @property modelData: var = (undefined)
     @readonly sel: bool = (bool false)
     sel:
-      mut value27 = (lnot (get (ui.lookup s "modelData") "is_dir"))
-      if truthy value27
-        value27 = (seq (get (ui.lookup s "cs") "remoteFilePath") (get (ui.lookup s "modelData") "path"))
-      value27
+      value27 = andThen (lnot (get (ui.lookup s "modelData") "is_dir")) (fn () -> Value = (seq (get (ui.lookup s "cs") "remoteFilePath") (get (ui.lookup s "modelData") "path")))
+      andThen (lnot (get (ui.lookup s "modelData") "is_dir")) (fn () -> Value = (seq (get (ui.lookup s "cs") "remoteFilePath") (get (ui.lookup s "modelData") "path")))
     width: get (ui.lookup s "parent") "width"
     height: 28.0
     radius: 6.0
     color:
-      mut value28 = undefined
       if truthy (ui.lookup s "sel")
-        value28 = (get (ui.lookup s "Theme") "accent")
+        (get (ui.lookup s "Theme") "accent")
       else
         value29 = if truthy (get (ui.lookup s "ima") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-        value28 = value29
-      value28
+        value29
     Row
       anchors.fill: ui.lookup s "parent"
       ui.value "leftMargin" (num 8.0) "anchors"
@@ -304,17 +277,11 @@ pub def PushButton_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[Obj
 pub def Timer_triggeredCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "r" (arg arguments 0)
-  mut value45 = (lookup context scopeObject locals "r")
-  if truthy value45
-    value45 = (get (lookup context scopeObject locals "r") "remotes")
-  mut value44 = value45
-  if truthy value44
-    value44 = (sne (call_method (lookup context scopeObject locals "JSON") "stringify" [(get (lookup context scopeObject locals "r") "remotes")]) (call_method (lookup context scopeObject locals "JSON") "stringify" [(get (lookup context scopeObject locals "cs") "remotes")]))
+  value45 = andThen (lookup context scopeObject locals "r") (fn () -> Value = (get (lookup context scopeObject locals "r") "remotes"))
+  value44 = andThen (value45) (fn () -> Value = (sne (call_method (lookup context scopeObject locals "JSON") "stringify" [(get (lookup context scopeObject locals "r") "remotes")]) (call_method (lookup context scopeObject locals "JSON") "stringify" [(get (lookup context scopeObject locals "cs") "remotes")])))
   if truthy value44
     set (lookup context scopeObject locals "cs") "remotes" (get (lookup context scopeObject locals "r") "remotes")
-    mut value46 = (lnot (get (lookup context scopeObject locals "cs") "selectedRemote"))
-    if truthy value46
-      value46 = (gt (get (get (lookup context scopeObject locals "cs") "remotes") "length") (num 0.0))
+    value46 = andThen (lnot (get (lookup context scopeObject locals "cs") "selectedRemote")) (fn () -> Value = (gt (get (get (lookup context scopeObject locals "cs") "remotes") "length") (num 0.0)))
     if truthy value46
       call_method (lookup context scopeObject locals "cs") "pickRemote" [(get_idx (get (lookup context scopeObject locals "cs") "remotes") (num 0.0))]
   undefined
@@ -373,9 +340,7 @@ def view3 -> ui.Entry
       locals = rootScope
       obj_put locals "r" (arg arguments 0)
       assign context scopeObject locals "selectedRemote" (get (lookup context scopeObject locals "r") "name")
-      mut value9 = (get (lookup context scopeObject locals "r") "display_name")
-      if not (truthy value9)
-        value9 = (get (lookup context scopeObject locals "r") "name")
+      value9 = orElse (get (lookup context scopeObject locals "r") "display_name") (fn () -> Value = (get (lookup context scopeObject locals "r") "name"))
       assign context scopeObject locals "selectedDisplayName" value9
       assign context scopeObject locals "remoteSubpath" (str "")
       invoke context scopeObject locals "browse" [(get (lookup context scopeObject locals "r") "name"), (str "")]
@@ -405,10 +370,8 @@ def view3 -> ui.Entry
     ui.references "buttons" [1, 2, 3]
     PushButton
       visible:
-        mut value35 = (lnot (get (ui.lookup s "cs") "pullMode"))
-        if truthy value35
-          value35 = (lnot (lnot (get (ui.lookup s "win") "cloudLink")))
-        value35
+        value35 = andThen (lnot (get (ui.lookup s "cs") "pullMode")) (fn () -> Value = (lnot (lnot (get (ui.lookup s "win") "cloudLink"))))
+        andThen (lnot (get (ui.lookup s "cs") "pullMode")) (fn () -> Value = (lnot (lnot (get (ui.lookup s "win") "cloudLink"))))
       destructive: true
       text: "Unlink Cloud"
       ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
@@ -421,22 +384,16 @@ def view3 -> ui.Entry
       ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "cs") "close" []))
     PushButton
       text:
-        mut value37 = undefined
         if truthy (get (ui.lookup s "cs") "syncing")
-          value37 = (str "Syncing…")
+          (str "Syncing…")
         else
           value38 = if truthy (get (ui.lookup s "cs") "pullMode") then (str "Download & Open") else (str "Link & Sync Now")
-          value37 = value38
-        value37
+          value38
       primary: true
       enabled:
-        mut value40 = (lnot (get (ui.lookup s "cs") "syncing"))
-        if truthy value40
-          value40 = (sne (get (ui.lookup s "cs") "selectedRemote") (str ""))
-        mut value39 = value40
-        if truthy value39
-          value39 = (sne (call_method (get (ui.lookup s "cs") "remoteFilePath") "trim" []) (str ""))
-        value39
+        value40 = andThen (lnot (get (ui.lookup s "cs") "syncing")) (fn () -> Value = (sne (get (ui.lookup s "cs") "selectedRemote") (str "")))
+        value39 = andThen (value40) (fn () -> Value = (sne (call_method (get (ui.lookup s "cs") "remoteFilePath") "trim" []) (str "")))
+        andThen (value40) (fn () -> Value = (sne (call_method (get (ui.lookup s "cs") "remoteFilePath") "trim" []) (str "")))
       ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
         locals = rootScope
         value41 = if truthy (get (lookup context scopeObject locals "cs") "pullMode") then (call_method (lookup context scopeObject locals "cs") "pullSelected" []) else (call_method (lookup context scopeObject locals "cs") "linkAndSync" [])
@@ -445,10 +402,8 @@ def view3 -> ui.Entry
       interval: 3500.0
       repeat: true
       running:
-        mut value42 = (get (ui.lookup s "cs") "visible")
-        if truthy value42
-          value42 = (lnot (get (ui.lookup s "cs") "syncing"))
-        value42
+        value42 = andThen (get (ui.lookup s "cs") "visible") (fn () -> Value = (lnot (get (ui.lookup s "cs") "syncing")))
+        andThen (get (ui.lookup s "cs") "visible") (fn () -> Value = (lnot (get (ui.lookup s "cs") "syncing")))
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
         locals = rootScope
         value43 = new_obj
@@ -497,10 +452,8 @@ def view3 -> ui.Entry
           undefined
       GButton
         visible:
-          mut value52 = (lnot (get (ui.lookup s "cs") "pullMode"))
-          if truthy value52
-            value52 = (lnot (lnot (get (ui.lookup s "win") "cloudLink")))
-          value52
+          value52 = andThen (lnot (get (ui.lookup s "cs") "pullMode")) (fn () -> Value = (lnot (lnot (get (ui.lookup s "win") "cloudLink"))))
+          andThen (lnot (get (ui.lookup s "cs") "pullMode")) (fn () -> Value = (lnot (lnot (get (ui.lookup s "win") "cloudLink"))))
         flat: false
         iconName: "view-refresh"
         text: "Sync Now"
@@ -556,9 +509,7 @@ def view3 -> ui.Entry
           font.pixelSize: get (ui.lookup s "Theme") "small"
           color: get (ui.lookup s "Theme") "fgSecondary"
           text:
-            mut value55 = (get (ui.lookup s "cs") "selectedDisplayName")
-            if not (truthy value55)
-              value55 = (get (ui.lookup s "cs") "selectedRemote")
+            value55 = orElse (get (ui.lookup s "cs") "selectedDisplayName") (fn () -> Value = (get (ui.lookup s "cs") "selectedRemote"))
             (add (add value55 (str " / ")) (get (ui.lookup s "cs") "remoteSubpath"))
         GButton
           @id upBtn
@@ -586,20 +537,16 @@ def view3 -> ui.Entry
           running: get (ui.lookup s "cs") "loading"
         GLabel
           visible:
-            mut value56 = (lnot (get (ui.lookup s "cs") "loading"))
-            if truthy value56
-              value56 = (seq (get (get (ui.lookup s "cs") "remoteItems") "length") (num 0.0))
-            value56
+            value56 = andThen (lnot (get (ui.lookup s "cs") "loading")) (fn () -> Value = (seq (get (get (ui.lookup s "cs") "remoteItems") "length") (num 0.0)))
+            andThen (lnot (get (ui.lookup s "cs") "loading")) (fn () -> Value = (seq (get (get (ui.lookup s "cs") "remoteItems") "length") (num 0.0)))
           anchors.centerIn: ui.lookup s "parent"
           color: get (ui.lookup s "Theme") "fgTertiary"
           font.pixelSize: get (ui.lookup s "Theme") "small"
           text: "No folders or .kdbx files in this directory."
         ListView
           visible:
-            mut value57 = (lnot (get (ui.lookup s "cs") "loading"))
-            if truthy value57
-              value57 = (gt (get (get (ui.lookup s "cs") "remoteItems") "length") (num 0.0))
-            value57
+            value57 = andThen (lnot (get (ui.lookup s "cs") "loading")) (fn () -> Value = (gt (get (get (ui.lookup s "cs") "remoteItems") "length") (num 0.0)))
+            andThen (lnot (get (ui.lookup s "cs") "loading")) (fn () -> Value = (gt (get (get (ui.lookup s "cs") "remoteItems") "length") (num 0.0)))
           anchors.fill: ui.lookup s "parent"
           ui.value "margins" (num 4.0) "anchors"
           clip: true
@@ -625,10 +572,8 @@ def view3 -> ui.Entry
         ui.action "textChanged" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "cs") "remoteFilePath" (ui.lookup s "text")))
     Row
       visible:
-        mut value59 = (lnot (get (ui.lookup s "cs") "pullMode"))
-        if truthy value59
-          value59 = (sne (get (ui.lookup s "cs") "selectedRemote") (str ""))
-        value59
+        value59 = andThen (lnot (get (ui.lookup s "cs") "pullMode")) (fn () -> Value = (sne (get (ui.lookup s "cs") "selectedRemote") (str "")))
+        andThen (lnot (get (ui.lookup s "cs") "pullMode")) (fn () -> Value = (sne (get (ui.lookup s "cs") "selectedRemote") (str "")))
       spacing: 8.0
       GSwitch
         checked: get (ui.lookup s "cs") "syncOnSave"

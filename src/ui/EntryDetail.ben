@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import objectOrEmpty
 from ui_values import orDefault
 import ui_component as ui
@@ -68,9 +69,7 @@ pub def beginEdit context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     assign context scopeObject locals "draftNotes" value8
     value9 = orDefault (get (lookup context scopeObject locals "e") "totp_uri") (str "")
     assign context scopeObject locals "draftTotpUri" value9
-    mut value10 = (get (lookup context scopeObject locals "e") "tags")
-    if not (truthy value10)
-      value10 = (arr [])
+    value10 = orElse (get (lookup context scopeObject locals "e") "tags") (fn () -> Value = (arr []))
     onResult1 = fn (inputs1:Call) -> Value
       callbackScope1 = childScope locals
       obj_put callbackScope1 "t" (arg inputs1.args 0)
@@ -81,9 +80,7 @@ pub def beginEdit context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     assign context scopeObject locals "draftAutoTypeEnabled" (sne (get (lookup context scopeObject locals "e") "autotype_enabled") (bool false))
     assign context scopeObject locals "draftAutoSubmit" (seq (get (lookup context scopeObject locals "e") "auto_submit") (bool true))
     assign context scopeObject locals "draftFavorite" (seq (get (lookup context scopeObject locals "e") "favorite") (bool true))
-    mut value12 = (get (lookup context scopeObject locals "e") "custom_fields")
-    if not (truthy value12)
-      value12 = (arr [])
+    value12 = orElse (get (lookup context scopeObject locals "e") "custom_fields") (fn () -> Value = (arr []))
     onResult2 = fn (inputs2:Call) -> Value
       callbackScope2 = childScope locals
       obj_put callbackScope2 "cf" (arg inputs2.args 0)
@@ -95,9 +92,7 @@ pub def beginEdit context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     assign context scopeObject locals "draftCustomFields" (call_method value12 "map" [(fun "" onResult2)])
   else
     assign context scopeObject locals "draftUuid" (str "")
-    mut value14 = (seq (get (lookup context scopeObject locals "win") "filterKind") (str "group"))
-    if truthy value14
-      value14 = (get (lookup context scopeObject locals "win") "filterGroupUuid")
+    value14 = andThen (seq (get (lookup context scopeObject locals "win") "filterKind") (str "group")) (fn () -> Value = (get (lookup context scopeObject locals "win") "filterGroupUuid"))
     value15 = if truthy value14 then (get (lookup context scopeObject locals "win") "filterGroupUuid") else (str "")
     assign context scopeObject locals "draftGroupUuid" value15
     assign context scopeObject locals "draftTitle" (str "")
@@ -153,9 +148,7 @@ pub def saveEdit context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     callbackScope5 = childScope locals
     obj_put callbackScope5 "res" (arg inputs5.args 0)
     set (lookup context scopeObject callbackScope5 "win") "editingEntry" (bool false)
-    mut value20 = (lookup context scopeObject callbackScope5 "res")
-    if truthy value20
-      value20 = (get (lookup context scopeObject callbackScope5 "res") "uuid")
+    value20 = andThen (lookup context scopeObject callbackScope5 "res") (fn () -> Value = (get (lookup context scopeObject callbackScope5 "res") "uuid"))
     if truthy value20
       set (lookup context scopeObject callbackScope5 "win") "selectedUuid" (get (lookup context scopeObject callbackScope5 "res") "uuid")
     value21 = if truthy (lookup context scopeObject callbackScope5 "draftUuid") then (str "Saved changes.") else (str "Created entry.")
@@ -316,9 +309,7 @@ pub def GLabel_textCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] ar
   if truthy (lnot (get (lookup context scopeObject locals "ed") "entry"))
     return (str "")
   obj_put locals "parts" (arr [])
-  mut value36 = (get (get (lookup context scopeObject locals "ed") "entry") "group_name")
-  if truthy value36
-    value36 = (sne (call_method (get (get (lookup context scopeObject locals "ed") "entry") "group_name") "trim" []) (str ""))
+  value36 = andThen (get (get (lookup context scopeObject locals "ed") "entry") "group_name") (fn () -> Value = (sne (call_method (get (get (lookup context scopeObject locals "ed") "entry") "group_name") "trim" []) (str "")))
   if truthy value36
     call_method (lookup context scopeObject locals "parts") "push" [(call_method (get (get (lookup context scopeObject locals "ed") "entry") "group_name") "trim" [])]
   if truthy (get (get (lookup context scopeObject locals "ed") "entry") "modified")
@@ -336,12 +327,8 @@ pub def GButton_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Va
 pub def pwLbl_pressed context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "ev" (arg arguments 0)
-  mut value46 = (get (lookup context scopeObject locals "ed") "showPassword")
-  if truthy value46
-    value46 = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier"))
-  mut value45 = value46
-  if truthy value45
-    value45 = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_C"))
+  value46 = andThen (get (lookup context scopeObject locals "ed") "showPassword") (fn () -> Value = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier")))
+  value45 = andThen (value46) (fn () -> Value = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_C")))
   if truthy value45
     value47 = if truthy (sne (lookup context scopeObject locals "selectedText") (str "")) then (lookup context scopeObject locals "selectedText") else (lookup context scopeObject locals "text")
     obj_put locals "chunk" value47
@@ -375,9 +362,7 @@ pub def totpMenu_iconUrlCallback context:i64 scopeObject:i64 parentEnv:Arc[Objec
 pub def notesView_pressed context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "ev" (arg arguments 0)
-  mut value95 = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier"))
-  if truthy value95
-    value95 = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_C"))
+  value95 = andThen (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier")) (fn () -> Value = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_C")))
   if truthy value95
     value96 = if truthy (sne (lookup context scopeObject locals "selectedText") (str "")) then (lookup context scopeObject locals "selectedText") else (lookup context scopeObject locals "text")
     obj_put locals "chunk" value96
@@ -454,33 +439,23 @@ def view4 -> ui.Entry
       interval: 1000.0
       repeat: true
       running:
-        mut value27 = (get (ui.lookup s "win") "unlocked")
-        if truthy value27
-          value27 = (lnot (get (ui.lookup s "win") "editingEntry"))
-        mut value26 = value27
-        if truthy value26
-          value26 = (lnot (lnot (get (ui.lookup s "ed") "entry")))
-        mut value25 = value26
-        if truthy value25
-          value25 = (seq (get (get (ui.lookup s "ed") "entry") "has_totp") (bool true))
-        value25
+        value27 = andThen (get (ui.lookup s "win") "unlocked") (fn () -> Value = (lnot (get (ui.lookup s "win") "editingEntry")))
+        value26 = andThen (value27) (fn () -> Value = (lnot (lnot (get (ui.lookup s "ed") "entry"))))
+        value25 = andThen (value26) (fn () -> Value = (seq (get (get (ui.lookup s "ed") "entry") "has_totp") (bool true)))
+        andThen (value26) (fn () -> Value = (seq (get (get (ui.lookup s "ed") "entry") "has_totp") (bool true)))
       ui.on "triggered" Timer_triggered
     EmptyState
       visible:
-        mut value29 = (lnot (get (ui.lookup s "ed") "entry"))
-        if truthy value29
-          value29 = (lnot (get (ui.lookup s "win") "editingEntry"))
-        value29
+        value29 = andThen (lnot (get (ui.lookup s "ed") "entry")) (fn () -> Value = (lnot (get (ui.lookup s "win") "editingEntry")))
+        andThen (lnot (get (ui.lookup s "ed") "entry")) (fn () -> Value = (lnot (get (ui.lookup s "win") "editingEntry")))
       anchors.centerIn: ui.lookup s "parent"
       icon: "object-locked|changes-prevent"
       title: "Select an Item"
       detail: "Pick an entry from the list or press Ctrl+N to create a new login."
     Item
       visible:
-        mut value30 = (lnot (lnot (get (ui.lookup s "ed") "entry")))
-        if truthy value30
-          value30 = (lnot (get (ui.lookup s "win") "editingEntry"))
-        value30
+        value30 = andThen (lnot (lnot (get (ui.lookup s "ed") "entry"))) (fn () -> Value = (lnot (get (ui.lookup s "win") "editingEntry")))
+        andThen (lnot (lnot (get (ui.lookup s "ed") "entry"))) (fn () -> Value = (lnot (get (ui.lookup s "win") "editingEntry")))
       anchors.fill: ui.lookup s "parent"
       KineticWheel
         flickable: ui.lookup s "detailFlick"
@@ -526,10 +501,8 @@ def view4 -> ui.Entry
                 GLabel
                   @id favStar
                   visible:
-                    mut value35 = (get (ui.lookup s "ed") "entry")
-                    if truthy value35
-                      value35 = (seq (get (get (ui.lookup s "ed") "entry") "favorite") (bool true))
-                    value35
+                    value35 = andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (seq (get (get (ui.lookup s "ed") "entry") "favorite") (bool true)))
+                    andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (seq (get (get (ui.lookup s "ed") "entry") "favorite") (bool true)))
                   anchors.right: get (ui.lookup s "parent") "right"
                   anchors.verticalCenter: get (ui.lookup s "titleLbl") "verticalCenter"
                   text: "★"
@@ -563,10 +536,8 @@ def view4 -> ui.Entry
               GButton
                 flat: false
                 visible:
-                  mut value37 = (get (ui.lookup s "ed") "entry")
-                  if truthy value37
-                    value37 = (get (get (ui.lookup s "ed") "entry") "in_recycle_bin")
-                  value37
+                  value37 = andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (get (get (ui.lookup s "ed") "entry") "in_recycle_bin"))
+                  andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (get (get (ui.lookup s "ed") "entry") "in_recycle_bin"))
                 iconName: "edit-undo"
                 text: "Restore"
                 ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
@@ -580,18 +551,14 @@ def view4 -> ui.Entry
                 iconName: "edit-delete"
                 tint: get (ui.lookup s "Theme") "danger"
                 tip:
-                  mut value39 = (get (ui.lookup s "ed") "entry")
-                  if truthy value39
-                    value39 = (get (get (ui.lookup s "ed") "entry") "in_recycle_bin")
+                  value39 = andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (get (get (ui.lookup s "ed") "entry") "in_recycle_bin"))
                   value40 = if truthy value39 then (str "Delete permanently (Del)") else (str "Move to Recycle Bin (Del)")
                   value40
                 ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "win") "deleteEntry" [(get (ui.lookup s "ed") "entry"), (bool false)]))
           EntryDetail.FieldCard
             visible:
-              mut value41 = (get (ui.lookup s "ed") "entry")
-              if truthy value41
-                value41 = (sne (get (get (ui.lookup s "ed") "entry") "username") (str ""))
-              value41
+              value41 = andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "username") (str "")))
+              andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "username") (str "")))
             label: "USERNAME"
             Item
               width: get (ui.lookup s "parent") "width"
@@ -669,13 +636,11 @@ def view4 -> ui.Entry
                 selectionColor: get (ui.lookup s "Theme") "accent"
                 selectedTextColor: get (ui.lookup s "Theme") "accentText"
                 text:
-                  mut value43 = undefined
                   if truthy (lnot (get (ui.lookup s "ed") "entry"))
-                    value43 = (str "")
+                    (str "")
                   else
                     value44 = if truthy (get (ui.lookup s "ed") "showPassword") then (get (get (ui.lookup s "ed") "entry") "password") else (str "••••••••••••••••")
-                    value43 = value44
-                  value43
+                    value44
                 @attached Keys
                   ui.on "pressed" pwLbl_pressed
                 TapHandler
@@ -694,10 +659,8 @@ def view4 -> ui.Entry
                   popupType: get (ui.lookup s "Popup") "Item"
                   MacMenuItem
                     visible:
-                      mut value49 = (get (ui.lookup s "ed") "showPassword")
-                      if truthy value49
-                        value49 = (sne (get (ui.lookup s "pwLbl") "selectedText") (str ""))
-                      value49
+                      value49 = andThen (get (ui.lookup s "ed") "showPassword") (fn () -> Value = (sne (get (ui.lookup s "pwLbl") "selectedText") (str "")))
+                      andThen (get (ui.lookup s "ed") "showPassword") (fn () -> Value = (sne (get (ui.lookup s "pwLbl") "selectedText") (str "")))
                     height:
                       value50 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
                       value50
@@ -714,10 +677,8 @@ def view4 -> ui.Entry
                     ui.value "name" (str "edit-copy") "icon"
                     shortcutText: "Ctrl+C"
                     enabled:
-                      mut value51 = (lnot (lnot (get (ui.lookup s "ed") "entry")))
-                      if truthy value51
-                        value51 = (sne (get (get (ui.lookup s "ed") "entry") "password") (str ""))
-                      value51
+                      value51 = andThen (lnot (lnot (get (ui.lookup s "ed") "entry"))) (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "password") (str "")))
+                      andThen (lnot (lnot (get (ui.lookup s "ed") "entry"))) (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "password") (str "")))
                     ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
                       locals = rootScope
                       call_method (get (lookup context scopeObject locals "win") "lt") "copySecret" [(get (get (lookup context scopeObject locals "ed") "entry") "password"), (bool true)]
@@ -735,10 +696,8 @@ def view4 -> ui.Entry
                     text: "Auto-Type Password"
                     ui.value "name" (str "input-keyboard") "icon"
                     enabled:
-                      mut value55 = (lnot (lnot (get (ui.lookup s "ed") "entry")))
-                      if truthy value55
-                        value55 = (sne (get (get (ui.lookup s "ed") "entry") "password") (str ""))
-                      value55
+                      value55 = andThen (lnot (lnot (get (ui.lookup s "ed") "entry"))) (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "password") (str "")))
+                      andThen (lnot (lnot (get (ui.lookup s "ed") "entry"))) (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "password") (str "")))
                     ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
                       locals = rootScope
                       call_method (lookup context scopeObject locals "win") "performAutoType" [(get (get (lookup context scopeObject locals "ed") "entry") "uuid"), (str "pass")]
@@ -798,24 +757,18 @@ def view4 -> ui.Entry
             Row
               @readonly st: var = (undefined)
               st:
-                mut value61 = (get (ui.lookup s "ed") "entry")
+                value61 = andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (get (get (ui.lookup s "ed") "entry") "password_strength"))
                 if truthy value61
-                  value61 = (get (get (ui.lookup s "ed") "entry") "password_strength")
-                mut value62 = undefined
-                if truthy value61
-                  value62 = (get (get (ui.lookup s "ed") "entry") "password_strength")
+                  (get (get (ui.lookup s "ed") "entry") "password_strength")
                 else
                   value63 = new_obj
                   obj_put value63 "score" (num 0.0)
                   obj_put value63 "label" (str "")
                   obj_put value63 "entropy_bits" (num 0.0)
-                  value62 = (object value63)
-                value62
+                  (object value63)
               visible:
-                mut value64 = (get (ui.lookup s "ed") "entry")
-                if truthy value64
-                  value64 = (sne (get (get (ui.lookup s "ed") "entry") "password") (str ""))
-                value64
+                value64 = andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "password") (str "")))
+                andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "password") (str "")))
               width: get (ui.lookup s "parent") "width"
               spacing: 8.0
               Rectangle
@@ -844,10 +797,8 @@ def view4 -> ui.Entry
                   (call_method (ui.lookup s "ed") "strengthColor" [value69])
           EntryDetail.FieldCard
             visible:
-              mut value70 = (get (ui.lookup s "ed") "entry")
-              if truthy value70
-                value70 = (seq (get (get (ui.lookup s "ed") "entry") "has_totp") (bool true))
-              value70
+              value70 = andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (seq (get (get (ui.lookup s "ed") "entry") "has_totp") (bool true)))
+              andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (seq (get (get (ui.lookup s "ed") "entry") "has_totp") (bool true)))
             label: "ONE-TIME PASSWORD (2FA / TOTP)"
             Item
               width: get (ui.lookup s "parent") "width"
@@ -955,10 +906,8 @@ def view4 -> ui.Entry
                   undefined
           EntryDetail.FieldCard
             visible:
-              mut value90 = (get (ui.lookup s "ed") "entry")
-              if truthy value90
-                value90 = (sne (get (get (ui.lookup s "ed") "entry") "url") (str ""))
-              value90
+              value90 = andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "url") (str "")))
+              andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "url") (str "")))
             label: "WEBSITE"
             Item
               width: get (ui.lookup s "parent") "width"
@@ -1022,10 +971,8 @@ def view4 -> ui.Entry
                     undefined
           EntryDetail.FieldCard
             visible:
-              mut value93 = (get (ui.lookup s "ed") "entry")
-              if truthy value93
-                value93 = (sne (get (get (ui.lookup s "ed") "entry") "notes") (str ""))
-              value93
+              value93 = andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "notes") (str "")))
+              andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (sne (get (get (ui.lookup s "ed") "entry") "notes") (str "")))
             label: "NOTES"
             Item
               width: get (ui.lookup s "parent") "width"
@@ -1081,12 +1028,11 @@ def view4 -> ui.Entry
                   value99
                 ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
                   locals = rootScope
-                  mut value100 = undefined
-                  if truthy (sne (get (lookup context scopeObject locals "notesView") "selectedText") (str ""))
-                    value100 = (get (lookup context scopeObject locals "notesView") "selectedText")
+                  value100 = if truthy (sne (get (lookup context scopeObject locals "notesView") "selectedText") (str ""))
+                    (get (lookup context scopeObject locals "notesView") "selectedText")
                   else
                     value101 = if truthy (get (lookup context scopeObject locals "ed") "entry") then (get (get (lookup context scopeObject locals "ed") "entry") "notes") else (str "")
-                    value100 = value101
+                    value101
                   obj_put locals "chunk" value100
                   if truthy (sne (lookup context scopeObject locals "chunk") (str ""))
                     call_method (get (lookup context scopeObject locals "win") "lt") "copySecret" [(lookup context scopeObject locals "chunk"), (bool true)]
@@ -1097,67 +1043,50 @@ def view4 -> ui.Entry
             visible:
               mut value103 = (get (ui.lookup s "ed") "entry")
               if truthy value103
-                mut value104 = (get (get (ui.lookup s "ed") "entry") "custom_fields")
-                if not (truthy value104)
-                  value104 = (arr [])
+                value104 = orElse (get (get (ui.lookup s "ed") "entry") "custom_fields") (fn () -> Value = (arr []))
                 value103 = (gt (get value104 "length") (num 0.0))
               value103
             label: "CUSTOM FIELDS"
             Repeater
               model:
-                mut value105 = undefined
                 if truthy (get (ui.lookup s "ed") "entry")
-                  mut value106 = (get (get (ui.lookup s "ed") "entry") "custom_fields")
-                  if not (truthy value106)
-                    value106 = (arr [])
-                  value105 = value106
+                  value106 = orElse (get (get (ui.lookup s "ed") "entry") "custom_fields") (fn () -> Value = (arr []))
+                  value106
                 else
-                  value105 = (arr [])
-                value105
+                  (arr [])
               ui.delegate "delegate" "Item" buildItem_delegate
           Flow
             visible:
               mut value107 = (get (ui.lookup s "ed") "entry")
               if truthy value107
-                mut value108 = (get (get (ui.lookup s "ed") "entry") "tags")
-                if not (truthy value108)
-                  value108 = (arr [])
+                value108 = orElse (get (get (ui.lookup s "ed") "entry") "tags") (fn () -> Value = (arr []))
                 value107 = (gt (get value108 "length") (num 0.0))
               value107
             width: get (ui.lookup s "parent") "width"
             spacing: 6.0
             Repeater
               model:
-                mut value109 = undefined
                 if truthy (get (ui.lookup s "ed") "entry")
-                  mut value110 = (get (get (ui.lookup s "ed") "entry") "tags")
-                  if not (truthy value110)
-                    value110 = (arr [])
-                  value109 = value110
+                  value110 = orElse (get (get (ui.lookup s "ed") "entry") "tags") (fn () -> Value = (arr []))
+                  value110
                 else
-                  value109 = (arr [])
-                value109
+                  (arr [])
               ui.delegate "delegate" "Rectangle" buildRectangle_delegate
           EntryDetail.FieldCard
             visible:
               mut value111 = (get (ui.lookup s "ed") "entry")
               if truthy value111
-                mut value112 = (get (get (ui.lookup s "ed") "entry") "history")
-                if not (truthy value112)
-                  value112 = (arr [])
+                value112 = orElse (get (get (ui.lookup s "ed") "entry") "history") (fn () -> Value = (arr []))
                 value111 = (gt (get value112 "length") (num 0.0))
               value111
             label: "VERSION HISTORY"
             GLabel
               text:
-                mut value113 = undefined
-                if truthy (get (ui.lookup s "ed") "entry")
-                  mut value114 = (get (get (ui.lookup s "ed") "entry") "history")
-                  if not (truthy value114)
-                    value114 = (arr [])
-                  value113 = (get value114 "length")
+                value113 = if truthy (get (ui.lookup s "ed") "entry")
+                  value114 = orElse (get (get (ui.lookup s "ed") "entry") "history") (fn () -> Value = (arr []))
+                  (get value114 "length")
                 else
-                  value113 = (num 0.0)
+                  (num 0.0)
                 (add value113 (str " saved versions"))
               color: get (ui.lookup s "Theme") "fgSecondary"
             GButton
@@ -1398,12 +1327,8 @@ def view4 -> ui.Entry
                   ui.on "pressed" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
                     locals = rootScope
                     obj_put locals "ev" (arg arguments 0)
-                    mut value122 = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_Return"))
-                    if not (truthy value122)
-                      value122 = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_Enter"))
-                    mut value121 = value122
-                    if truthy value121
-                      value121 = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier"))
+                    value122 = orElse (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_Return")) (fn () -> Value = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_Enter")))
+                    value121 = andThen (value122) (fn () -> Value = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier")))
                     if truthy value121
                       call_method (lookup context scopeObject locals "ed") "saveEdit" []
                       set (lookup context scopeObject locals "ev") "accepted" (bool true)

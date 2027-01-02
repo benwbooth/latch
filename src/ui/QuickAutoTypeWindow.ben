@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import orDefault
 import ui_component as ui
 import ui_core
@@ -36,9 +37,7 @@ pub def openWith context:i64 scopeObject:i64 arguments:Array[Value] -> Value
       undefined
     call_method (lookup context scopeObject locals "win") "api" [(str "autotype_capture_target"), (object value2), (fun "" onResult1), (fun "" onResult2)]
     return undefined
-  mut value3 = (lookup context scopeObject locals "visible")
-  if truthy value3
-    value3 = (lookup context scopeObject locals "active")
+  value3 = andThen (lookup context scopeObject locals "visible") (fn () -> Value = (lookup context scopeObject locals "active"))
   if truthy value3
     call_method (lookup context scopeObject locals "searchField") "forceActiveFocus" []
     return undefined
@@ -61,9 +60,7 @@ pub def openWith context:i64 scopeObject:i64 arguments:Array[Value] -> Value
 pub def qat_matchWindowCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "r" (arg arguments 0)
-  mut value6 = (get (lookup context scopeObject locals "r") "uuids")
-  if not (truthy value6)
-    value6 = (arr [])
+  value6 = orElse (get (lookup context scopeObject locals "r") "uuids") (fn () -> Value = (arr []))
   assign context scopeObject locals "windowUuids" value6
   invoke context scopeObject locals "showPicker" [(lookup context scopeObject locals "initialSearch")]
   undefined
@@ -75,9 +72,7 @@ pub def resumePending context:i64 scopeObject:i64 arguments:Array[Value] -> Valu
   obj_put locals "search" (lookup context scopeObject locals "pendingSearch")
   assign context scopeObject locals "pendingSearch" nullValue
   obj_put locals "err" (lookup context scopeObject locals "error")
-  mut value7 = (lookup context scopeObject locals "targetReady")
-  if truthy value7
-    value7 = (lnot (lookup context scopeObject locals "err"))
+  value7 = andThen (lookup context scopeObject locals "targetReady") (fn () -> Value = (lnot (lookup context scopeObject locals "err")))
   if truthy value7
     invoke context scopeObject locals "matchWindow" [(lookup context scopeObject locals "search")]
     return undefined
@@ -101,9 +96,7 @@ pub def qat_showPickerCallback context:i64 scopeObject:i64 parentEnv:Arc[Object]
 pub def runSelected context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "mode" (arg arguments 0)
-  mut value10 = (lookup context scopeObject locals "typing")
-  if not (truthy value10)
-    value10 = (seq (get (lookup context scopeObject locals "matches") "length") (num 0.0))
+  value10 = orElse (lookup context scopeObject locals "typing") (fn () -> Value = (seq (get (lookup context scopeObject locals "matches") "length") (num 0.0)))
   if truthy value10
     return undefined
   if truthy (lnot (lookup context scopeObject locals "targetReady"))
@@ -149,13 +142,11 @@ def view1 -> ui.Entry
     height: 44.0
     radius: get (ui.lookup s "Theme") "radius"
     color:
-      mut value17 = undefined
       if truthy (ui.lookup s "sel")
-        value17 = (get (ui.lookup s "Theme") "accent")
+        (get (ui.lookup s "Theme") "accent")
       else
         value18 = if truthy (get (ui.lookup s "qma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-        value17 = value18
-      value17
+        value18
     Row
       anchors.fill: ui.lookup s "parent"
       ui.value "leftMargin" (num 10.0) "anchors"
@@ -177,9 +168,7 @@ def view1 -> ui.Entry
         GLabel
           width: get (ui.lookup s "parent") "width"
           text:
-            mut value22 = (get (ui.lookup s "modelData") "username")
-            if not (truthy value22)
-              value22 = (get (ui.lookup s "modelData") "url")
+            value22 = orElse (get (ui.lookup s "modelData") "username") (fn () -> Value = (get (ui.lookup s "modelData") "url"))
             value21 = orDefault value22 (str "")
             value21
           font.pixelSize: get (ui.lookup s "Theme") "small"
@@ -189,13 +178,11 @@ def view1 -> ui.Entry
       GLabel
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         text:
-          mut value24 = undefined
           if truthy (ui.lookup s "sel")
             value25 = orDefault (get_idx (get (ui.lookup s "qat") "modeLabels") (get (ui.lookup s "qat") "defaultMode")) (str "Auto-Type")
-            value24 = (add (str "↵ ") value25)
+            (add (str "↵ ") value25)
           else
-            value24 = (str "")
-          value24
+            (str "")
         font.pixelSize: get (ui.lookup s "Theme") "caption"
         color:
           (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.85)])
@@ -245,9 +232,7 @@ pub def qat_matchesCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] ar
     value28 = orDefault (get (lookup context scopeObject replyScopeStage12 "e") "title") (str "")
     value29 = orDefault (get (lookup context scopeObject replyScopeStage12 "e") "username") (str "")
     value30 = orDefault (get (lookup context scopeObject replyScopeStage12 "e") "url") (str "")
-    mut value31 = (get (lookup context scopeObject replyScopeStage12 "e") "tags")
-    if not (truthy value31)
-      value31 = (arr [])
+    value31 = orElse (get (lookup context scopeObject replyScopeStage12 "e") "tags") (fn () -> Value = (arr []))
     obj_put replyScopeStage12 "hay" (call_method (add (add (add (add (add (add value28 (str " ")) value29) (str " ")) value30) (str " ")) (call_method value31 "join" [(str " ")])) "toLowerCase" [])
     onResult8 = fn (inputs8:Call) -> Value
       callbackScope8 = childScope replyScopeStage12
@@ -261,23 +246,17 @@ pub def qat_matchesCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] ar
 pub def searchField_pressed context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "ev" (arg arguments 0)
-  mut value46 = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier"))
-  if truthy value46
-    value46 = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_P"))
+  value46 = andThen (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier")) (fn () -> Value = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_P")))
   if truthy value46
     call_method (lookup context scopeObject locals "qat") "runSelected" [(str "pass")]
     set (lookup context scopeObject locals "ev") "accepted" (bool true)
   else
-    mut value47 = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier"))
-    if truthy value47
-      value47 = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_U"))
+    value47 = andThen (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier")) (fn () -> Value = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_U")))
     if truthy value47
       call_method (lookup context scopeObject locals "qat") "runSelected" [(str "user")]
       set (lookup context scopeObject locals "ev") "accepted" (bool true)
     else
-      mut value48 = (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier"))
-      if truthy value48
-        value48 = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_T"))
+      value48 = andThen (band (get (lookup context scopeObject locals "ev") "modifiers") (get (lookup context scopeObject locals "Qt") "ControlModifier")) (fn () -> Value = (seq (get (lookup context scopeObject locals "ev") "key") (get (lookup context scopeObject locals "Qt") "Key_T")))
       if truthy value48
         call_method (lookup context scopeObject locals "qat") "runSelected" [(str "totp")]
         set (lookup context scopeObject locals "ev") "accepted" (bool true)
@@ -381,9 +360,7 @@ def view2 -> ui.Entry
     title: "Latch Quick Auto-Type"
     ui.on "activeChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
       locals = rootScope
-      mut value33 = (lookup context scopeObject locals "active")
-      if truthy value33
-        value33 = (lookup context scopeObject locals "visible")
+      value33 = andThen (lookup context scopeObject locals "active") (fn () -> Value = (lookup context scopeObject locals "visible"))
       if truthy value33
         call_method (lookup context scopeObject locals "searchField") "forceActiveFocus" []
       undefined

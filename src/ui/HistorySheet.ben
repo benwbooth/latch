@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import objectOrEmpty
 from ui_values import orDefault
 import ui_component as ui
@@ -117,16 +118,12 @@ pub def histVal_value_height context:i64 scopeObject:i64 -> Value
 
 pub def histVal_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value8 = (get (lookup context scopeObject locals "modelData") "protected")
+  value8 = andThen (get (lookup context scopeObject locals "modelData") "protected") (fn () -> Value = (lnot (get_idx (get (lookup context scopeObject locals "history") "revealed") (lookup context scopeObject locals "index"))))
   if truthy value8
-    value8 = (lnot (get_idx (get (lookup context scopeObject locals "history") "revealed") (lookup context scopeObject locals "index")))
-  mut value9 = undefined
-  if truthy value8
-    value9 = (str "••••••••••••")
+    (str "••••••••••••")
   else
     value10 = orDefault (get (lookup context scopeObject locals "modelData") "value") (str "(empty)")
-    value9 = value10
-  value9
+    value10
 
 pub def TapHandler_tapped context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -135,10 +132,8 @@ pub def TapHandler_tapped context:i64 scopeObject:i64 arguments:Array[Value] -> 
 
 pub def histMenu_value_masked context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value11 = (seq (get (lookup context scopeObject locals "modelData") "protected") (bool true))
-  if truthy value11
-    value11 = (lnot (get_idx (get (lookup context scopeObject locals "history") "revealed") (lookup context scopeObject locals "index")))
-  value11
+  value11 = andThen (seq (get (lookup context scopeObject locals "modelData") "protected") (bool true)) (fn () -> Value = (lnot (get_idx (get (lookup context scopeObject locals "history") "revealed") (lookup context scopeObject locals "index"))))
+  andThen (seq (get (lookup context scopeObject locals "modelData") "protected") (bool true)) (fn () -> Value = (lnot (get_idx (get (lookup context scopeObject locals "history") "revealed") (lookup context scopeObject locals "index"))))
 
 pub def histMenu_value_secretCopy context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -225,15 +220,11 @@ pub def history_value_revealed context:i64 scopeObject:i64 -> Value
 
 pub def history_value_versions context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value14 = undefined
   if truthy (lookup context scopeObject locals "entry")
-    mut value15 = (get (lookup context scopeObject locals "entry") "history")
-    if not (truthy value15)
-      value15 = (arr [])
-    value14 = (call_method (call_method value15 "slice" []) "reverse" [])
+    value15 = orElse (get (lookup context scopeObject locals "entry") "history") (fn () -> Value = (arr []))
+    (call_method (call_method value15 "slice" []) "reverse" [])
   else
-    value14 = (arr [])
-  value14
+    (arr [])
 
 pub def history_value_version context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -242,12 +233,8 @@ pub def history_value_version context:i64 scopeObject:i64 -> Value
 
 pub def history_value_fields context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value18 = (get (lookup context scopeObject locals "version") "fields")
-  if not (truthy value18)
-    value18 = (arr [])
-  mut value19 = (get (lookup context scopeObject locals "version") "metadata")
-  if not (truthy value19)
-    value19 = (arr [])
+  value18 = orElse (get (lookup context scopeObject locals "version") "fields") (fn () -> Value = (arr []))
+  value19 = orElse (get (lookup context scopeObject locals "version") "metadata") (fn () -> Value = (arr []))
   (call_method value18 "concat" [value19])
 
 pub def history_value_width context:i64 scopeObject:i64 -> Value

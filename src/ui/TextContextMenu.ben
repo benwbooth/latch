@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import orDefault
 import ui_component as ui
 import ui_core
@@ -13,14 +14,10 @@ pub def copyText context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   obj_put locals "label" (arg arguments 1)
   if truthy (lnot (lookup context scopeObject locals "value"))
     return undefined
-  mut value0 = (lookup context scopeObject locals "win")
-  if truthy value0
-    value0 = (get (lookup context scopeObject locals "win") "lt")
+  value0 = andThen (lookup context scopeObject locals "win") (fn () -> Value = (get (lookup context scopeObject locals "win") "lt"))
   if truthy value0
     call_method (get (lookup context scopeObject locals "win") "lt") "copySecret" [(lookup context scopeObject locals "value"), (lookup context scopeObject locals "secretCopy")]
-    mut value1 = (get (lookup context scopeObject locals "win") "toast")
-    if truthy value1
-      value1 = (lookup context scopeObject locals "label")
+    value1 = andThen (get (lookup context scopeObject locals "win") "toast") (fn () -> Value = (lookup context scopeObject locals "label"))
     if truthy value1
       call_method (get (lookup context scopeObject locals "win") "toast") "show" [(lookup context scopeObject locals "label")]
   else
@@ -45,9 +42,7 @@ pub def MacMenuItem_triggered context:i64 scopeObject:i64 arguments:Array[Value]
   locals = rootScope
   if truthy (lnot (get (lookup context scopeObject locals "menu") "target"))
     return undefined
-  mut value12 = (get (lookup context scopeObject locals "menu") "win")
-  if truthy value12
-    value12 = (get (get (lookup context scopeObject locals "menu") "win") "lt")
+  value12 = andThen (get (lookup context scopeObject locals "menu") "win") (fn () -> Value = (get (get (lookup context scopeObject locals "menu") "win") "lt"))
   if truthy value12
     obj_put locals "start" (get (get (lookup context scopeObject locals "menu") "target") "selectionStart")
     obj_put locals "end" (get (get (lookup context scopeObject locals "menu") "target") "selectionEnd")
@@ -64,9 +59,7 @@ pub def MacMenuItem_triggered2 context:i64 scopeObject:i64 arguments:Array[Value
     return undefined
   value17 = orDefault (get (get (lookup context scopeObject locals "menu") "target") "selectedText") (str "")
   obj_put locals "sel" value17
-  mut value18 = (get (lookup context scopeObject locals "menu") "win")
-  if truthy value18
-    value18 = (get (get (lookup context scopeObject locals "menu") "win") "lt")
+  value18 = andThen (get (lookup context scopeObject locals "menu") "win") (fn () -> Value = (get (get (lookup context scopeObject locals "menu") "win") "lt"))
   if truthy value18
     call_method (lookup context scopeObject locals "menu") "copyText" [(lookup context scopeObject locals "sel"), (str "Copied selection.")]
   else
@@ -121,10 +114,8 @@ def view1 -> ui.Entry
       ui.value "name" (str "edit-undo") "icon"
       shortcutText: "Ctrl+Z"
       enabled:
-        mut value4 = (lnot (lnot (get (ui.lookup s "menu") "target")))
-        if truthy value4
-          value4 = (seq (get (get (ui.lookup s "menu") "target") "canUndo") (bool true))
-        value4
+        value4 = andThen (lnot (lnot (get (ui.lookup s "menu") "target"))) (fn () -> Value = (seq (get (get (ui.lookup s "menu") "target") "canUndo") (bool true)))
+        andThen (lnot (lnot (get (ui.lookup s "menu") "target"))) (fn () -> Value = (seq (get (get (ui.lookup s "menu") "target") "canUndo") (bool true)))
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
         locals = rootScope
         if truthy (get (lookup context scopeObject locals "menu") "target")
@@ -139,10 +130,8 @@ def view1 -> ui.Entry
       ui.value "name" (str "edit-redo") "icon"
       shortcutText: "Ctrl+Shift+Z"
       enabled:
-        mut value6 = (lnot (lnot (get (ui.lookup s "menu") "target")))
-        if truthy value6
-          value6 = (seq (get (get (ui.lookup s "menu") "target") "canRedo") (bool true))
-        value6
+        value6 = andThen (lnot (lnot (get (ui.lookup s "menu") "target"))) (fn () -> Value = (seq (get (get (ui.lookup s "menu") "target") "canRedo") (bool true)))
+        andThen (lnot (lnot (get (ui.lookup s "menu") "target"))) (fn () -> Value = (seq (get (get (ui.lookup s "menu") "target") "canRedo") (bool true)))
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
         locals = rootScope
         if truthy (get (lookup context scopeObject locals "menu") "target")
@@ -162,9 +151,7 @@ def view1 -> ui.Entry
       ui.value "name" (str "edit-cut") "icon"
       shortcutText: "Ctrl+X"
       enabled:
-        mut value10 = (lnot (get (ui.lookup s "menu") "masked"))
-        if truthy value10
-          value10 = (lnot (lnot (get (ui.lookup s "menu") "target")))
+        value10 = andThen (lnot (get (ui.lookup s "menu") "masked")) (fn () -> Value = (lnot (lnot (get (ui.lookup s "menu") "target"))))
         mut value9 = value10
         if truthy value9
           value11 = orDefault (get (get (ui.lookup s "menu") "target") "selectedText") (str "")
@@ -176,9 +163,7 @@ def view1 -> ui.Entry
       ui.value "name" (str "edit-copy") "icon"
       shortcutText: "Ctrl+C"
       enabled:
-        mut value15 = (lnot (get (ui.lookup s "menu") "masked"))
-        if truthy value15
-          value15 = (lnot (lnot (get (ui.lookup s "menu") "target")))
+        value15 = andThen (lnot (get (ui.lookup s "menu") "masked")) (fn () -> Value = (lnot (lnot (get (ui.lookup s "menu") "target"))))
         mut value14 = value15
         if truthy value14
           value16 = orDefault (get (get (ui.lookup s "menu") "target") "selectedText") (str "")
@@ -187,10 +172,8 @@ def view1 -> ui.Entry
       ui.on "triggered" MacMenuItem_triggered2
     MacMenuItem
       visible:
-        mut value19 = (get (ui.lookup s "menu") "readOnly")
-        if not (truthy value19)
-          value19 = (sne (get (ui.lookup s "menu") "copyAllValue") (str ""))
-        value19
+        value19 = orElse (get (ui.lookup s "menu") "readOnly") (fn () -> Value = (sne (get (ui.lookup s "menu") "copyAllValue") (str "")))
+        orElse (get (ui.lookup s "menu") "readOnly") (fn () -> Value = (sne (get (ui.lookup s "menu") "copyAllValue") (str "")))
       height:
         value20 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
         value20
@@ -199,24 +182,22 @@ def view1 -> ui.Entry
       enabled:
         mut value21 = (get (ui.lookup s "menu") "copyAllValue")
         if not (truthy value21)
-          mut value22 = undefined
-          if truthy (get (ui.lookup s "menu") "target")
+          value22 = if truthy (get (ui.lookup s "menu") "target")
             value23 = orDefault (get (get (ui.lookup s "menu") "target") "text") (str "")
-            value22 = value23
+            value23
           else
-            value22 = (str "")
+            (str "")
           value21 = value22
         (sne value21 (str ""))
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
         locals = rootScope
         mut value24 = (get (lookup context scopeObject locals "menu") "copyAllValue")
         if not (truthy value24)
-          mut value25 = undefined
-          if truthy (get (lookup context scopeObject locals "menu") "target")
+          value25 = if truthy (get (lookup context scopeObject locals "menu") "target")
             value26 = orDefault (get (get (lookup context scopeObject locals "menu") "target") "text") (str "")
-            value25 = value26
+            value26
           else
-            value25 = (str "")
+            (str "")
           value24 = value25
         obj_put locals "val" value24
         call_method (lookup context scopeObject locals "menu") "copyText" [(lookup context scopeObject locals "val"), (str "Copied.")]
@@ -230,10 +211,8 @@ def view1 -> ui.Entry
       ui.value "name" (str "edit-paste") "icon"
       shortcutText: "Ctrl+V"
       enabled:
-        mut value28 = (lnot (lnot (get (ui.lookup s "menu") "target")))
-        if truthy value28
-          value28 = (seq (get (get (ui.lookup s "menu") "target") "canPaste") (bool true))
-        value28
+        value28 = andThen (lnot (lnot (get (ui.lookup s "menu") "target"))) (fn () -> Value = (seq (get (get (ui.lookup s "menu") "target") "canPaste") (bool true)))
+        andThen (lnot (lnot (get (ui.lookup s "menu") "target"))) (fn () -> Value = (seq (get (get (ui.lookup s "menu") "target") "canPaste") (bool true)))
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
         locals = rootScope
         if truthy (get (lookup context scopeObject locals "menu") "target")
@@ -271,12 +250,8 @@ def view1 -> ui.Entry
       ui.value "name" (str "internet-web-browser|globe") "icon"
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
         locals = rootScope
-        mut value35 = (get (lookup context scopeObject locals "menu") "win")
-        if truthy value35
-          value35 = (get (get (lookup context scopeObject locals "menu") "win") "lt")
-        mut value34 = value35
-        if truthy value34
-          value34 = (get (lookup context scopeObject locals "menu") "openUrl")
+        value35 = andThen (get (lookup context scopeObject locals "menu") "win") (fn () -> Value = (get (get (lookup context scopeObject locals "menu") "win") "lt"))
+        value34 = andThen (value35) (fn () -> Value = (get (lookup context scopeObject locals "menu") "openUrl"))
         if truthy value34
           call_method (get (get (lookup context scopeObject locals "menu") "win") "lt") "openUrl" [(get (lookup context scopeObject locals "menu") "openUrl")]
         undefined
@@ -286,9 +261,7 @@ def view1 -> ui.Entry
       ui.value "name" (str "edit-select-all") "icon"
       shortcutText: "Ctrl+A"
       enabled:
-        mut value37 = (lnot (get (ui.lookup s "menu") "masked"))
-        if truthy value37
-          value37 = (lnot (lnot (get (ui.lookup s "menu") "target")))
+        value37 = andThen (lnot (get (ui.lookup s "menu") "masked")) (fn () -> Value = (lnot (lnot (get (ui.lookup s "menu") "target"))))
         mut value36 = value37
         if truthy value36
           value38 = orDefault (get (get (ui.lookup s "menu") "target") "text") (str "")

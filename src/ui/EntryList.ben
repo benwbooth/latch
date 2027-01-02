@@ -19,17 +19,9 @@ pub def avatarColor context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   value0 = orDefault (lookup context scopeObject locals "title") (str "L")
   obj_put locals "s" value0
   obj_put locals "i" (num 0.0)
-  mut value1 = true
-  while true
-    if not value1
-      value2 = num (to_num (lookup context scopeObject locals "i"))
-      value3 = add value2 (num 1.0)
-      assign context scopeObject locals "i" value3
-      value2
-    value1 = false
-    if not (truthy (lt (lookup context scopeObject locals "i") (get (lookup context scopeObject locals "s") "length")))
-      break
+  while truthy (lt (lookup context scopeObject locals "i") (get (lookup context scopeObject locals "s") "length"))
     assign context scopeObject locals "h" (bor (add (sub (shl (lookup context scopeObject locals "h") (num 5.0)) (lookup context scopeObject locals "h")) (call_method (lookup context scopeObject locals "s") "charCodeAt" [(lookup context scopeObject locals "i")])) (num 0.0))
+    assign context scopeObject locals "i" (add (num (to_num (lookup context scopeObject locals "i"))) (num 1.0))
   return (get_idx (lookup context scopeObject locals "palette") (mod (call_method (lookup context scopeObject locals "Math") "abs" [(lookup context scopeObject locals "h")]) (get (lookup context scopeObject locals "palette") "length")))
   undefined
 

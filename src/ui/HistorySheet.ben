@@ -26,8 +26,7 @@ pub def Rectangle_value_height context:i64 scopeObject:i64 -> Value
 
 pub def Rectangle_value_color context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value1 = if truthy (seq (get (lookup context scopeObject locals "history") "selectedVersion") (lookup context scopeObject locals "index")) then (get (lookup context scopeObject locals "Theme") "accent") else (get (lookup context scopeObject locals "Theme") "field")
-  value1
+  if truthy (seq (get (lookup context scopeObject locals "history") "selectedVersion") (lookup context scopeObject locals "index")) then (get (lookup context scopeObject locals "Theme") "accent") else (get (lookup context scopeObject locals "Theme") "field")
 
 pub def versionText_value_width context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -35,13 +34,11 @@ pub def versionText_value_width context:i64 scopeObject:i64 -> Value
 
 pub def GLabel_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value2 = orDefault (get (lookup context scopeObject locals "modelData") "modified") (str "Previous version")
-  value2
+  orDefault (get (lookup context scopeObject locals "modelData") "modified") (str "Previous version")
 
 pub def GLabel_value_text2 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value3 = orDefault (get (lookup context scopeObject locals "modelData") "title") (str "Untitled")
-  value3
+  orDefault (get (lookup context scopeObject locals "modelData") "title") (str "Untitled")
 
 pub def buildRectangle_delegate buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
@@ -95,8 +92,7 @@ pub def reveal_value_visible context:i64 scopeObject:i64 -> Value
 
 pub def reveal_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value5 = if truthy (get_idx (get (lookup context scopeObject locals "history") "revealed") (lookup context scopeObject locals "index")) then (str "Hide") else (str "Show")
-  value5
+  if truthy (get_idx (get (lookup context scopeObject locals "history") "revealed") (lookup context scopeObject locals "index")) then (str "Hide") else (str "Show")
 
 pub def reveal_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -122,8 +118,7 @@ pub def histVal_value_text context:i64 scopeObject:i64 -> Value
   if truthy value8
     (str "••••••••••••")
   else
-    value10 = orDefault (get (lookup context scopeObject locals "modelData") "value") (str "(empty)")
-    value10
+    orDefault (get (lookup context scopeObject locals "modelData") "value") (str "(empty)")
 
 pub def TapHandler_tapped context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -145,8 +140,7 @@ pub def histMenu_value_copyAllLabel context:i64 scopeObject:i64 -> Value
 
 pub def histMenu_value_copyAllValue context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value12 = orDefault (get (lookup context scopeObject locals "modelData") "value") (str "")
-  value12
+  orDefault (get (lookup context scopeObject locals "modelData") "value") (str "")
 
 pub def buildRectangle_delegate2 buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view2
@@ -228,8 +222,7 @@ pub def history_value_versions context:i64 scopeObject:i64 -> Value
 
 pub def history_value_version context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value16 = objectOrEmpty (get_idx (lookup context scopeObject locals "versions") (lookup context scopeObject locals "selectedVersion"))
-  value16
+  objectOrEmpty (get_idx (lookup context scopeObject locals "versions") (lookup context scopeObject locals "selectedVersion"))
 
 pub def history_value_fields context:i64 scopeObject:i64 -> Value
   locals = rootScope

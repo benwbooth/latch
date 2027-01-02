@@ -21,8 +21,7 @@ def view1 -> ui.Entry
     ui.defaultProperty "body"
     label: ""
     width:
-      value1 = if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 400.0)
-      value1
+      if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 400.0)
     height:
       (add (get (ui.lookup s "innerCol") "implicitHeight") (num 20.0))
     radius:
@@ -208,8 +207,7 @@ def view2 -> ui.Entry
         @id cfVal
         width: get (ui.lookup s "parent") "width"
         text:
-          value22 = if truthy (get (ui.lookup s "modelData") "protected") then (str "••••••••") else (get (ui.lookup s "modelData") "value")
-          value22
+          if truthy (get (ui.lookup s "modelData") "protected") then (str "••••••••") else (get (ui.lookup s "modelData") "value")
         textFormat: get (ui.lookup s "TextEdit") "PlainText"
         readOnly: true
         selectByMouse: lnot (get (ui.lookup s "modelData") "protected")
@@ -239,8 +237,7 @@ def view2 -> ui.Entry
           copyAllLabel:
             (add (str "Copy ") (get (ui.lookup s "modelData") "key"))
           copyAllValue:
-            value23 = orDefault (get (ui.lookup s "modelData") "value") (str "")
-            value23
+            orDefault (get (ui.lookup s "modelData") "value") (str "")
     GButton
       @id cfCopy
       anchors.right: get (ui.lookup s "parent") "right"
@@ -296,13 +293,11 @@ pub def Timer_triggered context:i64 scopeObject:i64 arguments:Array[Value] -> Va
 
 pub def titleLbl_anchors_right context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value32 = if truthy (get (lookup context scopeObject locals "favStar") "visible") then (get (lookup context scopeObject locals "favStar") "left") else (get (lookup context scopeObject locals "parent") "right")
-  value32
+  if truthy (get (lookup context scopeObject locals "favStar") "visible") then (get (lookup context scopeObject locals "favStar") "left") else (get (lookup context scopeObject locals "parent") "right")
 
 pub def titleLbl_anchors_rightMargin context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value33 = if truthy (get (lookup context scopeObject locals "favStar") "visible") then (num 6.0) else (num 0.0)
-  value33
+  if truthy (get (lookup context scopeObject locals "favStar") "visible") then (num 6.0) else (num 0.0)
 
 pub def GLabel_textCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
@@ -346,8 +341,7 @@ pub def pwMenu_iconUrlCallback context:i64 scopeObject:i64 parentEnv:Arc[Object]
 
 pub def MacMenuItem_icon_name context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value54 = if truthy (get (lookup context scopeObject locals "ed") "showPassword") then (str "view-hidden|password-show-off") else (str "view-visible|password-show-on")
-  value54
+  if truthy (get (lookup context scopeObject locals "ed") "showPassword") then (str "view-hidden|password-show-off") else (str "view-visible|password-show-on")
 
 pub def totpLbl_font_pixelSize context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -492,8 +486,7 @@ def view4 -> ui.Entry
                   ui.bind "right" titleLbl_anchors_right "anchors"
                   ui.bind "rightMargin" titleLbl_anchors_rightMargin "anchors"
                   text:
-                    value34 = if truthy (get (ui.lookup s "ed") "entry") then (get (get (ui.lookup s "ed") "entry") "title") else (str "")
-                    value34
+                    if truthy (get (ui.lookup s "ed") "entry") then (get (get (ui.lookup s "ed") "entry") "title") else (str "")
                   font.pixelSize: get (ui.lookup s "Theme") "large"
                   ui.value "bold" (bool true) "font"
                   wrapMode: get (ui.lookup s "Text") "Wrap"
@@ -552,8 +545,7 @@ def view4 -> ui.Entry
                 tint: get (ui.lookup s "Theme") "danger"
                 tip:
                   value39 = andThen (get (ui.lookup s "ed") "entry") (fn () -> Value = (get (get (ui.lookup s "ed") "entry") "in_recycle_bin"))
-                  value40 = if truthy value39 then (str "Delete permanently (Del)") else (str "Move to Recycle Bin (Del)")
-                  value40
+                  if truthy value39 then (str "Delete permanently (Del)") else (str "Move to Recycle Bin (Del)")
                 ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "win") "deleteEntry" [(get (ui.lookup s "ed") "entry"), (bool false)]))
           EntryDetail.FieldCard
             visible:
@@ -571,8 +563,7 @@ def view4 -> ui.Entry
                 ui.value "rightMargin" (num 8.0) "anchors"
                 anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
                 text:
-                  value42 = if truthy (get (ui.lookup s "ed") "entry") then (get (get (ui.lookup s "ed") "entry") "username") else (str "")
-                  value42
+                  if truthy (get (ui.lookup s "ed") "entry") then (get (get (ui.lookup s "ed") "entry") "username") else (str "")
                 textFormat: get (ui.lookup s "TextEdit") "PlainText"
                 readOnly: true
                 selectByMouse: true
@@ -639,8 +630,7 @@ def view4 -> ui.Entry
                   if truthy (lnot (get (ui.lookup s "ed") "entry"))
                     (str "")
                   else
-                    value44 = if truthy (get (ui.lookup s "ed") "showPassword") then (get (get (ui.lookup s "ed") "entry") "password") else (str "••••••••••••••••")
-                    value44
+                    if truthy (get (ui.lookup s "ed") "showPassword") then (get (get (ui.lookup s "ed") "entry") "password") else (str "••••••••••••••••")
                 @attached Keys
                   ui.on "pressed" pwLbl_pressed
                 TapHandler
@@ -662,8 +652,7 @@ def view4 -> ui.Entry
                       value49 = andThen (get (ui.lookup s "ed") "showPassword") (fn () -> Value = (sne (get (ui.lookup s "pwLbl") "selectedText") (str "")))
                       andThen (get (ui.lookup s "ed") "showPassword") (fn () -> Value = (sne (get (ui.lookup s "pwLbl") "selectedText") (str "")))
                     height:
-                      value50 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-                      value50
+                      if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
                     text: "Copy Selection"
                     ui.value "name" (str "edit-copy") "icon"
                     shortcutText: "Ctrl+C"
@@ -687,8 +676,7 @@ def view4 -> ui.Entry
                       undefined
                   MacMenuItem
                     text:
-                      value53 = if truthy (get (ui.lookup s "ed") "showPassword") then (str "Hide Password") else (str "Reveal Password")
-                      value53
+                      if truthy (get (ui.lookup s "ed") "showPassword") then (str "Hide Password") else (str "Reveal Password")
                     ui.bind "name" MacMenuItem_icon_name "icon"
                     ui.action "triggered" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ed") "showPassword" (lnot (get (ui.lookup s "ed") "showPassword"))))
                   ui.leaf "MacMenuSeparator"
@@ -713,13 +701,11 @@ def view4 -> ui.Entry
                   MacMenuSeparator
                     visible: get (ui.lookup s "ed") "showPassword"
                     height:
-                      value56 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-                      value56
+                      if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
                   MacMenuItem
                     visible: get (ui.lookup s "ed") "showPassword"
                     height:
-                      value57 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-                      value57
+                      if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
                     text: "Select All"
                     ui.value "name" (str "edit-select-all") "icon"
                     shortcutText: "Ctrl+A"
@@ -737,11 +723,9 @@ def view4 -> ui.Entry
                   width: 28.0
                   height: 28.0
                   iconName:
-                    value58 = if truthy (get (ui.lookup s "ed") "showPassword") then (str "view-hidden|password-show-off") else (str "view-visible|password-show-on")
-                    value58
+                    if truthy (get (ui.lookup s "ed") "showPassword") then (str "view-hidden|password-show-off") else (str "view-visible|password-show-on")
                   tip:
-                    value59 = if truthy (get (ui.lookup s "ed") "showPassword") then (str "Hide password") else (str "Reveal password")
-                    value59
+                    if truthy (get (ui.lookup s "ed") "showPassword") then (str "Hide password") else (str "Reveal password")
                   ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ed") "showPassword" (lnot (get (ui.lookup s "ed") "showPassword"))))
                 GButton
                   width: 28.0
@@ -885,8 +869,7 @@ def view4 -> ui.Entry
                     height: get (ui.lookup s "parent") "height"
                     radius: 2.0
                     color:
-                      value86 = if truthy (lt (ui.lookup s "frac") (num 0.2)) then (get (ui.lookup s "Theme") "danger") else (get (ui.lookup s "Theme") "accent")
-                      value86
+                      if truthy (lt (ui.lookup s "frac") (num 0.2)) then (get (ui.lookup s "Theme") "danger") else (get (ui.lookup s "Theme") "accent")
               GButton
                 @id copyTotpBtn
                 anchors.right: get (ui.lookup s "parent") "right"
@@ -920,8 +903,7 @@ def view4 -> ui.Entry
                 ui.value "rightMargin" (num 8.0) "anchors"
                 anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
                 text:
-                  value91 = if truthy (get (ui.lookup s "ed") "entry") then (get (get (ui.lookup s "ed") "entry") "url") else (str "")
-                  value91
+                  if truthy (get (ui.lookup s "ed") "entry") then (get (get (ui.lookup s "ed") "entry") "url") else (str "")
                 textFormat: get (ui.lookup s "TextEdit") "PlainText"
                 readOnly: true
                 selectByMouse: true
@@ -946,8 +928,7 @@ def view4 -> ui.Entry
                   win: get (ui.lookup s "ed") "win"
                   copyAllLabel: "Copy URL"
                   openUrl:
-                    value92 = if truthy (get (ui.lookup s "ed") "entry") then (get (get (ui.lookup s "ed") "entry") "url") else (str "")
-                    value92
+                    if truthy (get (ui.lookup s "ed") "entry") then (get (get (ui.lookup s "ed") "entry") "url") else (str "")
               Row
                 @id urlBtns
                 anchors.right: get (ui.lookup s "parent") "right"
@@ -988,8 +969,7 @@ def view4 -> ui.Entry
                 anchors.top: get (ui.lookup s "parent") "top"
                 ui.value "topMargin" (num 2.0) "anchors"
                 text:
-                  value94 = if truthy (get (ui.lookup s "ed") "entry") then (get (get (ui.lookup s "ed") "entry") "notes") else (str "")
-                  value94
+                  if truthy (get (ui.lookup s "ed") "entry") then (get (get (ui.lookup s "ed") "entry") "notes") else (str "")
                 textFormat: get (ui.lookup s "TextEdit") "PlainText"
                 readOnly: true
                 selectByMouse: true
@@ -1024,15 +1004,13 @@ def view4 -> ui.Entry
                 height: 28.0
                 iconName: "edit-copy"
                 tip:
-                  value99 = if truthy (sne (get (ui.lookup s "notesView") "selectedText") (str "")) then (str "Copy selected notes") else (str "Copy notes")
-                  value99
+                  if truthy (sne (get (ui.lookup s "notesView") "selectedText") (str "")) then (str "Copy selected notes") else (str "Copy notes")
                 ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
                   locals = rootScope
                   value100 = if truthy (sne (get (lookup context scopeObject locals "notesView") "selectedText") (str ""))
                     (get (lookup context scopeObject locals "notesView") "selectedText")
                   else
-                    value101 = if truthy (get (lookup context scopeObject locals "ed") "entry") then (get (get (lookup context scopeObject locals "ed") "entry") "notes") else (str "")
-                    value101
+                    if truthy (get (lookup context scopeObject locals "ed") "entry") then (get (get (lookup context scopeObject locals "ed") "entry") "notes") else (str "")
                   obj_put locals "chunk" value100
                   if truthy (sne (lookup context scopeObject locals "chunk") (str ""))
                     call_method (get (lookup context scopeObject locals "win") "lt") "copySecret" [(lookup context scopeObject locals "chunk"), (bool true)]
@@ -1050,8 +1028,7 @@ def view4 -> ui.Entry
             Repeater
               model:
                 if truthy (get (ui.lookup s "ed") "entry")
-                  value106 = orElse (get (get (ui.lookup s "ed") "entry") "custom_fields") (fn () -> Value = (arr []))
-                  value106
+                  orElse (get (get (ui.lookup s "ed") "entry") "custom_fields") (fn () -> Value = (arr []))
                 else
                   (arr [])
               ui.delegate "delegate" "Item" buildItem_delegate
@@ -1067,8 +1044,7 @@ def view4 -> ui.Entry
             Repeater
               model:
                 if truthy (get (ui.lookup s "ed") "entry")
-                  value110 = orElse (get (get (ui.lookup s "ed") "entry") "tags") (fn () -> Value = (arr []))
-                  value110
+                  orElse (get (get (ui.lookup s "ed") "entry") "tags") (fn () -> Value = (arr []))
                 else
                   (arr [])
               ui.delegate "delegate" "Rectangle" buildRectangle_delegate
@@ -1125,8 +1101,7 @@ def view4 -> ui.Entry
                 (sub (get (ui.lookup s "parent") "width") (num 170.0))
               anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
               text:
-                value116 = if truthy (get (ui.lookup s "ed") "draftUuid") then (str "Edit Item") else (str "New Item")
-                value116
+                if truthy (get (ui.lookup s "ed") "draftUuid") then (str "Edit Item") else (str "New Item")
               font.pixelSize: get (ui.lookup s "Theme") "large"
               ui.value "bold" (bool true) "font"
             PushButton
@@ -1178,8 +1153,7 @@ def view4 -> ui.Entry
                 font.family: get (ui.lookup s "Theme") "mono"
                 text: get (ui.lookup s "ed") "draftPassword"
                 echoMode:
-                  value117 = if truthy (get (ui.lookup s "ed") "showDraftPassword") then (get (ui.lookup s "TextInput") "Normal") else (get (ui.lookup s "TextInput") "Password")
-                  value117
+                  if truthy (get (ui.lookup s "ed") "showDraftPassword") then (get (ui.lookup s "TextInput") "Normal") else (get (ui.lookup s "TextInput") "Password")
                 passwordCharacter: "*"
                 placeholderText: "Password"
                 ui.action "accepted" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "ed") "saveEdit" []))
@@ -1187,15 +1161,12 @@ def view4 -> ui.Entry
               GButton
                 @id revealDraftBtn
                 text:
-                  value118 = if truthy (get (ui.lookup s "ed") "showDraftPassword") then (str "Hide") else (str "Show")
-                  value118
+                  if truthy (get (ui.lookup s "ed") "showDraftPassword") then (str "Hide") else (str "Show")
                 flat: false
                 iconName:
-                  value119 = if truthy (get (ui.lookup s "ed") "showDraftPassword") then (str "view-hidden|password-show-off") else (str "view-visible|password-show-on")
-                  value119
+                  if truthy (get (ui.lookup s "ed") "showDraftPassword") then (str "view-hidden|password-show-off") else (str "view-visible|password-show-on")
                 tip:
-                  value120 = if truthy (get (ui.lookup s "ed") "showDraftPassword") then (str "Hide password") else (str "Show password")
-                  value120
+                  if truthy (get (ui.lookup s "ed") "showDraftPassword") then (str "Hide password") else (str "Show password")
                 ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "ed") "showDraftPassword" (lnot (get (ui.lookup s "ed") "showDraftPassword"))))
               GButton
                 @id genInlineBtn

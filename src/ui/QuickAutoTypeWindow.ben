@@ -145,8 +145,7 @@ def view1 -> ui.Entry
       if truthy (ui.lookup s "sel")
         (get (ui.lookup s "Theme") "accent")
       else
-        value18 = if truthy (get (ui.lookup s "qma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-        value18
+        if truthy (get (ui.lookup s "qma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
     Row
       anchors.fill: ui.lookup s "parent"
       ui.value "leftMargin" (num 10.0) "anchors"
@@ -159,22 +158,18 @@ def view1 -> ui.Entry
         GLabel
           width: get (ui.lookup s "parent") "width"
           text:
-            value19 = orDefault (get (ui.lookup s "modelData") "title") (str "Untitled")
-            value19
+            orDefault (get (ui.lookup s "modelData") "title") (str "Untitled")
           font.bold: ui.lookup s "sel"
           color:
-            value20 = if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
-            value20
+            if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
         GLabel
           width: get (ui.lookup s "parent") "width"
           text:
             value22 = orElse (get (ui.lookup s "modelData") "username") (fn () -> Value = (get (ui.lookup s "modelData") "url"))
-            value21 = orDefault value22 (str "")
-            value21
+            orDefault value22 (str "")
           font.pixelSize: get (ui.lookup s "Theme") "small"
           color:
-            value23 = if truthy (ui.lookup s "sel") then (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.78)]) else (get (ui.lookup s "Theme") "fgSecondary")
-            value23
+            if truthy (ui.lookup s "sel") then (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.78)]) else (get (ui.lookup s "Theme") "fgSecondary")
       GLabel
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         text:

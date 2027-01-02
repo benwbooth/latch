@@ -92,8 +92,7 @@ def view1 -> ui.Entry
     ui.value "target" (nullValue)
     ui.value "win" (nullValue)
     readOnly:
-      value2 = if truthy (ui.lookup s "target") then (seq (get (ui.lookup s "target") "readOnly") (bool true)) else (bool false)
-      value2
+      if truthy (ui.lookup s "target") then (seq (get (ui.lookup s "target") "readOnly") (bool true)) else (bool false)
     masked: false
     secretCopy: false
     copyAllLabel: "Copy All"
@@ -108,8 +107,7 @@ def view1 -> ui.Entry
     MacMenuItem
       visible: lnot (get (ui.lookup s "menu") "readOnly")
       height:
-        value3 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-        value3
+        if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
       text: "Undo"
       ui.value "name" (str "edit-undo") "icon"
       shortcutText: "Ctrl+Z"
@@ -124,8 +122,7 @@ def view1 -> ui.Entry
     MacMenuItem
       visible: lnot (get (ui.lookup s "menu") "readOnly")
       height:
-        value5 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-        value5
+        if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
       text: "Redo"
       ui.value "name" (str "edit-redo") "icon"
       shortcutText: "Ctrl+Shift+Z"
@@ -140,13 +137,11 @@ def view1 -> ui.Entry
     MacMenuSeparator
       visible: lnot (get (ui.lookup s "menu") "readOnly")
       height:
-        value7 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-        value7
+        if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
     MacMenuItem
       visible: lnot (get (ui.lookup s "menu") "readOnly")
       height:
-        value8 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-        value8
+        if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
       text: "Cut"
       ui.value "name" (str "edit-cut") "icon"
       shortcutText: "Ctrl+X"
@@ -175,16 +170,14 @@ def view1 -> ui.Entry
         value19 = orElse (get (ui.lookup s "menu") "readOnly") (fn () -> Value = (sne (get (ui.lookup s "menu") "copyAllValue") (str "")))
         orElse (get (ui.lookup s "menu") "readOnly") (fn () -> Value = (sne (get (ui.lookup s "menu") "copyAllValue") (str "")))
       height:
-        value20 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-        value20
+        if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
       text: get (ui.lookup s "menu") "copyAllLabel"
       ui.value "name" (str "edit-copy") "icon"
       enabled:
         mut value21 = (get (ui.lookup s "menu") "copyAllValue")
         if not (truthy value21)
           value22 = if truthy (get (ui.lookup s "menu") "target")
-            value23 = orDefault (get (get (ui.lookup s "menu") "target") "text") (str "")
-            value23
+            orDefault (get (get (ui.lookup s "menu") "target") "text") (str "")
           else
             (str "")
           value21 = value22
@@ -194,8 +187,7 @@ def view1 -> ui.Entry
         mut value24 = (get (lookup context scopeObject locals "menu") "copyAllValue")
         if not (truthy value24)
           value25 = if truthy (get (lookup context scopeObject locals "menu") "target")
-            value26 = orDefault (get (get (lookup context scopeObject locals "menu") "target") "text") (str "")
-            value26
+            orDefault (get (get (lookup context scopeObject locals "menu") "target") "text") (str "")
           else
             (str "")
           value24 = value25
@@ -205,8 +197,7 @@ def view1 -> ui.Entry
     MacMenuItem
       visible: lnot (get (ui.lookup s "menu") "readOnly")
       height:
-        value27 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-        value27
+        if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
       text: "Paste"
       ui.value "name" (str "edit-paste") "icon"
       shortcutText: "Ctrl+V"
@@ -221,8 +212,7 @@ def view1 -> ui.Entry
     MacMenuItem
       visible: lnot (get (ui.lookup s "menu") "readOnly")
       height:
-        value29 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-        value29
+        if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
       text: "Delete"
       ui.value "name" (str "edit-delete") "icon"
       enabled:
@@ -239,13 +229,11 @@ def view1 -> ui.Entry
     MacMenuSeparator
       visible: sne (get (ui.lookup s "menu") "openUrl") (str "")
       height:
-        value32 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-        value32
+        if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
     MacMenuItem
       visible: sne (get (ui.lookup s "menu") "openUrl") (str "")
       height:
-        value33 = if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
-        value33
+        if truthy (ui.lookup s "visible") then (ui.lookup s "implicitHeight") else (num 0.0)
       text: "Open in Browser"
       ui.value "name" (str "internet-web-browser|globe") "icon"
       ui.on "triggered" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value

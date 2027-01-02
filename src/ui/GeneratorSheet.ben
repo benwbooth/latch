@@ -370,8 +370,7 @@ def view1 -> ui.Entry
           @readonly sc: int = (num 0.0)
           sc:
             value34 = objectOrEmpty (get (ui.lookup s "gs") "strength")
-            value33 = orDefault (get value34 "score") (num 0.0)
-            value33
+            orDefault (get value34 "score") (num 0.0)
           width:
             (mul (get (ui.lookup s "parent") "width") (call_method (ui.lookup s "Math") "min" [(num 1.0), (div (add (ui.lookup s "sc") (num 1.0)) (num 5.0))]))
           height: get (ui.lookup s "parent") "height"
@@ -380,8 +379,7 @@ def view1 -> ui.Entry
             if truthy (ge (ui.lookup s "sc") (num 3.0))
               (get (ui.lookup s "Theme") "good")
             else
-              value37 = if truthy (seq (ui.lookup s "sc") (num 2.0)) then (str "#ffd60a") else (get (ui.lookup s "Theme") "danger")
-              value37
+              if truthy (seq (ui.lookup s "sc") (num 2.0)) then (str "#ffd60a") else (get (ui.lookup s "Theme") "danger")
       GLabel
         font.pixelSize: get (ui.lookup s "Theme") "small"
         color: get (ui.lookup s "Theme") "fgSecondary"
@@ -714,14 +712,11 @@ def view1 -> ui.Entry
           width:
             (sub (get (ui.lookup s "parent") "width") (num 120.0))
           from:
-            value45 = if truthy (get (ui.lookup s "gs") "isHex") then (num 16.0) else (num 4.0)
-            value45
+            if truthy (get (ui.lookup s "gs") "isHex") then (num 16.0) else (num 4.0)
           to:
-            value46 = if truthy (get (ui.lookup s "gs") "isHex") then (num 128.0) else (num 16.0)
-            value46
+            if truthy (get (ui.lookup s "gs") "isHex") then (num 128.0) else (num 16.0)
           stepSize:
-            value47 = if truthy (get (ui.lookup s "gs") "isHex") then (num 8.0) else (num 1.0)
-            value47
+            if truthy (get (ui.lookup s "gs") "isHex") then (num 8.0) else (num 1.0)
           value: get (ui.lookup s "gs") "pinHexLen"
           ui.on "moved" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
             locals = rootScope

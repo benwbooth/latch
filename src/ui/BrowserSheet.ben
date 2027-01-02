@@ -74,8 +74,7 @@ def view1 -> ui.Entry
           value9 = if truthy (get (ui.lookup s "modelData") "detected") then (str "") else (str " (not found)")
           (add (get (ui.lookup s "modelData") "name") value9)
         color:
-          value10 = if truthy (get (ui.lookup s "modelData") "detected") then (get (ui.lookup s "Theme") "fg") else (get (ui.lookup s "Theme") "fgTertiary")
-          value10
+          if truthy (get (ui.lookup s "modelData") "detected") then (get (ui.lookup s "Theme") "fg") else (get (ui.lookup s "Theme") "fgTertiary")
         elide: get (ui.lookup s "Text") "ElideRight"
       GButton
         flat: false

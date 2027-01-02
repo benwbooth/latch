@@ -28,8 +28,7 @@ pub def GLabel_textCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] ar
 
 pub def keyLabel_font_family context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value5 = if truthy (get (lookup context scopeObject locals "modelData") "trigger") then (get (lookup context scopeObject locals "Theme") "mono") else (get (lookup context scopeObject locals "font") "family")
-  value5
+  if truthy (get (lookup context scopeObject locals "modelData") "trigger") then (get (lookup context scopeObject locals "Theme") "mono") else (get (lookup context scopeObject locals "font") "family")
 
 pub def buildRow_delegate buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
@@ -48,11 +47,9 @@ def view1 -> ui.Entry
     GLabel
       @id keyLabel
       text:
-        value3 = orDefault (get (ui.lookup s "modelData") "trigger") (str "Not set")
-        value3
+        orDefault (get (ui.lookup s "modelData") "trigger") (str "Not set")
       color:
-        value4 = if truthy (get (ui.lookup s "modelData") "trigger") then (get (ui.lookup s "Theme") "fg") else (get (ui.lookup s "Theme") "fgTertiary")
-        value4
+        if truthy (get (ui.lookup s "modelData") "trigger") then (get (ui.lookup s "Theme") "fg") else (get (ui.lookup s "Theme") "fgTertiary")
       ui.bind "family" keyLabel_font_family "font"
 
 pub def PushButton_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
@@ -164,8 +161,7 @@ def view2 -> ui.Entry
           radius: 5.0
           anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
           color:
-            value8 = if truthy (get (ui.lookup s "win") "portalAuthorized") then (get (ui.lookup s "Theme") "good") else (str "#ff9f0a")
-            value8
+            if truthy (get (ui.lookup s "win") "portalAuthorized") then (get (ui.lookup s "Theme") "good") else (str "#ff9f0a")
         Column
           anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
           width:
@@ -173,14 +169,12 @@ def view2 -> ui.Entry
           GLabel
             ui.value "bold" (bool true) "font"
             text:
-              value9 = if truthy (get (ui.lookup s "win") "portalAuthorized") then (str "RemoteDesktop Portal Authorized") else (str "RemoteDesktop Permission Needed")
-              value9
+              if truthy (get (ui.lookup s "win") "portalAuthorized") then (str "RemoteDesktop Portal Authorized") else (str "RemoteDesktop Permission Needed")
           GLabel
             font.pixelSize: get (ui.lookup s "Theme") "caption"
             color: get (ui.lookup s "Theme") "fgSecondary"
             text:
-              value10 = if truthy (get (ui.lookup s "win") "portalAuthorized") then (str "Restore token saved securely in ~/.cache/latch") else (str "Approve once to enable Wayland Auto-Type")
-              value10
+              if truthy (get (ui.lookup s "win") "portalAuthorized") then (str "Restore token saved securely in ~/.cache/latch") else (str "Approve once to enable Wayland Auto-Type")
         GButton
           @id authBtn
           flat: false
@@ -189,8 +183,7 @@ def view2 -> ui.Entry
             if truthy (get (ui.lookup s "ats") "busy")
               (str "Waiting…")
             else
-              value12 = if truthy (get (ui.lookup s "win") "portalAuthorized") then (str "Re-verify") else (str "Authorize…")
-              value12
+              if truthy (get (ui.lookup s "win") "portalAuthorized") then (str "Re-verify") else (str "Authorize…")
           enabled: lnot (get (ui.lookup s "ats") "busy")
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
             locals = rootScope

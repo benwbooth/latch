@@ -120,13 +120,11 @@ pub def Rectangle_value_color context:i64 scopeObject:i64 -> Value
   if truthy (lookup context scopeObject locals "active")
     (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "accent") "r"), (get (get (lookup context scopeObject locals "Theme") "accent") "g"), (get (get (lookup context scopeObject locals "Theme") "accent") "b"), (num 0.16)])
   else
-    value12 = if truthy (get (lookup context scopeObject locals "rm") "containsMouse") then (get (lookup context scopeObject locals "Theme") "hover") else (get (lookup context scopeObject locals "Theme") "field")
-    value12
+    if truthy (get (lookup context scopeObject locals "rm") "containsMouse") then (get (lookup context scopeObject locals "Theme") "hover") else (get (lookup context scopeObject locals "Theme") "field")
 
 pub def Rectangle_border_width context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value13 = if truthy (lookup context scopeObject locals "active") then (num 1.0) else (num 0.0)
-  value13
+  if truthy (lookup context scopeObject locals "active") then (num 1.0) else (num 0.0)
 
 pub def GIcon_value_name context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -134,8 +132,7 @@ pub def GIcon_value_name context:i64 scopeObject:i64 -> Value
 
 pub def GIcon_value_tint context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value14 = if truthy (lookup context scopeObject locals "active") then (get (lookup context scopeObject locals "Theme") "accent") else (get (lookup context scopeObject locals "Theme") "fgSecondary")
-  value14
+  if truthy (lookup context scopeObject locals "active") then (get (lookup context scopeObject locals "Theme") "accent") else (get (lookup context scopeObject locals "Theme") "fgSecondary")
 
 pub def Column_value_width context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -143,13 +140,11 @@ pub def Column_value_width context:i64 scopeObject:i64 -> Value
 
 pub def GLabel_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value15 = orDefault (get (lookup context scopeObject locals "modelData") "name") (str "Vault")
-  value15
+  orDefault (get (lookup context scopeObject locals "modelData") "name") (str "Vault")
 
 pub def GLabel_value_text2 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value16 = orDefault (get (lookup context scopeObject locals "modelData") "path") (str "")
-  value16
+  orDefault (get (lookup context scopeObject locals "modelData") "path") (str "")
 
 pub def buildRectangle_delegate buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
@@ -270,8 +265,7 @@ pub def GLabel_value_text3 context:i64 scopeObject:i64 -> Value
 
 pub def GLabel_value_text4 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value26 = if truthy (get (lookup context scopeObject locals "uv") "compactUnlock") then (get (lookup context scopeObject locals "uv") "vaultPath") else (str "KeePass-compatible vault with native cloud sync")
-  value26
+  if truthy (get (lookup context scopeObject locals "uv") "compactUnlock") then (get (lookup context scopeObject locals "uv") "vaultPath") else (str "KeePass-compatible vault with native cloud sync")
 
 pub def GLabel_value_width context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -317,8 +311,7 @@ pub def GLabel_value_visible context:i64 scopeObject:i64 -> Value
 
 pub def GLabel_value_text5 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value34 = if truthy (seq (get (get (lookup context scopeObject locals "win") "settings") "save_password_in_keyring") (bool true)) then (str "Unlock once with your master password to save it in your login keychain for quick unlock.") else (str "Unlock once with your master password or keyfile to enable quick unlock for this session.")
-  value34
+  if truthy (seq (get (get (lookup context scopeObject locals "win") "settings") "save_password_in_keyring") (bool true)) then (str "Unlock once with your master password to save it in your login keychain for quick unlock.") else (str "Unlock once with your master password or keyfile to enable quick unlock for this session.")
 
 pub def pwField_value_width context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -326,18 +319,15 @@ pub def pwField_value_width context:i64 scopeObject:i64 -> Value
 
 pub def pwField_value_echoMode context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value35 = if truthy (get (lookup context scopeObject locals "uv") "showPass") then (get (lookup context scopeObject locals "TextInput") "Normal") else (get (lookup context scopeObject locals "TextInput") "Password")
-  value35
+  if truthy (get (lookup context scopeObject locals "uv") "showPass") then (get (lookup context scopeObject locals "TextInput") "Normal") else (get (lookup context scopeObject locals "TextInput") "Password")
 
 pub def eyeBtn_value_iconName context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value37 = if truthy (get (lookup context scopeObject locals "uv") "showPass") then (str "view-hidden|password-show-off") else (str "view-visible|password-show-on")
-  value37
+  if truthy (get (lookup context scopeObject locals "uv") "showPass") then (str "view-hidden|password-show-off") else (str "view-visible|password-show-on")
 
 pub def eyeBtn_value_tip context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value38 = if truthy (get (lookup context scopeObject locals "uv") "showPass") then (str "Hide password") else (str "Show password")
-  value38
+  if truthy (get (lookup context scopeObject locals "uv") "showPass") then (str "Hide password") else (str "Show password")
 
 pub def GField_value_width context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -368,8 +358,7 @@ pub def Row_value_visible context:i64 scopeObject:i64 -> Value
 
 pub def unlockBtn_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value43 = if truthy (get (lookup context scopeObject locals "uv") "busy") then (str "Unlocking…") else (str "Unlock")
-  value43
+  if truthy (get (lookup context scopeObject locals "uv") "busy") then (str "Unlocking…") else (str "Unlock")
 
 pub def unlockBtn_value_enabled context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -395,8 +384,7 @@ pub def unlockBtn_enterPressed context:i64 scopeObject:i64 arguments:Array[Value
 
 pub def GButton_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value50 = if truthy (get (lookup context scopeObject locals "uv") "passwordMode") then (str "Use Quick Unlock") else (str "Enter Password")
-  value50
+  if truthy (get (lookup context scopeObject locals "uv") "passwordMode") then (str "Use Quick Unlock") else (str "Enter Password")
 
 pub def GButton_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope

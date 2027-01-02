@@ -129,8 +129,7 @@ pub def deleteEntry context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     nullValue
   else
     value12 = orElse (get_idx (lookup context scopeObject locals "list") (add (lookup context scopeObject locals "i") (num 1.0))) (fn () -> Value = (get_idx (lookup context scopeObject locals "list") (sub (lookup context scopeObject locals "i") (num 1.0))))
-    value11 = orDefault value12 nullValue
-    value11
+    orDefault value12 nullValue
   obj_put locals "next" value10
   onResultStage11 = fn (replyStage11:Call) -> Value
     replyScopeStage11 = childScope locals
@@ -533,19 +532,16 @@ pub def win_value_stateObj context:i64 scopeObject:i64 -> Value
 pub def win_value_vaultName context:i64 scopeObject:i64 -> Value
   locals = rootScope
   value54 = orElse (get (lookup context scopeObject locals "latch") "vaultName") (fn () -> Value = (get (lookup context scopeObject locals "stateObj") "vaultName"))
-  value53 = orDefault value54 (str "")
-  value53
+  orDefault value54 (str "")
 
 pub def win_value_syncStatus context:i64 scopeObject:i64 -> Value
   locals = rootScope
   value56 = orElse (get (lookup context scopeObject locals "latch") "syncStatus") (fn () -> Value = (get (lookup context scopeObject locals "stateObj") "syncStatus"))
-  value55 = orDefault value56 (str "idle")
-  value55
+  orDefault value56 (str "idle")
 
 pub def win_value_groupsTree context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value57 = orDefault (get (lookup context scopeObject locals "stateObj") "groups") nullValue
-  value57
+  orDefault (get (lookup context scopeObject locals "stateObj") "groups") nullValue
 
 pub def win_value_entries context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -559,13 +555,11 @@ pub def win_value_associations context:i64 scopeObject:i64 -> Value
 
 pub def win_value_cloudLink context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value60 = orDefault (get (lookup context scopeObject locals "stateObj") "cloudLink") nullValue
-  value60
+  orDefault (get (lookup context scopeObject locals "stateObj") "cloudLink") nullValue
 
 pub def win_value_settings context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value61 = objectOrEmpty (get (lookup context scopeObject locals "stateObj") "settings")
-  value61
+  objectOrEmpty (get (lookup context scopeObject locals "stateObj") "settings")
 
 pub def win_value_portalAuthorized context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -621,8 +615,7 @@ pub def win_value_filteredEntries context:i64 scopeObject:i64 -> Value
 
 pub def win_value_selectedEntry context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value75 = orDefault (call_method (lookup context scopeObject locals "entries") "find" [(fun "" (fn (invocation:Call) -> Value = (seq (get (arg invocation.args 0) "uuid") (lookup context scopeObject locals "selectedUuid"))))]) nullValue
-  value75
+  orDefault (call_method (lookup context scopeObject locals "entries") "find" [(fun "" (fn (invocation:Call) -> Value = (seq (get (arg invocation.args 0) "uuid") (lookup context scopeObject locals "selectedUuid"))))]) nullValue
 
 pub def win_value_menuModel context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -842,8 +835,7 @@ pub def win_value_flags context:i64 scopeObject:i64 -> Value
 
 pub def win_value_title context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value133 = if truthy (lookup context scopeObject locals "unlocked") then (add (str "Latch — ") (lookup context scopeObject locals "vaultName")) else (str "Latch")
-  value133
+  if truthy (lookup context scopeObject locals "unlocked") then (add (str "Latch — ") (lookup context scopeObject locals "vaultName")) else (str "Latch")
 
 pub def win_closing context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -1043,8 +1035,7 @@ pub def latch_event context:i64 scopeObject:i64 arguments:Array[Value] -> Value
 
 pub def Binding_value_value context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value172 = orDefault (get (get (lookup context scopeObject locals "win") "settings") "appearance") (str "auto")
-  value172
+  orDefault (get (get (lookup context scopeObject locals "win") "settings") "appearance") (str "auto")
 
 pub def shotTimer_triggered context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -1107,8 +1098,7 @@ pub def Shortcut_activated6 context:i64 scopeObject:i64 arguments:Array[Value] -
 
 pub def GLabel_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value180 = if truthy (get (lookup context scopeObject locals "win") "unlocked") then (get (lookup context scopeObject locals "win") "vaultName") else (str "Latch")
-  value180
+  if truthy (get (lookup context scopeObject locals "win") "unlocked") then (get (lookup context scopeObject locals "win") "vaultName") else (str "Latch")
 
 pub def Rectangle_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope

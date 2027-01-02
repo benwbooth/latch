@@ -100,8 +100,7 @@ def view1 -> ui.Entry
       ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "cvs") "close" []))
     PushButton
       text:
-        value4 = if truthy (get (ui.lookup s "cvs") "busy") then (str "Creating…") else (str "Create Vault")
-        value4
+        if truthy (get (ui.lookup s "cvs") "busy") then (str "Creating…") else (str "Create Vault")
       primary: true
       enabled: lnot (get (ui.lookup s "cvs") "busy")
       ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "cvs") "create" []))

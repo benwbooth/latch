@@ -175,8 +175,7 @@ def view1 -> ui.Entry
       if truthy (ui.lookup s "sel")
         (get (ui.lookup s "Theme") "accent")
       else
-        value20 = if truthy (get (ui.lookup s "rma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-        value20
+        if truthy (get (ui.lookup s "rma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
     Row
       anchors.fill: ui.lookup s "parent"
       ui.value "leftMargin" (num 8.0) "anchors"
@@ -189,8 +188,7 @@ def view1 -> ui.Entry
           value21 = if truthy (seq (get (ui.lookup s "modelData") "backend") (str "hearth-google")) then (str "folder-gdrive|folder-cloud") else (str "folder-cloud")
           (call_method (ui.lookup s "Theme") "glyph" [value21])
         tint:
-          value22 = if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fgSecondary")
-          value22
+          if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fgSecondary")
       GLabel
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         text:
@@ -198,8 +196,7 @@ def view1 -> ui.Entry
           orElse (get (ui.lookup s "modelData") "display_name") (fn () -> Value = (get (ui.lookup s "modelData") "name"))
         font.bold: ui.lookup s "sel"
         color:
-          value24 = if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
-          value24
+          if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
       GLabel
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         text:
@@ -207,8 +204,7 @@ def view1 -> ui.Entry
           orElse (get (ui.lookup s "modelData") "summary") (fn () -> Value = (get (ui.lookup s "modelData") "type"))
         font.pixelSize: get (ui.lookup s "Theme") "caption"
         color:
-          value26 = if truthy (ui.lookup s "sel") then (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.78)]) else (get (ui.lookup s "Theme") "fgTertiary")
-          value26
+          if truthy (ui.lookup s "sel") then (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.78)]) else (get (ui.lookup s "Theme") "fgTertiary")
     MouseArea
       @id rma
       anchors.fill: ui.lookup s "parent"
@@ -233,8 +229,7 @@ def view2 -> ui.Entry
       if truthy (ui.lookup s "sel")
         (get (ui.lookup s "Theme") "accent")
       else
-        value29 = if truthy (get (ui.lookup s "ima") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-        value29
+        if truthy (get (ui.lookup s "ima") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
     Row
       anchors.fill: ui.lookup s "parent"
       ui.value "leftMargin" (num 8.0) "anchors"
@@ -247,14 +242,12 @@ def view2 -> ui.Entry
           value30 = if truthy (get (ui.lookup s "modelData") "is_dir") then (str "folder") else (str "document-encrypted|dialog-password")
           (call_method (ui.lookup s "Theme") "glyph" [value30])
         tint:
-          value31 = if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fgSecondary")
-          value31
+          if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fgSecondary")
       GLabel
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         text: get (ui.lookup s "modelData") "name"
         color:
-          value32 = if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
-          value32
+          if truthy (ui.lookup s "sel") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
     MouseArea
       @id ima
       anchors.fill: ui.lookup s "parent"
@@ -362,8 +355,7 @@ def view3 -> ui.Entry
     error: ""
     syncOnSave: true
     title:
-      value33 = if truthy (ui.lookup s "pullMode") then (str "Open Vault from Cloud") else (str "Cloud Sync (Hearth Hub · rclone)")
-      value33
+      if truthy (ui.lookup s "pullMode") then (str "Open Vault from Cloud") else (str "Cloud Sync (Hearth Hub · rclone)")
     width:
       value34 = if truthy (ui.lookup s "parent") then (sub (get (ui.lookup s "parent") "width") (num 40.0)) else (num 620.0)
       (call_method (ui.lookup s "Math") "min" [value34, (call_method (ui.lookup s "Math") "round" [(mul (num 580.0) (get (ui.lookup s "Theme") "pt"))])])
@@ -387,8 +379,7 @@ def view3 -> ui.Entry
         if truthy (get (ui.lookup s "cs") "syncing")
           (str "Syncing…")
         else
-          value38 = if truthy (get (ui.lookup s "cs") "pullMode") then (str "Download & Open") else (str "Link & Sync Now")
-          value38
+          if truthy (get (ui.lookup s "cs") "pullMode") then (str "Download & Open") else (str "Link & Sync Now")
       primary: true
       enabled:
         value40 = andThen (lnot (get (ui.lookup s "cs") "syncing")) (fn () -> Value = (sne (get (ui.lookup s "cs") "selectedRemote") (str "")))
@@ -416,8 +407,7 @@ def view3 -> ui.Entry
       color: get (ui.lookup s "Theme") "fgSecondary"
       font.pixelSize: get (ui.lookup s "Theme") "small"
       text:
-        value47 = if truthy (get (ui.lookup s "cs") "pullMode") then (str "Pick a cloud drive from Hearth Hub (rclone) and select a .kdbx file. Latch downloads it locally and keeps it synced with entry-level KDBX merging.") else (str "Your encrypted .kdbx vault syncs directly through Hearth Hub's rclone cloud drives (Google Drive, OneDrive, Dropbox, S3, SFTP, WebDAV…). Conflicts merge cleanly at the entry level.")
-        value47
+        if truthy (get (ui.lookup s "cs") "pullMode") then (str "Pick a cloud drive from Hearth Hub (rclone) and select a .kdbx file. Latch downloads it locally and keeps it synced with entry-level KDBX merging.") else (str "Your encrypted .kdbx vault syncs directly through Hearth Hub's rclone cloud drives (Google Drive, OneDrive, Dropbox, S3, SFTP, WebDAV…). Conflicts merge cleanly at the entry level.")
     Row
       width: get (ui.lookup s "parent") "width"
       spacing: 8.0
@@ -425,11 +415,9 @@ def view3 -> ui.Entry
         flat: false
         iconName: "list-add"
         text:
-          value48 = if truthy (get (ui.lookup s "cs") "hearthAvailable") then (str "Add Cloud Drive in Hearth…") else (str "Refresh rclone Remotes")
-          value48
+          if truthy (get (ui.lookup s "cs") "hearthAvailable") then (str "Add Cloud Drive in Hearth…") else (str "Refresh rclone Remotes")
         tip:
-          value49 = if truthy (get (ui.lookup s "cs") "hearthAvailable") then (str "Opens Hearth Settings › Accounts › Cloud Drives") else (str "Re-scan rclone.conf remotes")
-          value49
+          if truthy (get (ui.lookup s "cs") "hearthAvailable") then (str "Opens Hearth Settings › Accounts › Cloud Drives") else (str "Re-scan rclone.conf remotes")
         ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
           locals = rootScope
           if truthy (get (lookup context scopeObject locals "cs") "hearthAvailable")
@@ -470,8 +458,7 @@ def view3 -> ui.Entry
       Rectangle
         width: get (ui.lookup s "parent") "width"
         height:
-          value53 = if truthy (seq (get (get (ui.lookup s "cs") "remotes") "length") (num 0.0)) then (num 54.0) else (call_method (ui.lookup s "Math") "min" [(num 116.0), (add (mul (get (get (ui.lookup s "cs") "remotes") "length") (num 36.0)) (num 8.0))])
-          value53
+          if truthy (seq (get (get (ui.lookup s "cs") "remotes") "length") (num 0.0)) then (num 54.0) else (call_method (ui.lookup s "Math") "min" [(num 116.0), (add (mul (get (get (ui.lookup s "cs") "remotes") "length") (num 36.0)) (num 8.0))])
         radius: get (ui.lookup s "Theme") "radius"
         color: get (ui.lookup s "Theme") "field"
         ui.value "width" (num 1.0) "border"
@@ -483,8 +470,7 @@ def view3 -> ui.Entry
           color: get (ui.lookup s "Theme") "fgSecondary"
           font.pixelSize: get (ui.lookup s "Theme") "small"
           text:
-            value54 = if truthy (get (ui.lookup s "cs") "rcloneAvailable") then (str "No cloud drives found yet. Add Google Drive or an rclone drive in Hearth Settings › Accounts.") else (str "rclone is not installed on PATH.")
-            value54
+            if truthy (get (ui.lookup s "cs") "rcloneAvailable") then (str "No cloud drives found yet. Add Google Drive or an rclone drive in Hearth Settings › Accounts.") else (str "rclone is not installed on PATH.")
         ListView
           visible:
             (gt (get (get (ui.lookup s "cs") "remotes") "length") (num 0.0))

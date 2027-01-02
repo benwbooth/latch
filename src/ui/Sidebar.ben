@@ -17,8 +17,7 @@ pub def Row_anchors_leftMargin context:i64 scopeObject:i64 -> Value
 
 pub def GLabel_font_weight context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value5 = if truthy (get (lookup context scopeObject locals "nr") "active") then (get (lookup context scopeObject locals "Font") "DemiBold") else (get (lookup context scopeObject locals "Font") "Normal")
-  value5
+  if truthy (get (lookup context scopeObject locals "nr") "active") then (get (lookup context scopeObject locals "Font") "DemiBold") else (get (lookup context scopeObject locals "Font") "Normal")
 
 pub def buildSidebarNavRow_NavRow buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
@@ -42,16 +41,14 @@ def view1 -> ui.Entry
     accentDot: false
     dotColor: get (ui.lookup s "Theme") "accent"
     width:
-      value0 = if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 200.0)
-      value0
+      if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 200.0)
     height: get (ui.lookup s "Theme") "sidebarRow"
     radius: get (ui.lookup s "Theme") "radius"
     color:
       if truthy (ui.lookup s "active")
         (get (ui.lookup s "Theme") "accent")
       else
-        value2 = if truthy (get (ui.lookup s "ma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-        value2
+        if truthy (get (ui.lookup s "ma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
     Row
       anchors.fill: ui.lookup s "parent"
       ui.bind "leftMargin" Row_anchors_leftMargin "anchors"
@@ -63,16 +60,14 @@ def view1 -> ui.Entry
         name:
           (call_method (ui.lookup s "Theme") "glyph" [(get (ui.lookup s "nr") "icon")])
         tint:
-          value3 = if truthy (get (ui.lookup s "nr") "active") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fgSecondary")
-          value3
+          if truthy (get (ui.lookup s "nr") "active") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fgSecondary")
       GLabel
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         width:
           (sub (get (ui.lookup s "parent") "width") (num 48.0))
         text: get (ui.lookup s "nr") "label"
         color:
-          value4 = if truthy (get (ui.lookup s "nr") "active") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
-          value4
+          if truthy (get (ui.lookup s "nr") "active") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
         ui.bind "weight" GLabel_font_weight "font"
       GLabel
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
@@ -82,8 +77,7 @@ def view1 -> ui.Entry
           (invoke context scopeObject locals "String" [(get (lookup context scopeObject locals "nr") "count")])
         font.pixelSize: get (ui.lookup s "Theme") "small"
         color:
-          value6 = if truthy (get (ui.lookup s "nr") "active") then (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.8)]) else (get (ui.lookup s "Theme") "fgTertiary")
-          value6
+          if truthy (get (ui.lookup s "nr") "active") then (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.8)]) else (get (ui.lookup s "Theme") "fgTertiary")
     MouseArea
       @id ma
       anchors.fill: ui.lookup s "parent"
@@ -99,8 +93,7 @@ def view2 -> ui.Entry
     @property modelData: var = (undefined)
     width: get (ui.lookup s "glist") "width"
     icon:
-      value7 = if truthy (get (ui.lookup s "modelData") "isRecycle") then (str "user-trash") else (str "folder")
-      value7
+      if truthy (get (ui.lookup s "modelData") "isRecycle") then (str "user-trash") else (str "folder")
     label: get (ui.lookup s "modelData") "name"
     count: get (ui.lookup s "modelData") "count"
     indent: get (ui.lookup s "modelData") "depth"
@@ -326,13 +319,10 @@ def view3 -> ui.Entry
                 if truthy (seq (get (ui.lookup s "win") "syncStatus") (str "error"))
                   (get (ui.lookup s "Theme") "danger")
                 else
-                  mut value22 = undefined
                   if truthy (seq (get (ui.lookup s "win") "syncStatus") (str "syncing"))
-                    value22 = (get (ui.lookup s "Theme") "accent")
+                    (get (ui.lookup s "Theme") "accent")
                   else
-                    value23 = if truthy (get (ui.lookup s "win") "cloudLink") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
-                    value22 = value23
-                  value22
+                    if truthy (get (ui.lookup s "win") "cloudLink") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
             GLabel
               anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
               width:
@@ -359,13 +349,10 @@ def view3 -> ui.Entry
             color: get (ui.lookup s "Theme") "fgSecondary"
             text:
               if truthy (get (ui.lookup s "win") "cloudLink")
-                mut value27 = undefined
                 if truthy (seq (get (ui.lookup s "win") "syncStatus") (str "syncing"))
-                  value27 = (str "Syncing…")
+                  (str "Syncing…")
                 else
-                  value28 = orDefault (get (get (ui.lookup s "win") "cloudLink") "remote_path") (str "Linked")
-                  value27 = value28
-                value27
+                  orDefault (get (get (ui.lookup s "win") "cloudLink") "remote_path") (str "Linked")
               else
                 (str "Connect a Hearth / rclone drive")
           GButton
@@ -376,8 +363,7 @@ def view3 -> ui.Entry
             iconName: "folder-cloud"
             iconSize: 13.0
             text:
-              value29 = if truthy (get (ui.lookup s "win") "cloudLink") then (str "Cloud Settings…") else (str "Set Up Cloud Sync…")
-              value29
+              if truthy (get (ui.lookup s "win") "cloudLink") then (str "Cloud Settings…") else (str "Set Up Cloud Sync…")
             tip: "Configure native rclone cloud sync via Hearth Hub"
             ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "win") "cloudSyncSheet") "openManage" []))
 

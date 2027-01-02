@@ -60,13 +60,10 @@ pub def matches context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   value5 = if truthy (seq (lookup context scopeObject locals "key") (str "all"))
     (bool true)
   else
-    mut value6 = undefined
     if truthy (seq (lookup context scopeObject locals "key") (str "problems"))
-      value6 = (lnot (invoke context scopeObject locals "good" [(get (lookup context scopeObject locals "r") "status")]))
+      (lnot (invoke context scopeObject locals "good" [(get (lookup context scopeObject locals "r") "status")]))
     else
-      value7 = if truthy (seq (lookup context scopeObject locals "key") (str "worked")) then (invoke context scopeObject locals "good" [(get (lookup context scopeObject locals "r") "status")]) else (seq (get (lookup context scopeObject locals "r") "status") (lookup context scopeObject locals "key"))
-      value6 = value7
-    value6
+      if truthy (seq (lookup context scopeObject locals "key") (str "worked")) then (invoke context scopeObject locals "good" [(get (lookup context scopeObject locals "r") "status")]) else (seq (get (lookup context scopeObject locals "r") "status") (lookup context scopeObject locals "key"))
   return value5
   undefined
 
@@ -124,11 +121,9 @@ pub def moveShownToBin context:i64 scopeObject:i64 arguments:Array[Value] -> Val
 pub def candidates context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   value16 = if truthy (seq (lookup context scopeObject locals "scope") (num 0.0))
-    value17 = orElse (get (lookup context scopeObject locals "win") "filteredEntries") (fn () -> Value = (arr []))
-    value17
+    orElse (get (lookup context scopeObject locals "win") "filteredEntries") (fn () -> Value = (arr []))
   else
-    value18 = orElse (get (lookup context scopeObject locals "win") "entries") (fn () -> Value = (arr []))
-    value18
+    orElse (get (lookup context scopeObject locals "win") "entries") (fn () -> Value = (arr []))
   obj_put locals "base" value16
   onResult5 = fn (inputs5:Call) -> Value
     callbackScope5 = childScope locals
@@ -198,8 +193,7 @@ pub def rowItem_value_color context:i64 scopeObject:i64 -> Value
   if truthy (get (lookup context scopeObject locals "rma") "containsMouse")
     (get (lookup context scopeObject locals "Theme") "hover")
   else
-    value29 = if truthy (mod (lookup context scopeObject locals "index") (num 2.0)) then (get (lookup context scopeObject locals "Theme") "rowAlt") else (str "transparent")
-    value29
+    if truthy (mod (lookup context scopeObject locals "index") (num 2.0)) then (get (lookup context scopeObject locals "Theme") "rowAlt") else (str "transparent")
 
 pub def tick_value_checked context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -510,8 +504,7 @@ pub def Rectangle_value_visible context:i64 scopeObject:i64 -> Value
 
 pub def Rectangle_value_height context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value64 = if truthy (lookup context scopeObject locals "visible") then (add (get (lookup context scopeObject locals "stuck") "implicitHeight") (num 20.0)) else (num 0.0)
-  value64
+  if truthy (lookup context scopeObject locals "visible") then (add (get (lookup context scopeObject locals "stuck") "implicitHeight") (num 20.0)) else (num 0.0)
 
 pub def Rectangle_value_color context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -523,8 +516,7 @@ pub def stuck_value_width context:i64 scopeObject:i64 -> Value
 
 pub def GLabel_value_text3 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value65 = if truthy (get (get (lookup context scopeObject locals "lc") "state") "error") then (add (str "The browser extension couldn't start: ") (get (get (lookup context scopeObject locals "lc") "state") "error")) else (str "The browser extension hasn't started yet. In Brave, open brave://extensions and press the reload arrow on Latch Browser, then press Open Again.")
-  value65
+  if truthy (get (get (lookup context scopeObject locals "lc") "state") "error") then (add (str "The browser extension couldn't start: ") (get (get (lookup context scopeObject locals "lc") "state") "error")) else (str "The browser extension hasn't started yet. In Brave, open brave://extensions and press the reload arrow on Latch Browser, then press Open Again.")
 
 pub def PushButton_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -585,14 +577,12 @@ pub def EmptyState_value_title context:i64 scopeObject:i64 -> Value
   if truthy (seq (get value71 "length") (num 0.0))
     (str "No logins checked yet")
   else
-    value73 = if truthy (seq (get (lookup context scopeObject locals "lc") "resultFilter") (str "problems")) then (str "No problems found") else (str "Nothing here")
-    value73
+    if truthy (seq (get (lookup context scopeObject locals "lc") "resultFilter") (str "problems")) then (str "No problems found") else (str "Nothing here")
 
 pub def EmptyState_value_detail context:i64 scopeObject:i64 -> Value
   locals = rootScope
   value74 = orElse (get (get (lookup context scopeObject locals "lc") "state") "results") (fn () -> Value = (arr []))
-  value75 = if truthy (seq (get value74 "length") (num 0.0)) then (str "Choose which entries to check, then press Check.") else (str "")
-  value75
+  if truthy (seq (get value74 "length") (num 0.0)) then (str "Choose which entries to check, then press Check.") else (str "")
 
 pub def bulkBtn_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -610,8 +600,7 @@ pub def bulkBtn_value_text context:i64 scopeObject:i64 -> Value
 
 pub def PushButton_anchors_leftMargin context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value78 = if truthy (get (lookup context scopeObject locals "bulkBtn") "visible") then (add (get (lookup context scopeObject locals "bulkBtn") "width") (num 10.0)) else (num 0.0)
-  value78
+  if truthy (get (lookup context scopeObject locals "bulkBtn") "visible") then (add (get (lookup context scopeObject locals "bulkBtn") "width") (num 10.0)) else (num 0.0)
 
 pub def PushButton_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope
